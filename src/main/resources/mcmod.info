@@ -1,0 +1,16 @@
+[
+  {
+    "modid": "rdp-military-core",
+    "name": "RDP Military Core",
+    "description": "Faction ownership, relationships, player data, and typed event foundation.",
+    "version": "${version}",
+    "mcversion": "${mcversion}",
+    "url": "",
+    "updateUrl": "",
+    "authorList": ["RDP"],
+    "credits": "",
+    "logoFile": "",
+    "screenshots": [],
+    "dependencies": []
+  }
+]

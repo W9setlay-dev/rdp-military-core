@@ -1,0 +1,68 @@
+buildscript {
+    repositories {
+        maven { url = 'https://maven.minecraftforge.net' }
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'net.minecraftforge.gradle:ForgeGradle:2.3-SNAPSHOT'
+    }
+}
+
+apply plugin: 'net.minecraftforge.gradle.forge'
+
+group = 'com.rdp.militarycore'
+version = '1.0.0'
+archivesBaseName = 'rdp-military-core'
+
+sourceCompatibility = targetCompatibility = '1.8'
+
+minecraft {
+    version = findProperty('forgeVersion') ?: '1.12.2-14.23.5.2864'
+    runDir = 'run'
+    mappings = 'snapshot_20171003'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testCompile 'junit:junit:4.13.2'
+
+    def mixinbooterJar = findProperty('mixinbooterJar')
+    if (mixinbooterJar != null) {
+        compileOnly files(mixinbooterJar)
+    } else {
+        throw new GradleException('Set -PmixinbooterJar=<path to MixinBooter 11.11 JAR> to compile the early mixin loader.')
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    inputs.property 'mcversion', '1.12.2'
+
+    from(sourceSets.main.resources.srcDirs) {
+        include 'mcmod.info'
+        expand 'version': project.version, 'mcversion': '1.12.2'
+    }
+    from(sourceSets.main.resources.srcDirs) {
+        exclude 'mcmod.info'
+    }
+}
+
+jar {
+    manifest {
+        attributes(
+                'FMLCorePlugin': 'com.rdp.militarycore.mixin.RdpMilitaryCoreMixinLoader',
+                'FMLCorePluginContainsFMLMod': 'true'
+        )
+    }
+}
+
+test {
+    maxHeapSize = '256m'
+    maxParallelForks = 1
+    testLogging {
+        events 'failed'
+    }
+}
