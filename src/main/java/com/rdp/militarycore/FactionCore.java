@@ -5,6 +5,8 @@ import com.rdp.militarycore.faction.FactionRelationMatrix;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.event.JsonEventScheduler;
+import com.rdp.militarycore.handler.TamperDetectionHandler;
+import com.rdp.militarycore.handler.VehicleAccessHandler;
 import com.rdp.militarycore.network.FactionNetworkRegistry;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.ResourceLocation;
@@ -14,6 +16,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
+import net.minecraftforge.common.MinecraftForge;
 import java.util.Objects;
 import java.io.File;
 import java.io.IOException;
@@ -23,7 +26,7 @@ import java.io.IOException;
         name = FactionCore.MOD_NAME,
         version = FactionCore.VERSION,
         acceptedMinecraftVersions = "[1.12.2]",
-        dependencies = "required-after:techguns;required-after:mcheli"
+        dependencies = "required-after:techguns;required-after:mcheli;required-after:gamestages"
 )
 public final class FactionCore {
     public static final String MOD_ID = "rdp-military-core";
@@ -35,7 +38,14 @@ public final class FactionCore {
 
     private final FactionEventBus eventBus = new FactionEventBus();
     private final FactionRelationMatrix relations = new FactionRelationMatrix();
+    private final TamperDetectionHandler tamperDetectionHandler;
+    private final VehicleAccessHandler vehicleAccessHandler;
     private JsonEventScheduler eventScheduler;
+
+    public FactionCore() {
+        tamperDetectionHandler = new TamperDetectionHandler(this);
+        vehicleAccessHandler = new VehicleAccessHandler(this, tamperDetectionHandler);
+    }
 
     @Mod.EventHandler
     public void preInitialize(FMLPreInitializationEvent event) {
@@ -47,6 +57,8 @@ public final class FactionCore {
             eventScheduler = new JsonEventScheduler(eventDirectory);
             eventScheduler.load();
             eventScheduler.start(eventBus);
+            MinecraftForge.EVENT_BUS.register(tamperDetectionHandler);
+            MinecraftForge.EVENT_BUS.register(vehicleAccessHandler);
         } catch (IOException exception) {
             throw new IllegalStateException(
                     "Could not load RDP Military Core event definitions from " + eventDirectory,
@@ -59,6 +71,9 @@ public final class FactionCore {
         if (eventScheduler != null) {
             eventScheduler.stop();
         }
+        MinecraftForge.EVENT_BUS.unregister(vehicleAccessHandler);
+        MinecraftForge.EVENT_BUS.unregister(tamperDetectionHandler);
+        tamperDetectionHandler.clearCooldowns();
     }
 
     public FactionEventBus getEventBus() {

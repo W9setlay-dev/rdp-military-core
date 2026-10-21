@@ -7,10 +7,10 @@ Use Java 8 and the included Gradle 4.10.3 wrapper. The MixinBooter JAR is a comp
 ```powershell
 $env:JAVA_HOME = 'D:\Forge Modding\jdk-1.8.0'
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-.\gradlew.bat clean test build "-PforgeVersion=1.12.2-14.23.5.2847" "-PmixinbooterJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\-mixinbooter-11.18.jar" "-PtechgunsJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\techguns-2.2.0.1.jar" "-PmcheliJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\mcheli-ce-1.5.1.jar"
+.\gradlew.bat clean test build "-PforgeVersion=1.12.2-14.23.5.2847" "-PmixinbooterJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\-mixinbooter-11.18.jar" "-PtechgunsJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\techguns-2.2.0.1.jar" "-PmcheliJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\mcheli-ce-1.5.1.jar" "-PgameStagesJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\GameStages-1.12.2-2.0.123.jar"
 ```
 
-The project's default target remains Forge 1.12.2-14.23.5.2864 with the selected MCP mappings. The project requires the locally installed Techguns and McHeliCE JARs as compile-time API inputs and declares both mods as required runtime dependencies; no third-party JAR is bundled.
+The project's default target remains Forge 1.12.2-14.23.5.2864 with the selected MCP mappings. The project requires the locally installed Techguns, McHeliCE, and GameStages JARs as compile-time API inputs and declares all three mods as required runtime dependencies; no third-party JAR is bundled.
 
 Forge Maven currently publishes Forge 14.23.5.2864 with a `userdev3` artifact, but not the `userdev` artifact ForgeGradle 2.3 requests; the default target therefore cannot complete ForgeGradle setup against that repository metadata. Re-labeling `userdev3` does not help because its patch payload layout differs from what ForgeGradle 2.3 expects. Do not silently downgrade the target. For a compatibility-only compile/test against an older Forge release that still publishes ForgeGradle 2.3's expected artifact, set `JAVA_HOME`/`PATH` to JDK 8 and override the version explicitly with `-PforgeVersion=1.12.2-14.23.5.2847`; this does not replace the required 2864 target or count as its validation.
 
@@ -34,6 +34,13 @@ Forge Maven currently publishes Forge 14.23.5.2864 with a `userdev3` artifact, b
 - `FactionNetworkRegistryTest` exercises NBT round-trip of faction/network identity, entity UUID membership, roles and undirected edges, lookup by member UUID, and rejection of duplicate entity membership.
 - **PASS (full clean test/build):** After Slice 6 integration, the Java 8 / Gradle 4.10.3 compatibility build completed with Forge 14.23.5.2847 and the local MixinBooter 11.18, Techguns 2.2.0.1, and McHeliCE 1.5.1 API JARs. All 29 tests passed; `reobfJar` and `build` succeeded, and the packaged JAR contains the graph registry/model classes and bundled event JSON files.
 - The graph is persisted and queryable independently of entity loading. No runtime test asserts native WarTech networking; the installed API inspection did not identify a link mutation method.
+
+## Slice 7 verification
+
+- `VehicleAccessPolicyTest` covers allied/self access, the required stage gate, neutral/hostile denial, and unassigned players. `TamperDetonationEventTest` covers stable block identity and configured radius/damage bounds.
+- **PASS (full clean test/build):** With JDK 8, Gradle 4.10.3, the Forge 14.23.5.2847 compatibility override, and local MixinBooter 11.18, Techguns 2.2.0.1, McHeliCE 1.5.1, and GameStages 2.0.123 JARs, `clean test build` passed all 32 tests with zero failures or errors. `reobfJar` and `build` succeeded; the JAR contains both handlers and the typed tamper event.
+- **NOT RUN:** In-game interaction smoke test. Verify claimed-block denial; McHeli aircraft, seat, and hitbox targets resolve to the claimed aircraft; Techguns `AttackHelicopter` gating; unclaimed control cases; event cancellation; damage range/radius; 100-tick cooldown; and that authorized players with `vehicle_access` still reach native MCHeli seat checks.
+- A successful compile/test build demonstrates API compatibility only; it does not verify live Forge event ordering, damage behavior, or GameStages synchronization.
 
 ## Focused coverage
 

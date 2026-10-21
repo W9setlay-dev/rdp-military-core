@@ -49,6 +49,13 @@ dependencies {
     } else {
         throw new GradleException('Set -PmcheliJar=<path to the installed McHeliCE JAR> to compile the countermeasure projectile integration.')
     }
+
+    def gameStagesJar = findProperty('gameStagesJar')
+    if (gameStagesJar != null) {
+        compileOnly files(gameStagesJar)
+    } else {
+        throw new GradleException('Set -PgameStagesJar=<path to the installed GameStages JAR> to compile vehicle access checks.')
+    }
 }
 
 processResources {

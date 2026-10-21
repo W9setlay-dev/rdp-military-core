@@ -98,6 +98,25 @@ not claim that WarTech nodes have begun native communication, radar sharing, or 
 coordination. A failed graph registration marks the just-spawned group dead and
 surfaces the event failure.
 
+## Tamper and vehicle access
+
+`TamperDetectionHandler` observes server-side block interaction events. Unclaimed
+blocks are unchanged; a claimed block may be interacted with by its owner faction or
+an allied faction. Neutral, hostile, and unassigned players are denied. `VehicleAccessHandler`
+applies the same faction policy to claimed McHeliCE aircraft and Techguns
+`AttackHelicopter` entities, and additionally requires the GameStages stage
+`vehicle_access` (a server-managed stage; this slice does not grant it automatically).
+The MCHeli entity's native seat/team checks still run for allowed interactions.
+
+An unauthorized interaction is canceled before the action reaches the block or
+entity. The core applies normal entity damage to living and vehicle entities inside a
+server-calculated spherical radius (random integer 5–10, inclusive), with random damage
+30–50, inclusive. The effect does not destroy blocks. A 100-tick actor/target
+cooldown prevents held interaction from repeatedly detonating. `TamperDetonationEvent`
+reports the actor, owner faction, dimension, target identity, position, and chosen
+radius/damage through `FactionEventBus`; escalation consumers can subscribe without
+the handler depending on the escalation implementation.
+
 ## Spawn types
 
 | Type | Server-side spawn contract |

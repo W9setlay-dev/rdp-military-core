@@ -2,7 +2,7 @@
   {
     "modid": "rdp-military-core",
     "name": "RDP Military Core",
-    "description": "Faction foundation and server-authoritative countermeasure flare simulation.",
+    "description": "Server-authoritative faction, event, vehicle access, and countermeasure simulation.",
     "version": "${version}",
     "mcversion": "${mcversion}",
     "url": "",
@@ -11,6 +11,6 @@
     "credits": "",
     "logoFile": "",
     "screenshots": [],
-    "dependencies": ["required-after:techguns", "required-after:mcheli"]
+    "dependencies": ["required-after:techguns", "required-after:mcheli", "required-after:gamestages"]
   }
 ]
