@@ -4,6 +4,8 @@ import net.minecraft.entity.Entity;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import com.rdp.militarycore.network.FactionNetworkNode;
+import com.rdp.militarycore.network.FactionNetworkRole;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -80,7 +82,7 @@ public final class MinecraftEventSpawner {
     private List<Entity> spawnWarTechNetwork(WorldServer world, ScheduledEventDefinition event)
             throws EventSpawnException {
         List<Entity> nodes = new ArrayList<Entity>();
-        for (ScheduledEventDefinition.NetworkNode node : event.getNetworkNodes()) {
+        for (FactionNetworkNode node : event.getNetworkNodes()) {
             Entity entity = createWarTechEntity(networkEntityClass(node.getRole()), world);
             Vec3d offset = node.getOffset();
             Vec3d origin = event.getSpawnOrigin();
@@ -124,7 +126,7 @@ public final class MinecraftEventSpawner {
         }
     }
 
-    private static String networkEntityClass(ScheduledEventDefinition.NetworkRole role) {
+    private static String networkEntityClass(FactionNetworkRole role) {
         switch (role) {
             case COMMAND_TRUCK:
                 return "com.wartec.wartecmod.port.entity.LegacyEntityTypes$CommandTruck";

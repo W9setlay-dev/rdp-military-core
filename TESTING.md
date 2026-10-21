@@ -29,6 +29,12 @@ Forge Maven currently publishes Forge 14.23.5.2864 with a `userdev3` artifact, b
 - **PASS (full clean test/build):** `clean test build` completed using JDK 8, Gradle 4.10.3, Forge 14.23.5.2847 as a compatibility override, and the local MixinBooter 11.18, Techguns 2.2.0.1, and McHeliCE 1.5.1 API JARs. All 27 tests passed with zero failures or errors. `reobfJar` and `build` completed. JAR inspection confirmed the scheduler, target selector, both McHeli mixins, and all three bundled event JSON defaults are packaged.
 - **NOT RUN:** In-game scheduler/event spawn smoke test. Build-time API inspection and unit tests do not demonstrate live entity spawn behavior, WarTech visual behavior, HBM missile behavior, or Forge chunk-ticket lifecycle in a running modpack.
 
+## Slice 6 verification
+
+- `FactionNetworkRegistryTest` exercises NBT round-trip of faction/network identity, entity UUID membership, roles and undirected edges, lookup by member UUID, and rejection of duplicate entity membership.
+- **PASS (full clean test/build):** After Slice 6 integration, the Java 8 / Gradle 4.10.3 compatibility build completed with Forge 14.23.5.2847 and the local MixinBooter 11.18, Techguns 2.2.0.1, and McHeliCE 1.5.1 API JARs. All 29 tests passed; `reobfJar` and `build` succeeded, and the packaged JAR contains the graph registry/model classes and bundled event JSON files.
+- The graph is persisted and queryable independently of entity loading. No runtime test asserts native WarTech networking; the installed API inspection did not identify a link mutation method.
+
 ## Focused coverage
 
 - `ClaimRegistryPersistenceTest`: NBT round-trip for block and entity claims, including identical coordinates/UUIDs in distinct dimensions and unsupported schema rejection.

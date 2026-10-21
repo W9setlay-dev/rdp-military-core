@@ -1,5 +1,7 @@
 package com.rdp.militarycore.event;
 
+import com.rdp.militarycore.network.FactionNetworkLink;
+import com.rdp.militarycore.network.FactionNetworkNode;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.ArrayList;
@@ -20,15 +22,15 @@ public final class ScheduledEventDefinition {
     private final String module;
     private final String variant;
     private final TargetSelector.Query targetQuery;
-    private final List<NetworkNode> networkNodes;
-    private final List<NetworkLink> networkLinks;
+    private final List<FactionNetworkNode> networkNodes;
+    private final List<FactionNetworkLink> networkLinks;
 
     public ScheduledEventDefinition(String id, boolean enabled, String triggerPhase, int dimension,
                                     int delayTicks, int durationTicks, EventSpawnType spawnType,
                                     Vec3d spawnOrigin, String factionId, String module,
                                     String variant, TargetSelector.Query targetQuery,
-                                    List<NetworkNode> networkNodes,
-                                    List<NetworkLink> networkLinks) {
+                                    List<FactionNetworkNode> networkNodes,
+                                    List<FactionNetworkLink> networkLinks) {
         this.id = requireText(id, "id");
         this.enabled = enabled;
         this.triggerPhase = requireText(triggerPhase, "triggerPhase");
@@ -42,9 +44,9 @@ public final class ScheduledEventDefinition {
         this.variant = variant;
         this.targetQuery = Objects.requireNonNull(targetQuery, "targetQuery");
         this.networkNodes = Collections.unmodifiableList(
-                new ArrayList<NetworkNode>(networkNodes));
+                new ArrayList<FactionNetworkNode>(networkNodes));
         this.networkLinks = Collections.unmodifiableList(
-                new ArrayList<NetworkLink>(networkLinks));
+                new ArrayList<FactionNetworkLink>(networkLinks));
     }
 
     private static String requireText(String value, String name) {
@@ -103,63 +105,11 @@ public final class ScheduledEventDefinition {
         return targetQuery;
     }
 
-    public List<NetworkNode> getNetworkNodes() {
+    public List<FactionNetworkNode> getNetworkNodes() {
         return networkNodes;
     }
 
-    public List<NetworkLink> getNetworkLinks() {
+    public List<FactionNetworkLink> getNetworkLinks() {
         return networkLinks;
-    }
-
-    public enum NetworkRole {
-        COMMAND_TRUCK,
-        MOBILE_AIR_DEFENSE,
-        RADAR_TRUCK,
-        S400_RADAR
-    }
-
-    public static final class NetworkNode {
-        private final String id;
-        private final NetworkRole role;
-        private final Vec3d offset;
-
-        public NetworkNode(String id, NetworkRole role, Vec3d offset) {
-            this.id = requireText(id, "node.id");
-            this.role = Objects.requireNonNull(role, "node.role");
-            this.offset = Objects.requireNonNull(offset, "node.offset");
-        }
-
-        public String getId() {
-            return id;
-        }
-
-        public NetworkRole getRole() {
-            return role;
-        }
-
-        public Vec3d getOffset() {
-            return offset;
-        }
-    }
-
-    public static final class NetworkLink {
-        private final String from;
-        private final String to;
-
-        public NetworkLink(String from, String to) {
-            this.from = requireText(from, "link.from");
-            this.to = requireText(to, "link.to");
-            if (from.equals(to)) {
-                throw new IllegalArgumentException("A network link cannot point to itself.");
-            }
-        }
-
-        public String getFrom() {
-            return from;
-        }
-
-        public String getTo() {
-            return to;
-        }
     }
 }

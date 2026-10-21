@@ -5,6 +5,7 @@ import com.rdp.militarycore.faction.FactionRelationMatrix;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.event.JsonEventScheduler;
+import com.rdp.militarycore.network.FactionNetworkRegistry;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -66,6 +67,10 @@ public final class FactionCore {
 
     public JsonEventScheduler getEventScheduler() {
         return eventScheduler;
+    }
+
+    public FactionNetworkRegistry getNetworkRegistry(World world) {
+        return FactionNetworkRegistry.get(requireServerWorld(world));
     }
 
     public FactionRelation getRelation(String firstFactionId, String secondFactionId) {

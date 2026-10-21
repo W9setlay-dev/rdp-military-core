@@ -49,3 +49,9 @@ The cached 14.23.5.2864 distribution contains `forge-1.12.2-14.23.5.2864-userdev
 - `EntityWarTechGroundVehicle.installArtilleryModule` calls `setVisual(getVisualId(), variant)`. The local `GuiLegacyMobileArtillery` selects its `GREG` artillery presentation unless `getVisualVariant() == 2`, in which case it selects `HENRY`; the event adapter maps `GREG`/`HENRY` to visual variants 1/2 respectively.
 - The exact local `NTM-CE-1.12.2-2.6.1.0.jar` exposes `EntityMissileTier1$EntityMissileGeneric(World,float,float,float,int,int)` and a no-argument-coordinate `(World)` overload. The adapter uses the XYZ + target X/Z constructor.
 - ForgeGradle 2.3 compatibility validation uses Forge 14.23.5.2847 and Java 8. The supplied Forge 14.23.5.2864 modpack runtime target remains separately blocked by its unavailable FG2.3 `userdev` artifact described above. Runtime integration with WarTech/HBM has not been tested in-game.
+
+### Slice 6 faction network graph
+
+- The scheduler preserves the configured node order when spawning a WarTech network. The core then registers the resulting entity UUIDs, declared roles, faction ID, dimension, and undirected edge list in a per-dimension `WorldSavedData` registry.
+- The installed WarTech `EntityWarTechBase` exposes ownership and guidance setters, but the inspected entity base API did not expose a native graph/link mutation method. The core registry therefore records association metadata only and does not claim native WarTech communication or target-sharing behavior.
+- Network registration requires a `WorldServer`, matching definition/entity counts, live entities in the supplied world, unique entity UUIDs and node IDs, and links whose endpoints are declared. Failed registration cleans up the newly spawned group rather than leaving untracked nodes.

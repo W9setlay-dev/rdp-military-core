@@ -9,6 +9,11 @@ import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.FactionEventBus;
 import com.rdp.militarycore.events.ArtilleryStrikeEvent;
 import com.rdp.militarycore.events.PhaseAdvanceEvent;
+import com.rdp.militarycore.network.FactionNetworkLink;
+import com.rdp.militarycore.network.FactionNetworkNode;
+import com.rdp.militarycore.network.FactionNetworkRegistry;
+import com.rdp.militarycore.network.FactionNetworkRole;
+import net.minecraft.entity.Entity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -271,7 +276,20 @@ public final class JsonEventScheduler {
             if (definition.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
                 running.ticket = forceStrikeChunks(world, target.getPosition());
             }
-            spawner.spawn(world, definition, target);
+            List<Entity> spawnedEntities = spawner.spawn(world, definition, target);
+            if (definition.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK) {
+                try {
+                    FactionCore.INSTANCE.getNetworkRegistry(world).registerNetwork(world, key.toUuid(),
+                            definition.getFactionId(), definition.getNetworkNodes(),
+                            definition.getNetworkLinks(), spawnedEntities);
+                } catch (IllegalArgumentException | IllegalStateException exception) {
+                    for (Entity entity : spawnedEntities) {
+                        entity.setDead();
+                    }
+                    throw new EventSpawnException(
+                            "Could not register the spawned faction network graph.", exception);
+                }
+            }
             if (definition.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
                 FactionCore.INSTANCE.getEventBus().post(new ArtilleryStrikeEvent(
                         key.toUuid(), definition.getFactionId(), definition.getDimension(),
@@ -288,8 +306,8 @@ public final class JsonEventScheduler {
             }
             if (definition.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK
                     && !definition.getNetworkLinks().isEmpty()) {
-                LOGGER.warn("Event {} retains {} air-defense links for the faction network adapter; "
-                                + "the installed WarTech API exposes no direct link mutation method.",
+                LOGGER.warn("Event {} recorded {} links in the core faction graph; "
+                                + "the installed WarTech API exposes no native link mutation method.",
                         definition.getId(), definition.getNetworkLinks().size());
             }
         } catch (EventSpawnException exception) {
@@ -357,9 +375,9 @@ public final class JsonEventScheduler {
         String module = optionalString(object, "module");
         String variant = optionalString(object, "variant");
         TargetSelector.Query target = parseTarget(requiredObject(object, "target"));
-        List<ScheduledEventDefinition.NetworkNode> nodes =
+        List<FactionNetworkNode> nodes =
                 parseNetworkNodes(optionalArray(object, "networkNodes"));
-        List<ScheduledEventDefinition.NetworkLink> links =
+        List<FactionNetworkLink> links =
                 parseNetworkLinks(optionalArray(object, "networkLinks"), nodes);
 
         if (spawnType == EventSpawnType.WARTECH_ARTILLERY) {
@@ -465,12 +483,11 @@ public final class JsonEventScheduler {
         }
     }
 
-    private static List<ScheduledEventDefinition.NetworkNode> parseNetworkNodes(JsonArray array) {
+    private static List<FactionNetworkNode> parseNetworkNodes(JsonArray array) {
         if (array == null) {
             return Collections.emptyList();
         }
-        List<ScheduledEventDefinition.NetworkNode> nodes =
-                new ArrayList<ScheduledEventDefinition.NetworkNode>();
+        List<FactionNetworkNode> nodes = new ArrayList<FactionNetworkNode>();
         Set<String> ids = new HashSet<String>();
         for (JsonElement element : array) {
             if (!element.isJsonObject()) {
@@ -482,26 +499,25 @@ public final class JsonEventScheduler {
             if (!ids.add(id)) {
                 throw new IllegalArgumentException("Duplicate network node id: " + id);
             }
-            nodes.add(new ScheduledEventDefinition.NetworkNode(id,
-                    enumValue(ScheduledEventDefinition.NetworkRole.class,
+            nodes.add(new FactionNetworkNode(id,
+                    enumValue(FactionNetworkRole.class,
                             requiredString(node, "role"), "network node role"),
                     parseVector(requiredObject(node, "offset"))));
         }
         return nodes;
     }
 
-    private static List<ScheduledEventDefinition.NetworkLink> parseNetworkLinks(
-            JsonArray array, List<ScheduledEventDefinition.NetworkNode> nodes) {
+    private static List<FactionNetworkLink> parseNetworkLinks(
+            JsonArray array, List<FactionNetworkNode> nodes) {
         if (array == null) {
             return Collections.emptyList();
         }
         Set<String> ids = new HashSet<String>();
-        for (ScheduledEventDefinition.NetworkNode node : nodes) {
+        for (FactionNetworkNode node : nodes) {
             ids.add(node.getId());
         }
         Set<String> seen = new HashSet<String>();
-        List<ScheduledEventDefinition.NetworkLink> links =
-                new ArrayList<ScheduledEventDefinition.NetworkLink>();
+        List<FactionNetworkLink> links = new ArrayList<FactionNetworkLink>();
         for (JsonElement element : array) {
             if (!element.isJsonObject()) {
                 throw new IllegalArgumentException("Each network link must be an object.");
@@ -517,7 +533,7 @@ public final class JsonEventScheduler {
             if (!seen.add(unique)) {
                 throw new IllegalArgumentException("Duplicate network link.");
             }
-            links.add(new ScheduledEventDefinition.NetworkLink(from, to));
+            links.add(new FactionNetworkLink(from, to));
         }
         return links;
     }

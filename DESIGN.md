@@ -21,8 +21,8 @@ WarTech and HBM are optional runtime integrations. The scheduler does not assume
 WarTech JSON API: the core parses and validates its own format and uses a narrow
 reflection-backed spawn adapter. Missing classes, constructors, methods, or rejected
 entity spawns produce explicit event errors. Air-defense network node and edge
-definitions are retained as core-owned data; native WarTech link mutation is deferred
-to the faction ownership adapter slice.
+definitions are recorded by the core-owned faction network registry after all nodes
+spawn successfully; they do not imply native WarTech communication.
 
 ## Event JSON schema (version 1)
 
@@ -86,8 +86,17 @@ Only already-loaded blocks are inspected; target discovery does not load chunks.
 Each node has a unique `id`, a `role` (`COMMAND_TRUCK`, `MOBILE_AIR_DEFENSE`,
 `RADAR_TRUCK`, or `S400_RADAR`), and a relative XYZ `offset`. Links are undirected
 node-ID pairs and must reference declared nodes. WarTech entities in a network receive
-the same faction owner-team. The link graph remains available in the definition for
-the Slice 6 core network adapter.
+the same faction owner-team. After every node spawns successfully, the server registers
+the node UUIDs and edge list in the dimension-local `FactionNetworkRegistry`
+(`WorldSavedData`). The graph can be queried by network UUID or member entity UUID and
+survives world saves. It stores stable identities rather than loaded entity references;
+unloading an entity does not remove its record.
+
+This is a core-owned association graph only. Inspection of the installed WarTech JAR
+did not identify a supported native network-link mutation API, so the registry does
+not claim that WarTech nodes have begun native communication, radar sharing, or target
+coordination. A failed graph registration marks the just-spawned group dead and
+surfaces the event failure.
 
 ## Spawn types
 
