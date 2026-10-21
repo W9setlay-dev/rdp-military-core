@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "early-artillery",
+  "enabled": true,
+  "triggerPhase": "phase_0",
+  "dimension": 0,
+  "delayTicks": 100,
+  "durationTicks": 600,
+  "spawnType": "WARTECH_ARTILLERY",
+  "spawnOrigin": { "x": 0.0, "y": 72.0, "z": 0.0 },
+  "faction": "rdp:remnant",
+  "module": "GREG",
+  "target": {
+    "mode": "STRUCTURE_SCAN",
+    "searchCenter": { "x": 0.0, "y": 64.0, "z": 0.0 },
+    "radiusX": 24,
+    "radiusY": 16,
+    "radiusZ": 24,
+    "blockTag": {
+      "id": "rdp:military_structure_markers",
+      "blocks": ["minecraft:diamond_block", "minecraft:emerald_block"]
+    }
+  }
+}

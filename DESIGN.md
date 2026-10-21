@@ -1,0 +1,109 @@
+# RDP Military Core design
+
+## Server authority and event lifecycle
+
+The event engine is owned by `JsonEventScheduler`. JSON definitions are loaded during
+mod pre-initialization, validated before any schedule is activated, and copied from the
+bundled defaults only when the corresponding config files do not exist. A
+`PhaseAdvanceEvent` queues matching definitions once per operation. A server-world
+tick decrements the configured delay, selects a target in that same dimension, and
+invokes the typed spawn adapter. Client worlds never schedule or spawn events.
+
+Each schedule is keyed by definition ID and operation UUID. A schedule can run at most
+once for that key. Target selection failure and adapter failure are logged explicitly;
+the invalid or failed event is not silently retried. `WARTECH_ARTILLERY` emits the
+existing `ArtilleryStrikeEvent` after a successful spawn. Its active duration owns a
+Forge chunk ticket forcing exactly a 5-by-5 chunk area centered on the target (two
+chunks in each direction). The ticket is unforced and released at duration expiry,
+world unload, or server shutdown. Other event types do not force chunks.
+
+WarTech and HBM are optional runtime integrations. The scheduler does not assume a
+WarTech JSON API: the core parses and validates its own format and uses a narrow
+reflection-backed spawn adapter. Missing classes, constructors, methods, or rejected
+entity spawns produce explicit event errors. Air-defense network node and edge
+definitions are retained as core-owned data; native WarTech link mutation is deferred
+to the faction ownership adapter slice.
+
+## Event JSON schema (version 1)
+
+The loader enforces the following schema and rejects unknown keys, duplicate event
+IDs, invalid resource locations, invalid enum values, non-finite coordinates, and
+out-of-range values.
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "unique-event-id",
+  "enabled": true,
+  "triggerPhase": "phase_2",
+  "dimension": 0,
+  "delayTicks": 0,
+  "durationTicks": 0,
+  "spawnType": "WARTECH_CRUISE_MISSILE",
+  "variant": "TOMAHAWK",
+  "spawnOrigin": { "x": 0.0, "y": 80.0, "z": 0.0 },
+  "faction": "rdp:remnant",
+  "target": {
+    "mode": "PLAYER_NEAREST",
+    "searchCenter": { "x": 0.0, "y": 64.0, "z": 0.0 },
+    "radius": 128.0
+  }
+}
+```
+
+Top-level required properties are `schemaVersion`, `id`, `enabled`, `triggerPhase`,
+`dimension`, `delayTicks`, `durationTicks`, `spawnType`, `spawnOrigin`, `faction`, and
+`target`. The optional `module` property is required only for `WARTECH_ARTILLERY` and
+must be `GREG` or `HENRY`. Optional `variant` values are `TOMAHAWK` or `KALIBR` for
+`WARTECH_CRUISE_MISSILE`, `MQ9` for `WARTECH_UAV`, and `GENERIC` for `HBM_MISSILE`.
+Artillery duration must be 1–72000 ticks; all other spawn types are one-shot and use a
+zero duration. `delayTicks` is 0–72000. The target dimension is the event's
+`dimension`.
+
+| Target mode | Required target properties | Selection behavior |
+| --- | --- | --- |
+| `PLAYER_NEAREST` | `searchCenter`, `radius` | Nearest living player within radius. |
+| `PLAYER_SPECIFIC` | `playerUuid` | Living player with the exact UUID in the event world. |
+| `MOB_TYPE` | `searchCenter`, `radius`, `entityType` | Nearest living entity with that registry ID; players are excluded. |
+| `STRUCTURE_SCAN` | `searchCenter`, `radiusX/Y/Z`, `blockTag` | Scan loaded blocks matching the inline tag and return the center of the 3D min/max bounds. |
+| `HBM_MACHINE` | `searchCenter`, `radiusX/Y/Z`, `machineBlock` | Nearest loaded block with that registry ID; target is its block center. |
+| `SHARED_COORDINATES` | `coordinates` | Use the explicit finite XYZ position. |
+
+In Minecraft 1.12.2, block tags are represented by a core-owned inline object rather
+than 1.13+ datapack tags:
+
+```json
+"blockTag": {
+  "id": "rdp:military_structure_markers",
+  "blocks": ["minecraft:diamond_block", "minecraft:emerald_block"]
+}
+```
+
+Block scans are bounded to 64 blocks per axis and one million positions per query.
+Only already-loaded blocks are inspected; target discovery does not load chunks.
+
+`WARTECH_AIR_DEFENSE_NETWORK` requires `networkNodes` and may declare `networkLinks`.
+Each node has a unique `id`, a `role` (`COMMAND_TRUCK`, `MOBILE_AIR_DEFENSE`,
+`RADAR_TRUCK`, or `S400_RADAR`), and a relative XYZ `offset`. Links are undirected
+node-ID pairs and must reference declared nodes. WarTech entities in a network receive
+the same faction owner-team. The link graph remains available in the definition for
+the Slice 6 core network adapter.
+
+## Spawn types
+
+| Type | Server-side spawn contract |
+| --- | --- |
+| `WARTECH_ARTILLERY` | Spawn the verified WarTech mobile artillery entity with the selected Greg/Henry visual module variant; force target chunks only for the active duration. |
+| `WARTECH_CRUISE_MISSILE` | Spawn a WarTech Tomahawk or Kalibr entity, assign faction owner-team and selected target. |
+| `WARTECH_UAV` | Spawn the WarTech MQ-9 entity, assign faction owner-team and selected guidance target. |
+| `WARTECH_AIR_DEFENSE_NETWORK` | Spawn declared WarTech command/radar/air-defense nodes as a same-faction group. |
+| `HBM_MISSILE` | Spawn the HBM-CE generic missile at the configured origin and provide the selected target X/Z through its verified constructor. |
+
+## Extending event integrations
+
+New spawn integrations should implement a narrow adapter; do not put optional-mod
+classes in the scheduler or assume an external scheduler/JSON API. Before calling an
+external API, inspect the exact installed JAR with `javap`, cite the verified class and
+method in the adapter, and add a focused test for the core policy or fallback. An
+unavailable API must fail the event visibly and be documented rather than silently
+skipped.

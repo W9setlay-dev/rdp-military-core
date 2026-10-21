@@ -4,6 +4,7 @@ import com.rdp.militarycore.faction.FactionRelation;
 import com.rdp.militarycore.faction.FactionRelationMatrix;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.claims.ClaimRegistry;
+import com.rdp.militarycore.event.JsonEventScheduler;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -11,14 +12,17 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 import java.util.Objects;
+import java.io.File;
+import java.io.IOException;
 
 @Mod(
         modid = FactionCore.MOD_ID,
         name = FactionCore.MOD_NAME,
         version = FactionCore.VERSION,
         acceptedMinecraftVersions = "[1.12.2]",
-        dependencies = "required-after:techguns"
+        dependencies = "required-after:techguns;required-after:mcheli"
 )
 public final class FactionCore {
     public static final String MOD_ID = "rdp-military-core";
@@ -30,14 +34,38 @@ public final class FactionCore {
 
     private final FactionEventBus eventBus = new FactionEventBus();
     private final FactionRelationMatrix relations = new FactionRelationMatrix();
+    private JsonEventScheduler eventScheduler;
 
     @Mod.EventHandler
     public void preInitialize(FMLPreInitializationEvent event) {
         FactionPlayerCapability.register();
+        File eventDirectory = JsonEventScheduler.getEventsDirectory(
+                event.getModConfigurationDirectory());
+        try {
+            JsonEventScheduler.installDefaultFiles(eventDirectory);
+            eventScheduler = new JsonEventScheduler(eventDirectory);
+            eventScheduler.load();
+            eventScheduler.start(eventBus);
+        } catch (IOException exception) {
+            throw new IllegalStateException(
+                    "Could not load RDP Military Core event definitions from " + eventDirectory,
+                    exception);
+        }
+    }
+
+    @Mod.EventHandler
+    public void serverStopping(FMLServerStoppingEvent event) {
+        if (eventScheduler != null) {
+            eventScheduler.stop();
+        }
     }
 
     public FactionEventBus getEventBus() {
         return eventBus;
+    }
+
+    public JsonEventScheduler getEventScheduler() {
+        return eventScheduler;
     }
 
     public FactionRelation getRelation(String firstFactionId, String secondFactionId) {

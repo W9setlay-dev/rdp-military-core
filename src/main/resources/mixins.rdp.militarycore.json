@@ -3,7 +3,9 @@
   "compatibilityLevel": "JAVA_8",
   "package": "com.rdp.militarycore.mixin",
   "mixins": [
-    "MixinAttackHelicopter"
+    "MixinAttackHelicopter",
+    "MixinMCHAirTargeting",
+    "MixinMCHAAMissileDecoys"
   ],
   "client": [],
   "server": [],
