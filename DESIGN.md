@@ -117,6 +117,36 @@ reports the actor, owner faction, dimension, target identity, position, and chos
 radius/damage through `FactionEventBus`; escalation consumers can subscribe without
 the handler depending on the escalation implementation.
 
+## Escalation and phase gating
+
+`EscalationTracker` is a versioned `WorldSavedData` record attached to the overworld.
+It persists per-operation current phase and escalation level, per-faction reputation,
+cumulative artillery asset operations and tamper incidents, dimension-scoped
+coordinated-contact counts, and faction-scoped unlocked GameStages keys.
+This server-wide faction reputation is distinct from the per-player reputation map
+in `IFactionData`; `ReputationChangeEvent` changes only the faction-wide value.
+
+`EscalationEventHandler` consumes typed events on the publisher's server thread:
+
+- A phase transition is accepted once only when its `previousPhase` matches the
+  persisted current phase; the first observed transition establishes the next phase.
+  Replayed and stale transitions do not increase escalation or grant stages.
+- A phase event may name both a faction and a GameStages key. Only then is the key
+  unlocked for that faction; the core does not guess a mapping from operation phase
+  labels. Matching online players receive it immediately. Persisted unlocks are
+  applied to faction members on login.
+- Reputation changes carry an explicit nonzero delta and reason. The core does not
+  assign an undocumented reputation penalty to tamper incidents.
+- Coordinated contacts increment a dimension counter; artillery-strike events
+  increment a cumulative asset-operation counter for their faction; tamper events
+  increment the identified actor faction's incident counter. These counters do not
+  represent currently loaded entities or active artillery assets.
+
+`GameStagesGrantSink` runs only on the server and checks `hasStage` before calling
+`addStage`, making repeated grants idempotent. It verifies the stage was actually
+added and surfaces a rejection; third-party `GameStageEvent.Add` listeners may veto
+the grant. A later login retries persisted unlocks.
+
 ## Spawn types
 
 | Type | Server-side spawn contract |

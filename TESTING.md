@@ -42,6 +42,14 @@ Forge Maven currently publishes Forge 14.23.5.2864 with a `userdev3` artifact, b
 - **NOT RUN:** In-game interaction smoke test. Verify claimed-block denial; McHeli aircraft, seat, and hitbox targets resolve to the claimed aircraft; Techguns `AttackHelicopter` gating; unclaimed control cases; event cancellation; damage range/radius; 100-tick cooldown; and that authorized players with `vehicle_access` still reach native MCHeli seat checks.
 - A successful compile/test build demonstrates API compatibility only; it does not verify live Forge event ordering, damage behavior, or GameStages synchronization.
 
+## Slice 8 verification
+
+- `EscalationTrackerPersistenceTest` covers operation phase/escalation, reputation, asset-operation counts, tamper incidents, dimension-scoped contacts, unlocked GameStages keys, and unsupported schema rejection across an NBT round-trip.
+- `EscalationEventHandlerTest` covers typed event dispatch, duplicate/stale phase suppression, the explicit faction-scoped phase grant side effect, metric updates, and subscription cleanup.
+- The production stage-grant adapter checks the server side, is idempotent, and verifies GameStages accepted each stage. Forge's cancellable `GameStageEvent.Add` can intentionally veto grants.
+- **PASS (full clean test/build):** JDK 8 / Gradle 4.10.3 with the Forge 14.23.5.2847 compatibility override and local MixinBooter 11.18, Techguns 2.2.0.1, McHeliCE 1.5.1, and GameStages 2.0.123 JARs. With one worker and a bounded 768 MiB Gradle JVM, `clean test build` passed all 35 tests with zero failures or errors; `reobfJar` and `build` succeeded. The output JAR contains the escalation tracker, event handler, GameStages adapter, and reputation event.
+- Runtime login/reconnect and stage-unlock smoke tests are not represented by unit tests and require a live modpack launch.
+
 ## Focused coverage
 
 - `ClaimRegistryPersistenceTest`: NBT round-trip for block and entity claims, including identical coordinates/UUIDs in distinct dimensions and unsupported schema rejection.

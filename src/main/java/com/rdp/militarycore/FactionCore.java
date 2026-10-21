@@ -8,12 +8,17 @@ import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.handler.TamperDetectionHandler;
 import com.rdp.militarycore.handler.VehicleAccessHandler;
 import com.rdp.militarycore.network.FactionNetworkRegistry;
+import com.rdp.militarycore.world.EscalationEventHandler;
+import com.rdp.militarycore.world.EscalationTracker;
+import com.rdp.militarycore.world.GameStagesGrantSink;
 import net.minecraft.entity.Entity;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 import net.minecraftforge.common.MinecraftForge;
@@ -41,6 +46,7 @@ public final class FactionCore {
     private final TamperDetectionHandler tamperDetectionHandler;
     private final VehicleAccessHandler vehicleAccessHandler;
     private JsonEventScheduler eventScheduler;
+    private EscalationEventHandler escalationEventHandler;
 
     public FactionCore() {
         tamperDetectionHandler = new TamperDetectionHandler(this);
@@ -57,6 +63,10 @@ public final class FactionCore {
             eventScheduler = new JsonEventScheduler(eventDirectory);
             eventScheduler.load();
             eventScheduler.start(eventBus);
+            escalationEventHandler = new EscalationEventHandler(
+                    this::getGlobalEscalationTracker, new GameStagesGrantSink());
+            escalationEventHandler.start(eventBus);
+            FMLCommonHandler.instance().bus().register(escalationEventHandler);
             MinecraftForge.EVENT_BUS.register(tamperDetectionHandler);
             MinecraftForge.EVENT_BUS.register(vehicleAccessHandler);
         } catch (IOException exception) {
@@ -70,6 +80,10 @@ public final class FactionCore {
     public void serverStopping(FMLServerStoppingEvent event) {
         if (eventScheduler != null) {
             eventScheduler.stop();
+        }
+        if (escalationEventHandler != null) {
+            escalationEventHandler.stop();
+            FMLCommonHandler.instance().bus().unregister(escalationEventHandler);
         }
         MinecraftForge.EVENT_BUS.unregister(vehicleAccessHandler);
         MinecraftForge.EVENT_BUS.unregister(tamperDetectionHandler);
@@ -86,6 +100,14 @@ public final class FactionCore {
 
     public FactionNetworkRegistry getNetworkRegistry(World world) {
         return FactionNetworkRegistry.get(requireServerWorld(world));
+    }
+
+    public EscalationTracker getEscalationTracker(World world) {
+        WorldServer serverWorld = requireServerWorld(world);
+        if (serverWorld.provider.getDimension() != 0) {
+            throw new IllegalArgumentException("The global escalation tracker is stored in the overworld.");
+        }
+        return EscalationTracker.get(serverWorld);
     }
 
     public FactionRelation getRelation(String firstFactionId, String secondFactionId) {
@@ -156,5 +178,13 @@ public final class FactionCore {
             throw new IllegalStateException("Faction claim access requires a server WorldServer.");
         }
         return (WorldServer) world;
+    }
+
+    private EscalationTracker getGlobalEscalationTracker() {
+        MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
+        if (server == null) {
+            throw new IllegalStateException("Escalation events require an active Minecraft server.");
+        }
+        return getEscalationTracker(server.getWorld(0));
     }
 }

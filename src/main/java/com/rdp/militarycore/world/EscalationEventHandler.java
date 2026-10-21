@@ -1,0 +1,98 @@
+package com.rdp.militarycore.world;
+
+import com.rdp.militarycore.FactionEventBus;
+import com.rdp.militarycore.events.ArtilleryStrikeEvent;
+import com.rdp.militarycore.events.CoordinatedContactEvent;
+import com.rdp.militarycore.events.PhaseAdvanceEvent;
+import com.rdp.militarycore.events.ReputationChangeEvent;
+import com.rdp.militarycore.events.TamperDetonationEvent;
+import com.rdp.militarycore.player.FactionPlayerCapability;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.PlayerEvent;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+public final class EscalationEventHandler {
+    private final Supplier<EscalationTracker> trackerSupplier;
+    private final StageGrantSink stageGrantSink;
+    private final List<FactionEventBus.Subscription> subscriptions =
+            new ArrayList<FactionEventBus.Subscription>();
+
+    public EscalationEventHandler(Supplier<EscalationTracker> trackerSupplier,
+                                  StageGrantSink stageGrantSink) {
+        this.trackerSupplier = Objects.requireNonNull(trackerSupplier, "trackerSupplier");
+        this.stageGrantSink = Objects.requireNonNull(stageGrantSink, "stageGrantSink");
+    }
+
+    public synchronized void start(FactionEventBus eventBus) {
+        Objects.requireNonNull(eventBus, "eventBus");
+        if (!subscriptions.isEmpty()) {
+            throw new IllegalStateException("Escalation event handler is already started.");
+        }
+        subscriptions.add(eventBus.subscribe(PhaseAdvanceEvent.class, this::onPhaseAdvance));
+        subscriptions.add(eventBus.subscribe(CoordinatedContactEvent.class, this::onContact));
+        subscriptions.add(eventBus.subscribe(ArtilleryStrikeEvent.class, this::onArtilleryStrike));
+        subscriptions.add(eventBus.subscribe(TamperDetonationEvent.class, this::onTamper));
+        subscriptions.add(eventBus.subscribe(ReputationChangeEvent.class, this::onReputationChange));
+    }
+
+    public synchronized void stop() {
+        for (FactionEventBus.Subscription subscription : subscriptions) {
+            subscription.close();
+        }
+        subscriptions.clear();
+    }
+
+    @SubscribeEvent
+    public void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        EntityPlayer player = event.player;
+        if (player.world.isRemote) {
+            return;
+        }
+        String factionId = FactionPlayerCapability.get(player).getFactionId();
+        if (factionId == null) {
+            return;
+        }
+        for (String stage : trackerSupplier.get().getUnlockedStages(factionId)) {
+            stageGrantSink.grantToPlayer(player, stage);
+        }
+    }
+
+    private void onPhaseAdvance(PhaseAdvanceEvent event) {
+        EscalationTracker tracker = trackerSupplier.get();
+        if (!tracker.advanceOperation(event.getOperationId(), event.getPreviousPhase(),
+                event.getNextPhase())) {
+            return;
+        }
+        if (event.getFactionId() != null
+                && tracker.unlockStage(event.getFactionId(), event.getStageToGrant())) {
+            stageGrantSink.grantToFaction(event.getFactionId(), event.getStageToGrant());
+        }
+    }
+
+    private void onContact(CoordinatedContactEvent event) {
+        trackerSupplier.get().recordCoordinatedContact(event.getDimension());
+    }
+
+    private void onArtilleryStrike(ArtilleryStrikeEvent event) {
+        trackerSupplier.get().recordAssetOperation(event.getFactionId());
+    }
+
+    private void onTamper(TamperDetonationEvent event) {
+        trackerSupplier.get().recordTamperIncident(event.getActorFactionId());
+    }
+
+    private void onReputationChange(ReputationChangeEvent event) {
+        trackerSupplier.get().adjustReputation(event.getFactionId(), event.getDelta());
+    }
+
+    public interface StageGrantSink {
+        void grantToFaction(String factionId, String stage);
+
+        void grantToPlayer(EntityPlayer player, String stage);
+    }
+}
