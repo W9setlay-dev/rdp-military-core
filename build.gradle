@@ -33,7 +33,14 @@ dependencies {
     if (mixinbooterJar != null) {
         compileOnly files(mixinbooterJar)
     } else {
-        throw new GradleException('Set -PmixinbooterJar=<path to MixinBooter 11.11 JAR> to compile the early mixin loader.')
+        throw new GradleException('Set -PmixinbooterJar=<path to the installed MixinBooter JAR> to compile the early mixin loader.')
+    }
+
+    def techgunsJar = findProperty('techgunsJar')
+    if (techgunsJar != null) {
+        compileOnly files(techgunsJar)
+    } else {
+        throw new GradleException('Set -PtechgunsJar=<path to the installed Techguns JAR> to compile the helicopter integration.')
     }
 }
 

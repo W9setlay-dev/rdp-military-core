@@ -17,7 +17,15 @@ No WarTech JSON event API is assumed or referenced.
 
 ## Techguns helicopter
 
-The installed Techguns JAR is `techguns-2.2.0.1.jar`. `javap -p` confirms `techguns.entities.npcs.AttackHelicopter` has protected method `func_184651_r()`. `javap -c -p` confirms that method adds `GenericFlyingMob$AIRandomFly`, `GenericFlyingMob$AILookAround`, `AttackHelicopter$AIHelicopterAttack`, and a nearest-player target task before returning. This verifies the concrete method for a future slice; this project does not inject into it yet.
+The installed Techguns JAR is `techguns-2.2.0.1.jar`. `javap -p` confirms `techguns.entities.npcs.AttackHelicopter` has protected method `func_184651_r()`. `javap -c -p` confirms that method adds `GenericFlyingMob$AIRandomFly`, `GenericFlyingMob$AILookAround`, `AttackHelicopter$AIHelicopterAttack`, and a nearest-player target task before returning.
+
+### Slice 1 verification (2026-10-21)
+
+- `javap -p` and `javap -c -p` on the current `techguns-2.2.0.1.jar` confirm `AttackHelicopter.func_184651_r()` is protected and adds the native attack task and `techguns.entities.ai.TGEntityAIFindEntityNearestPlayer` to separate `EntityAITasks` fields (`field_70714_bg` and `field_70715_bh`). The method returns immediately after registration, so a RETURN injection can add the air-to-air task and remove the player-only target task before entity AI begins ticking.
+- The verified native attack task reads `AttackHelicopter.getAttackTarget()`, fires its volley on its own timer, and resets its cycle after the timer exceeds 65 ticks. The faction AI sets the authoritative living-entity attack target; it does not duplicate Techguns projectile code.
+- `javap` on the installed MixinBooter 11.18 JAR confirms `IEarlyMixinLoader.getMixinConfigs(): List<String>`; the existing early loader contract remains compatible with the installed version. The Mixin annotation API is present in that same jar.
+- The exact Techguns `mcmod.info` identifies mod ID `techguns`; Slice 1 declares it as a required dependency because its mixin target and player-target task must be present.
+- No flare deployment class is added in Slice 1: Slice 4 depends on the Slice 2 flare entity and missile detection contract.
 
 ## Forge APIs and remaining verification
 

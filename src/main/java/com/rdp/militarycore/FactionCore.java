@@ -17,7 +17,8 @@ import java.util.Objects;
         modid = FactionCore.MOD_ID,
         name = FactionCore.MOD_NAME,
         version = FactionCore.VERSION,
-        acceptedMinecraftVersions = "[1.12.2]"
+        acceptedMinecraftVersions = "[1.12.2]",
+        dependencies = "required-after:techguns"
 )
 public final class FactionCore {
     public static final String MOD_ID = "rdp-military-core";
