@@ -11,6 +11,6 @@
     "credits": "",
     "logoFile": "",
     "screenshots": [],
-    "dependencies": ["required-after:techguns", "required-after:mcheli", "required-after:gamestages"]
+    "dependencies": ["required-after:techguns", "required-after:mcheli", "required-after:gamestages", "required-after:mixinbooter"]
   }
 ]

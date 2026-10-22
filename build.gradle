@@ -1,6 +1,7 @@
 buildscript {
     repositories {
         maven { url = 'https://maven.minecraftforge.net' }
+        maven { url = 'https://maven.cleanroommc.com' }
         mavenCentral()
     }
     dependencies {
@@ -17,24 +18,25 @@ archivesBaseName = 'rdp-military-core'
 sourceCompatibility = targetCompatibility = '1.8'
 
 minecraft {
-    version = findProperty('forgeVersion') ?: '1.12.2-14.23.5.2864'
+    version = findProperty('forgeVersion')
     runDir = 'run'
-    mappings = 'snapshot_20171003'
+    mappings = findProperty('mappingsVersion')
 }
 
 repositories {
+    maven { url = 'https://cursemaven.com' }
+    maven { url = 'https://maven.cleanroommc.com' }
     mavenCentral()
 }
 
 dependencies {
     testCompile 'junit:junit:4.13.2'
 
-    def mixinbooterJar = findProperty('mixinbooterJar')
-    if (mixinbooterJar != null) {
-        compileOnly files(mixinbooterJar)
-    } else {
-        throw new GradleException('Set -PmixinbooterJar=<path to the installed MixinBooter JAR> to compile the early mixin loader.')
+    def mixinbooter = "zone.rong:mixinbooter:${findProperty('mixinbooterVersion')}"
+    implementation(mixinbooter) {
+        transitive = false
     }
+    annotationProcessor mixinbooter
 
     def techgunsJar = findProperty('techgunsJar')
     if (techgunsJar != null) {
@@ -55,6 +57,20 @@ dependencies {
         compileOnly files(gameStagesJar)
     } else {
         throw new GradleException('Set -PgameStagesJar=<path to the installed GameStages JAR> to compile vehicle access checks.')
+    }
+
+    def wartechJar = findProperty('wartechJar')
+    if (wartechJar != null) {
+        compileOnly files(wartechJar)
+    } else {
+        throw new GradleException('Set -PwartechJar=<path to the installed WarTech JAR> to compile UAV recon integration.')
+    }
+
+    def hbmJar = findProperty('hbmJar')
+    if (hbmJar != null) {
+        compileOnly files(hbmJar)
+    } else {
+        throw new GradleException('Set -PhbmJar=<path to the installed HBM CE JAR> for WarTech API dependencies.')
     }
 }
 
@@ -77,8 +93,7 @@ processResources {
 jar {
     manifest {
         attributes(
-                'FMLCorePlugin': 'com.rdp.militarycore.mixin.RdpMilitaryCoreMixinLoader',
-                'FMLCorePluginContainsFMLMod': 'true'
+                'MixinConfigs': 'mixins.rdp.militarycore.json'
         )
     }
 }
