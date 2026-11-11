@@ -3,10 +3,12 @@ package com.rdp.militarycore.handler;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.events.TamperDetonationEvent;
 import com.rdp.militarycore.player.FactionPlayerCapability;
+import com.rdp.militarycore.player.IFactionData;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.SoundCategory;
+import net.minecraft.util.text.TextComponentString;
 import net.minecraft.init.SoundEvents;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
@@ -139,7 +141,8 @@ public final class TamperDetectionHandler {
         world.playSound(null, soundPosition, SoundEvents.ENTITY_GENERIC_EXPLODE,
                 SoundCategory.BLOCKS, 1.0F, 1.0F);
 
-        String actorFactionId = FactionPlayerCapability.get(actor).getFactionId();
+        IFactionData actorData = FactionPlayerCapability.get(actor);
+        String actorFactionId = actorData.getFactionId();
         int dimension = world.provider.getDimension();
         if (targetBlock != null) {
             core.getEventBus().post(TamperDetonationEvent.forBlock(actor.getUniqueID(),
@@ -150,6 +153,8 @@ public final class TamperDetectionHandler {
                     actorFactionId, ownerFactionId, dimension, targetEntityId, position,
                     radius, damage));
         }
+        actor.sendStatusMessage(new TextComponentString("Unauthorized interaction. Your reputation with "
+                + ownerFactionId + " is " + actorData.getReputation(ownerFactionId) + "."), true);
     }
 
     private static String factionId(net.minecraft.util.ResourceLocation id) {

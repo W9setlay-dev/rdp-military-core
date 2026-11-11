@@ -16,6 +16,8 @@ public class ClaimRegistryPersistenceTest {
 
         original.putBlockClaim(new ClaimRegistry.BlockClaimKey(-1, position), "rdp:blue");
         original.putBlockClaim(new ClaimRegistry.BlockClaimKey(2, position), "rdp:red");
+        original.putBlockClaim(new ClaimRegistry.BlockClaimKey(-1,
+                new BlockPos(1, 2, 3)), "rdp:blue");
         original.putEntityClaim(new ClaimRegistry.EntityClaimKey(-1, entityId), "rdp:blue");
         original.putEntityClaim(new ClaimRegistry.EntityClaimKey(2, entityId), "rdp:red");
 
@@ -28,6 +30,10 @@ public class ClaimRegistryPersistenceTest {
         assertEquals("rdp:blue", loaded.getEntityOwner(-1, entityId));
         assertEquals("rdp:red", loaded.getEntityOwner(2, entityId));
         assertNull(loaded.getEntityOwner(0, entityId));
+        assertEquals(2, loaded.countBlockClaims(-1, "rdp:blue"));
+        assertEquals(0, loaded.countBlockClaims(2, "rdp:blue"));
+        assertEquals(1, loaded.countEntityClaims(-1, "rdp:blue"));
+        assertEquals(0, loaded.countEntityClaims(2, "rdp:blue"));
     }
 
     @Test(expected = IllegalArgumentException.class)

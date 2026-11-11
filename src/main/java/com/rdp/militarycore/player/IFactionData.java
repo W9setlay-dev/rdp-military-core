@@ -14,4 +14,8 @@ public interface IFactionData extends INBTSerializable<NBTTagCompound> {
     void setReputation(String factionId, int reputation);
 
     Map<String, Integer> getReputationSnapshot();
+
+    long getLastReconReportSequence(String factionId);
+
+    void setLastReconReportSequence(String factionId, long sequence);
 }

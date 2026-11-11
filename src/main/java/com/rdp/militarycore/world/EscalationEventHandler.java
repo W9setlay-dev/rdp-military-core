@@ -21,6 +21,7 @@ public final class EscalationEventHandler {
     private final StageGrantSink stageGrantSink;
     private final List<FactionEventBus.Subscription> subscriptions =
             new ArrayList<FactionEventBus.Subscription>();
+    private FactionEventBus startedEventBus;
 
     public EscalationEventHandler(Supplier<EscalationTracker> trackerSupplier,
                                   StageGrantSink stageGrantSink) {
@@ -30,14 +31,19 @@ public final class EscalationEventHandler {
 
     public synchronized void start(FactionEventBus eventBus) {
         Objects.requireNonNull(eventBus, "eventBus");
-        if (!subscriptions.isEmpty()) {
-            throw new IllegalStateException("Escalation event handler is already started.");
+        if (startedEventBus != null) {
+            if (startedEventBus == eventBus) {
+                return;
+            }
+            throw new IllegalStateException(
+                    "Escalation event handler is already started on another event bus.");
         }
         subscriptions.add(eventBus.subscribe(PhaseAdvanceEvent.class, this::onPhaseAdvance));
         subscriptions.add(eventBus.subscribe(CoordinatedContactEvent.class, this::onContact));
         subscriptions.add(eventBus.subscribe(ArtilleryStrikeEvent.class, this::onArtilleryStrike));
         subscriptions.add(eventBus.subscribe(TamperDetonationEvent.class, this::onTamper));
         subscriptions.add(eventBus.subscribe(ReputationChangeEvent.class, this::onReputationChange));
+        startedEventBus = eventBus;
     }
 
     public synchronized void stop() {
@@ -45,6 +51,7 @@ public final class EscalationEventHandler {
             subscription.close();
         }
         subscriptions.clear();
+        startedEventBus = null;
     }
 
     @SubscribeEvent

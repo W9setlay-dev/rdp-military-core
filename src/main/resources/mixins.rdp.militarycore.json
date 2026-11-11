@@ -1,11 +1,18 @@
 {
   "required": true,
   "compatibilityLevel": "JAVA_8",
+  "mixinextras": {
+    "minVersion": "0.5.5"
+  },
   "package": "com.rdp.militarycore.mixin",
   "mixins": [
     "MixinAttackHelicopter",
     "MixinMCHAirTargeting",
-    "MixinMCHAAMissileDecoys"
+    "MixinMCHAAMissileDecoys",
+    "MixinCustomUavFactionCapture",
+    "MixinCustomUavMissionComplete",
+    "MixinHbmSatelliteInterface",
+    "MixinHbmSatelliteDesignator"
   ],
   "client": [],
   "server": [],

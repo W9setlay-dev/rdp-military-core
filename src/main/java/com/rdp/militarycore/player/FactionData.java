@@ -4,6 +4,7 @@ import com.rdp.militarycore.faction.FactionIds;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.nbt.NBTTagLong;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -16,9 +17,12 @@ public final class FactionData implements IFactionData {
     private static final String VERSION_KEY = "SchemaVersion";
     private static final String FACTION_KEY = "FactionId";
     private static final String REPUTATION_KEY = "Reputation";
+    private static final String RECON_CURSORS_KEY = "ReconReportCursors";
+    private static final int MAX_RECON_CURSORS = 128;
 
     private final EntityPlayer owner;
     private final Map<String, Integer> reputation = new HashMap<String, Integer>();
+    private final Map<String, Long> reconReportCursors = new HashMap<String, Long>();
     private String factionId;
 
     public FactionData() {
@@ -58,6 +62,29 @@ public final class FactionData implements IFactionData {
     }
 
     @Override
+    public long getLastReconReportSequence(String factionId) {
+        Long sequence = reconReportCursors.get(FactionIds.requireValid(factionId));
+        return sequence == null ? 0L : sequence.longValue();
+    }
+
+    @Override
+    public void setLastReconReportSequence(String factionId, long sequence) {
+        requireServerMutation();
+        String validFactionId = FactionIds.requireValid(factionId);
+        if (sequence < 0L) {
+            throw new IllegalArgumentException("Recon report sequence must not be negative.");
+        }
+        Long previous = reconReportCursors.get(validFactionId);
+        if (previous != null && sequence < previous.longValue()) {
+            throw new IllegalArgumentException("Recon report cursor cannot move backwards.");
+        }
+        if (previous == null && reconReportCursors.size() >= MAX_RECON_CURSORS) {
+            throw new IllegalStateException("Faction recon delivery cursor limit has been reached.");
+        }
+        reconReportCursors.put(validFactionId, sequence);
+    }
+
+    @Override
     public NBTTagCompound serializeNBT() {
         NBTTagCompound compound = new NBTTagCompound();
         compound.setInteger(VERSION_KEY, SCHEMA_VERSION);
@@ -75,6 +102,17 @@ public final class FactionData implements IFactionData {
             entries.appendTag(entry);
         }
         compound.setTag(REPUTATION_KEY, entries);
+
+        NBTTagList cursors = new NBTTagList();
+        List<String> cursorFactionIds = new ArrayList<String>(reconReportCursors.keySet());
+        Collections.sort(cursorFactionIds);
+        for (String id : cursorFactionIds) {
+            NBTTagCompound entry = new NBTTagCompound();
+            entry.setString("FactionId", id);
+            entry.setTag("Sequence", new NBTTagLong(reconReportCursors.get(id).longValue()));
+            cursors.appendTag(entry);
+        }
+        compound.setTag(RECON_CURSORS_KEY, cursors);
         return compound;
     }
 
@@ -110,9 +148,32 @@ public final class FactionData implements IFactionData {
             }
         }
 
+        Map<String, Long> loadedCursors = new HashMap<String, Long>();
+        if (compound.hasKey(RECON_CURSORS_KEY) && !compound.hasKey(RECON_CURSORS_KEY, 9)) {
+            throw new IllegalArgumentException("ReconReportCursors must be an NBT list.");
+        }
+        NBTTagList cursorTags = compound.getTagList(RECON_CURSORS_KEY, 10);
+        if (cursorTags.tagCount() > MAX_RECON_CURSORS) {
+            throw new IllegalArgumentException("ReconReportCursors exceeds its bounded limit.");
+        }
+        for (int index = 0; index < cursorTags.tagCount(); index++) {
+            NBTTagCompound entry = cursorTags.getCompoundTagAt(index);
+            if (!entry.hasKey("FactionId", 8) || !entry.hasKey("Sequence", 4)) {
+                throw new IllegalArgumentException("Invalid recon report cursor NBT at index " + index + ".");
+            }
+            String id = FactionIds.requireValid(entry.getString("FactionId"));
+            long sequence = entry.getLong("Sequence");
+            if (sequence < 0L || loadedCursors.put(id, sequence) != null) {
+                throw new IllegalArgumentException("Invalid or duplicate recon report cursor at index "
+                        + index + ".");
+            }
+        }
+
         factionId = loadedFactionId;
         reputation.clear();
         reputation.putAll(loadedReputation);
+        reconReportCursors.clear();
+        reconReportCursors.putAll(loadedCursors);
     }
 
     private void requireServerMutation() {

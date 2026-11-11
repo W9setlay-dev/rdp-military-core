@@ -9,13 +9,32 @@ bundled defaults only when the corresponding config files do not exist. A
 tick decrements the configured delay, selects a target in that same dimension, and
 invokes the typed spawn adapter. Client worlds never schedule or spawn events.
 
-Each schedule is keyed by definition ID and operation UUID. A schedule can run at most
-once for that key. Target selection failure and adapter failure are logged explicitly;
-the invalid or failed event is not silently retried. `WARTECH_ARTILLERY` emits the
-existing `ArtilleryStrikeEvent` after a successful spawn. Its active duration owns a
-Forge chunk ticket forcing exactly a 5-by-5 chunk area centered on the target (two
-chunks in each direction). The ticket is unforced and released at duration expiry,
-world unload, or server shutdown. Other event types do not force chunks.
+Each schedule is keyed by definition ID and operation UUID. Pending, active, and
+completed keys deduplicate triggers for the lifetime of the running server; this
+ledger is in memory only. Server shutdown clears it, so a replayed phase event after
+a restart can schedule the same operation again. Pending delays advance only while
+the matching server dimension is ticking. They remain pending while that world is
+unloaded and are discarded on server shutdown; they are not saved to `WorldSavedData`.
+
+Only duration-bearing events count against concurrency limits: at most two active
+events per faction across dimensions and five active events in one dimension. Due
+duration-bearing events remain pending in trigger order while a limit is full and
+start when capacity becomes available; they have no timeout. Zero-duration one-shot
+events do not consume an active slot. A no-target result and a spawn/registration
+failure are logged and marked completed for the current server lifetime, with no
+retry. There is no per-operation cancellation API. Server shutdown clears pending
+events and releases tickets.
+
+`WARTECH_ARTILLERY` emits the existing `ArtilleryStrikeEvent` after a successful
+spawn. Its active duration owns a Forge chunk ticket forcing exactly a 5-by-5 chunk
+area centered on the target (two chunks in each direction). Partial ticket
+acquisition failure releases the ticket before reporting a terminal spawn failure.
+The ticket is unforced and released at duration expiry, world unload, or server
+shutdown. Expiry ends the scheduler's ticket ownership; it does not despawn spawned
+entities. World unload completes the active key and releases its ticket. Network
+spawn failure or core-graph registration failure marks the entire spawned node
+group dead; rejected or throwing single-entity spawns are also marked dead. Other
+event types do not force chunks.
 
 WarTech and HBM are optional runtime integrations. The scheduler does not assume a
 WarTech JSON API: the core parses and validates its own format and uses a narrow
@@ -23,6 +42,25 @@ reflection-backed spawn adapter. Missing classes, constructors, methods, or reje
 entity spawns produce explicit event errors. Air-defense network node and edge
 definitions are recorded by the core-owned faction network registry after all nodes
 spawn successfully; they do not imply native WarTech communication.
+
+## State ownership and integration boundaries
+
+| State/decision | Owner | Persistence / boundary |
+| --- | --- | --- |
+| Block and entity faction claims | `ClaimRegistry` | Per-dimension `WorldSavedData`; entity identity is dimension plus UUID. |
+| Player faction and personal reputation | `IFactionData` capability | Player NBT/capability lifecycle; not the source of faction-wide reputation. |
+| Faction-wide progression and reputation | `EscalationTracker` | Overworld `WorldSavedData`; separate from player reputation. |
+| UAV recon reports | `FactionReconSavedData` | Overworld `WorldSavedData`; faction-scoped reports and player delivery cursors. |
+| Faction network associations | `FactionNetworkRegistry` | Per-dimension `WorldSavedData`; UUID association metadata, not native WarTech links. |
+| Target policy and helicopter task selection | Core AI/policy | Server-side, faction-claim and hostility checks; external entity APIs stay in adapters/mixins. |
+| Guided projectile simulation | `CoreGuidedProjectile` | Minecraft entity behavior, server-authoritative guidance and impact checks. |
+| Countermeasure deployment | `AICountermeasureRelease` and its Techguns adapter | Separate response path; McHeliCE owns the reused flare's native flight/effects. |
+| Event definition and schedule policy | `JsonEventScheduler` | Core-owned JSON; optional-mod construction remains behind `MinecraftEventSpawner`. |
+
+Runtime validation has distinct gates: compilation, package/mixin registration,
+successful game startup and mod discovery, successful Mixin application, then
+behavioral smoke tests. Passing an earlier gate is not evidence that a later one
+passed.
 
 ## Event JSON schema (version 1)
 
@@ -156,6 +194,88 @@ the grant. A later login retries persisted unlocks.
 | `WARTECH_UAV` | Spawn the WarTech MQ-9 entity, assign faction owner-team and selected guidance target. |
 | `WARTECH_AIR_DEFENSE_NETWORK` | Spawn declared WarTech command/radar/air-defense nodes as a same-faction group. |
 | `HBM_MISSILE` | Spawn the HBM-CE generic missile at the configured origin and provide the selected target X/Z through its verified constructor. |
+
+## Faction-shared UAV recon
+
+The exact WarTech `EntityCustomUav` mission-completion path emits a typed
+`FactionReconReportEvent`. Its immutable `FactionReconReport` payload is the raw,
+bounded report data shared under the faction ID captured when the UAV is configured.
+That source identity and the dispatcher's research stages are stored in the entity's
+persistent Forge entity data, so completion does not depend on the dispatcher remaining
+online or remaining in the same faction.
+
+`FactionReconEventHandler` persists the typed event in overworld `WorldSavedData`,
+independent of dimension. Reports expire after 72,000 overworld ticks, are capped at
+50 per faction (oldest first), and are delivered to a matching faction member on login
+as up to five summary messages. Each player's persisted per-faction sequence cursor
+prevents duplicate announcements and allows later logins to continue the queue. The
+raw bounded report remains in `FactionReconSavedData` for same-faction server-side
+consumers; no new GUI, network packet, or LLM integration is introduced.
+
+The event bus is the typed adapter boundary for future consumers. A future LLM
+adapter can subscribe to `FactionReconReportEvent` without reading WarTech classes or
+owning persistence. Any such consumer must remain server-side and treat the faction
+ID, reporter, report timestamp, and bounded cell/contact data as the complete payload.
+
+The scheduled `WARTECH_UAV` event still spawns the legacy `LegacyEntityTypes$Mq9Drone`,
+which is not `EntityCustomUav` and does not expose `UavReconReport`. This integration
+does not claim that scheduled MQ-9 entities produce recon reports.
+
+## Techguns guided projectile
+
+The faction-aware `AttackHelicopter` AI is the sole launch caller. The core removes
+Techguns' verified native `AIHelicopterAttack` task and the player-only target task
+before the helicopter AI begins ticking, preventing duplicate native and core volleys.
+It selects the nearest registered hostile non-player living target above Y=80 and
+within 192 blocks, refreshes target selection every 60 ticks, and launches no faster
+than once per 60 ticks; remaining cooldown is preserved across task interruption and
+reacquisition. Successful launches briefly set Techguns' attacking animation
+state and play the vanilla arrow-release sound on the server.
+
+`TechgunsGuidedProjectileLauncher` is the Techguns boundary: it validates the server
+world, living helicopter and target, shared world, faction ownership, hostility, and
+range before spawning the core-owned `CoreGuidedProjectile`. The projectile's
+constructor sets its launch position at the helicopter's vertical midpoint before
+computing initial displacement and motion. Its target UUID, owner UUID, and captured
+launch faction are persisted in entity NBT.
+
+The projectile performs guidance and impact decisions only on the server. It has a
+200-tick lifetime, 192-block target validity range, 1.4-block/tick speed, and 4 points
+of Minecraft damage. Guidance stops and the projectile expires if the expected target
+is removed, leaves the world/range, becomes a player, loses faction ownership, or is
+no longer hostile. Impact damages only the expected living target after repeating
+those checks. Damage is attributed to the UUID-resolved owner when alive in the same
+world; otherwise the projectile is the damage source. Block collisions and collisions
+with other entities do not damage them.
+
+Forge tracks the entity over a 192-block range with velocity updates. The common
+proxy contains no client classes; the client-only proxy renders the projectile with
+the vanilla arrow item model. This is a visible model, not a claim that the projectile
+is a vanilla arrow entity. Live mixin application, client tracking, damage, and impact
+remain runtime smoke-test items.
+
+## Player faction commands
+
+The server registers `/faction status` and `/faction events`. `status` is available
+only to a player and reads the authoritative player capability, GameStages data,
+per-world claim registry, and overworld escalation tracker. It reports player
+reputation separately from faction-wide reputation, the player's acquired stages
+separately from persisted faction stage unlocks, and block/entity claim totals for
+the faction in the player's current dimension (including its dimension ID). The command is read-only; an
+unassigned player receives explicit `N/A` for faction-only values.
+
+`events` lists configured JSON event IDs and marks each as configured, scheduled,
+active, or both, including concurrent occurrences. These values are queried from
+the scheduler's definitions, pending schedules, and active schedules, not copied
+into a second command state store. Both command branches are read-only; the
+subcommands are tab-completed.
+
+Tamper responses for unauthorized interactions include the actor's personal
+reputation with the owning faction. The message is emitted only when a new
+cooldown-gated response is triggered, avoiding repeated feedback while an
+interaction is held. It covers claimed blocks and supported vehicles. The current
+codebase has no anomaly-specific interaction surface, so this slice does not add
+an inferred anomaly API or hook.
 
 ## Extending event integrations
 

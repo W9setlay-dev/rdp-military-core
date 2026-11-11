@@ -93,14 +93,23 @@ public final class MinecraftEventSpawner {
         }
 
         List<Entity> spawned = new ArrayList<Entity>();
-        for (Entity node : nodes) {
-            if (!world.spawnEntity(node)) {
-                for (Entity prior : spawned) {
-                    prior.setDead();
+        try {
+            for (Entity node : nodes) {
+                if (!world.spawnEntity(node)) {
+                    throw new EventSpawnException("WarTech rejected an air-defense network node.");
                 }
-                throw new EventSpawnException("WarTech rejected an air-defense network node.");
+                spawned.add(node);
             }
-            spawned.add(node);
+        } catch (EventSpawnException exception) {
+            for (Entity node : nodes) {
+                node.setDead();
+            }
+            throw exception;
+        } catch (RuntimeException exception) {
+            for (Entity node : nodes) {
+                node.setDead();
+            }
+            throw new EventSpawnException("Could not spawn the complete WarTech network.", exception);
         }
         return spawned;
     }
@@ -179,8 +188,16 @@ public final class MinecraftEventSpawner {
 
     private static List<Entity> spawnEntities(WorldServer world, Entity entity)
             throws EventSpawnException {
-        if (!world.spawnEntity(entity)) {
-            throw new EventSpawnException("The server rejected the scheduled event entity.");
+        try {
+            if (!world.spawnEntity(entity)) {
+                throw new EventSpawnException("The server rejected the scheduled event entity.");
+            }
+        } catch (EventSpawnException exception) {
+            entity.setDead();
+            throw exception;
+        } catch (RuntimeException exception) {
+            entity.setDead();
+            throw new EventSpawnException("Could not spawn the scheduled event entity.", exception);
         }
         List<Entity> spawned = new ArrayList<Entity>(1);
         spawned.add(entity);

@@ -31,6 +31,7 @@ repositories {
 
 dependencies {
     testCompile 'junit:junit:4.13.2'
+    compileOnly 'io.github.llamalad7:mixinextras-common:0.5.5'
 
     def mixinbooter = "zone.rong:mixinbooter:${findProperty('mixinbooterVersion')}"
     implementation(mixinbooter) {

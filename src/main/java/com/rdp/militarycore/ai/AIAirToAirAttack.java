@@ -1,6 +1,7 @@
 package com.rdp.militarycore.ai;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.projectile.TechgunsGuidedProjectileLauncher;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.ai.EntityAIBase;
@@ -8,6 +9,8 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.world.World;
+import techguns.entities.npcs.AttackHelicopter;
+
 import java.util.List;
 
 public final class AIAirToAirAttack extends EntityAIBase {
@@ -20,6 +23,8 @@ public final class AIAirToAirAttack extends EntityAIBase {
     private EntityLivingBase selectedTarget;
     private int searchCooldown;
     private int targetRefreshCooldown;
+    private int projectileCooldown;
+    private int attackAnimationTicks;
 
     public AIAirToAirAttack(EntityLiving aircraft) {
         this.aircraft = aircraft;
@@ -43,7 +48,7 @@ public final class AIAirToAirAttack extends EntityAIBase {
 
     @Override
     public boolean shouldContinueExecuting() {
-        if (aircraft.world.isRemote || !isValidTarget(selectedTarget)) {
+        if (aircraft.world.isRemote || !isValidHostileTarget(selectedTarget)) {
             return false;
         }
         if (targetRefreshCooldown > 0) {
@@ -68,6 +73,30 @@ public final class AIAirToAirAttack extends EntityAIBase {
         if (isValidHostileTarget(selectedTarget)) {
             aircraft.setAttackTarget(selectedTarget);
             targetRefreshCooldown = FIRE_INTERVAL_TICKS;
+            attackAnimationTicks = 0;
+        }
+    }
+
+    @Override
+    public void updateTask() {
+        if (aircraft.world.isRemote) {
+            return;
+        }
+        if (attackAnimationTicks > 0 && --attackAnimationTicks == 0) {
+            ((AttackHelicopter) aircraft).setAttacking(false);
+        }
+        if (projectileCooldown > 0) {
+            projectileCooldown--;
+        }
+        if (projectileCooldown > 0 || !isValidHostileTarget(selectedTarget)) {
+            return;
+        }
+
+        projectileCooldown = FIRE_INTERVAL_TICKS;
+        AttackHelicopter helicopter = (AttackHelicopter) aircraft;
+        if (TechgunsGuidedProjectileLauncher.launch(helicopter, selectedTarget)) {
+            helicopter.setAttacking(true);
+            attackAnimationTicks = 8;
         }
     }
 
@@ -76,7 +105,9 @@ public final class AIAirToAirAttack extends EntityAIBase {
         if (aircraft.getAttackTarget() == selectedTarget) {
             aircraft.setAttackTarget(null);
         }
+        ((AttackHelicopter) aircraft).setAttacking(false);
         selectedTarget = null;
+        attackAnimationTicks = 0;
     }
 
     private EntityLivingBase findHostileTarget(World world) {

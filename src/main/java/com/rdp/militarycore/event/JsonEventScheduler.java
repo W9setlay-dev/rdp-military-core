@@ -59,12 +59,15 @@ public final class JsonEventScheduler {
     private static final int MAX_DELAY_TICKS = 72000;
     private static final int MAX_DURATION_TICKS = 72000;
     private static final long MAX_SCAN_VOLUME = 1000000L;
+    private static final int MAX_ACTIVE_DURATION_EVENTS_PER_FACTION = 2;
+    private static final int MAX_ACTIVE_DURATION_EVENTS_PER_WORLD = 5;
 
     private final File eventsDirectory;
     private final MinecraftEventSpawner spawner = new MinecraftEventSpawner();
     private final Map<String, ScheduledEventDefinition> definitions =
             new LinkedHashMap<String, ScheduledEventDefinition>();
-    private final Map<ScheduleKey, PendingEvent> pending = new HashMap<ScheduleKey, PendingEvent>();
+    private final Map<ScheduleKey, PendingEvent> pending =
+            new LinkedHashMap<ScheduleKey, PendingEvent>();
     private final Map<ScheduleKey, ActiveEvent> active = new HashMap<ScheduleKey, ActiveEvent>();
     private final Set<ScheduleKey> completed = new HashSet<ScheduleKey>();
     private FactionEventBus.Subscription phaseSubscription;
@@ -226,6 +229,7 @@ public final class JsonEventScheduler {
             }
             for (ScheduleKey key : remove) {
                 active.remove(key);
+                completed.add(key);
             }
         }
     }
@@ -238,6 +242,7 @@ public final class JsonEventScheduler {
                 if (event.world == world && --event.remainingTicks <= 0) {
                     releaseTicket(event);
                     active.remove(event.key);
+                    completed.add(event.key);
                 }
             }
             for (Map.Entry<ScheduleKey, PendingEvent> entry
@@ -249,7 +254,6 @@ public final class JsonEventScheduler {
                 if (event.remainingTicks > 0) {
                     event.remainingTicks--;
                 } else {
-                    pending.remove(entry.getKey());
                     due.add(entry);
                 }
             }
@@ -261,6 +265,15 @@ public final class JsonEventScheduler {
 
     private void execute(WorldServer world, ScheduleKey key, PendingEvent pendingEvent) {
         ScheduledEventDefinition definition = pendingEvent.definition;
+        synchronized (this) {
+            if (pending.get(key) != pendingEvent) {
+                return;
+            }
+            if (!hasActiveCapacity(definition)) {
+                return;
+            }
+            pending.remove(key);
+        }
         TargetSelector.Target target = TargetSelector.select(
                 new MinecraftTargetWorld(world), definition.getTargetQuery());
         if (target == null) {
@@ -331,28 +344,68 @@ public final class JsonEventScheduler {
         BlockPos center = new BlockPos(target);
         int centerChunkX = center.getX() >> 4;
         int centerChunkZ = center.getZ() >> 4;
-        for (int x = -2; x <= 2; x++) {
-            for (int z = -2; z <= 2; z++) {
-                ForgeChunkManager.forceChunk(ticket,
-                        new ChunkPos(centerChunkX + x, centerChunkZ + z));
+        try {
+            for (int x = -2; x <= 2; x++) {
+                for (int z = -2; z <= 2; z++) {
+                    ForgeChunkManager.forceChunk(ticket,
+                            new ChunkPos(centerChunkX + x, centerChunkZ + z));
+                }
             }
+            return ticket;
+        } catch (RuntimeException exception) {
+            releaseTicket(ticket);
+            throw new EventSpawnException("Could not force the artillery strike chunks.", exception);
         }
-        return ticket;
     }
 
     private static void releaseTicket(ActiveEvent event) {
         if (event.ticket == null) {
             return;
         }
-        for (ChunkPos chunk : new ArrayList<ChunkPos>(event.ticket.getChunkList())) {
-            ForgeChunkManager.unforceChunk(event.ticket, chunk);
-        }
-        ForgeChunkManager.releaseTicket(event.ticket);
+        releaseTicket(event.ticket);
         event.ticket = null;
+    }
+
+    private static void releaseTicket(ForgeChunkManager.Ticket ticket) {
+        for (ChunkPos chunk : new ArrayList<ChunkPos>(ticket.getChunkList())) {
+            ForgeChunkManager.unforceChunk(ticket, chunk);
+        }
+        ForgeChunkManager.releaseTicket(ticket);
     }
 
     private synchronized void markCompleted(ScheduleKey key) {
         completed.add(key);
+    }
+
+    private boolean hasActiveCapacity(ScheduledEventDefinition candidate) {
+        List<ScheduledEventDefinition> activeDefinitions =
+                new ArrayList<ScheduledEventDefinition>(active.size());
+        for (ActiveEvent event : active.values()) {
+            activeDefinitions.add(event.definition);
+        }
+        return hasCapacityFor(activeDefinitions, candidate);
+    }
+
+    static boolean hasCapacityFor(Iterable<ScheduledEventDefinition> activeDefinitions,
+                                  ScheduledEventDefinition candidate) {
+        if (candidate.getDurationTicks() == 0) {
+            return true;
+        }
+        int factionCount = 0;
+        int worldCount = 0;
+        for (ScheduledEventDefinition activeDefinition : activeDefinitions) {
+            if (activeDefinition.getDurationTicks() == 0) {
+                continue;
+            }
+            if (activeDefinition.getFactionId().equals(candidate.getFactionId())) {
+                factionCount++;
+            }
+            if (activeDefinition.getDimension() == candidate.getDimension()) {
+                worldCount++;
+            }
+        }
+        return factionCount < MAX_ACTIVE_DURATION_EVENTS_PER_FACTION
+                && worldCount < MAX_ACTIVE_DURATION_EVENTS_PER_WORLD;
     }
 
     private static ScheduledEventDefinition parseDefinition(JsonObject object) {

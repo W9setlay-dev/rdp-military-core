@@ -64,6 +64,17 @@ public final class ClaimRegistry extends WorldSavedData {
         return blockClaims.get(new BlockClaimKey(dimension, Objects.requireNonNull(position, "position")));
     }
 
+    public int countBlockClaims(int dimension, String factionId) {
+        String validFactionId = FactionIds.requireValid(factionId);
+        int count = 0;
+        for (Map.Entry<BlockClaimKey, String> claim : blockClaims.entrySet()) {
+            if (claim.getKey().dimension == dimension && validFactionId.equals(claim.getValue())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     public void claimEntity(WorldServer world, Entity entity, String factionId) {
         requireBoundWorld(world);
         Objects.requireNonNull(entity, "entity");
@@ -91,6 +102,17 @@ public final class ClaimRegistry extends WorldSavedData {
 
     public String getEntityOwner(int dimension, UUID entityId) {
         return entityClaims.get(new EntityClaimKey(dimension, Objects.requireNonNull(entityId, "entityId")));
+    }
+
+    public int countEntityClaims(int dimension, String factionId) {
+        String validFactionId = FactionIds.requireValid(factionId);
+        int count = 0;
+        for (Map.Entry<EntityClaimKey, String> claim : entityClaims.entrySet()) {
+            if (claim.getKey().dimension == dimension && validFactionId.equals(claim.getValue())) {
+                count++;
+            }
+        }
+        return count;
     }
 
     @Override

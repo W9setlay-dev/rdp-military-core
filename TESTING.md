@@ -1,27 +1,103 @@
-# Slice 0 validation
+# Build and validation
 
-## Toolchain
+## Current crash investigation (2026-11-11)
 
-Use Java 8 and the included Gradle 4.10.3 wrapper. The MixinBooter JAR is a compile-time API input and is intentionally not redistributed. The successful compatibility-only test command is:
+- **Confirmed failure:** `crash-2026-11-11_10.17.59-server.txt` reports
+  `IllegalStateException: Escalation event handler is already started` from
+  `EscalationEventHandler.start`, called by `FactionCore.serverStarting`.
+- **Confirmed artifact drift:** the installed
+  `rdp-military-core-1.0.0.jar` is 285,671 bytes, SHA-256
+  `24A9E4E5B3C33417EF7052BA395D86C1402809CC15AE0677EB78452BF88FCC04`.
+  Bytecode inspection shows it constructs the escalation handler in
+  `preInitialize` and calls `start` in `serverStarting`. The checked-out source
+  instead starts the handler in `preInitialize` and only registers a command
+  in `serverStarting`. The local pre-existing build artifact is also stale
+  (181,873 bytes, SHA-256
+  `B197FDA9AB7097C626713EE08DD04BF1577CD740CE294FF41925BBCDD8040BCC`).
+- **Deployment-blocking feature drift:** the installed JAR contains campaign
+  classes and startup registrations (`FieldStation`, `OldFactory`,
+  `LivingPerimeter`, `ArchitecturalProbe`, `RducRelay`, and related classes)
+  absent from this checkout and its freshly built JAR. Replacing it would
+  remove those pack features. The source must be reconciled or their retirement
+  explicitly approved before deployment.
+- **Root-cause boundary:** the failing handler is being started while it
+  already owns subscriptions. The report proves the duplicate-start condition,
+  but does not identify why the old deployed lifecycle invokes `start` again.
+  The source fix makes repeated starts on the same event bus harmless and
+  rejects switching a still-active handler to another bus.
+- **Not yet verified:** the current source has not yet been rebuilt and tested
+  on the current pack runtime. The available system JDK is Java 25.0.4; the
+  pack runtime reports Java 25.0.5. See
+  [RELEASE_WORKFLOW.md](RELEASE_WORKFLOW.md).
+- **PASS (source tests/package):** Java 8u512 / Gradle 4.10.3 / Forge
+  14.23.5.2847 with the current profile's Techguns 2.2.0.1, McHeliCE 1.5.1,
+  GameStages 2.0.123, WarTech Reforged 2.0.0, and HBM CE 2.6.1.0 API JARs.
+  The focused `EscalationEventHandlerTest` passed; `test build` passed all 58
+  tests across 23 suites with zero failures, errors, or skips. The built
+  JAR is 181,918 bytes, SHA-256
+  `0B7314BCA9EF962EF008F216B6AB27C7894AF84F7AF80FDBF963361504FA03C1`.
+- **NOT RUN (runtime):** Candidate has not yet been staged and launched on
+  Forge 14.23.5.2864 / Cleanroom 0.6.12-alpha / Java 25.0.5. A prior test
+  attempt using the system Java 25.0.4 failed before compilation with Gradle
+  4.10.3's `Unable to get mutable Windows environment variable map`; the
+  Java 8 build path was used for the passing result above. The live profile is
+  now running, so no candidate runtime launch or live replacement was attempted.
+- **Deployment gate:** do not deploy until the current source has a passing
+  build/test/package inspection and the candidate passes staged launch and
+  disposable-world load/save/stop checks on the target pack runtime.
 
-```powershell
-$env:JAVA_HOME = 'D:\Forge Modding\jdk-1.8.0'
-$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-.\gradlew.bat clean test build "-PforgeVersion=1.12.2-14.23.5.2847" "-PmixinbooterJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\-mixinbooter-11.18.jar" "-PtechgunsJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\techguns-2.2.0.1.jar" "-PmcheliJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\mcheli-ce-1.5.1.jar" "-PgameStagesJar=D:\ElyPrismLauncher\instances\RDP - (Reality Distortion Phenomen-v1)\minecraft\mods\GameStages-1.12.2-2.0.123.jar"
-```
+Use Java 8 and the included Gradle 4.10.3 wrapper. The project pins Forge
+14.23.5.2847, MCP `stable_39`, and MixinBooter 11.18. Techguns, McHeliCE,
+GameStages, WarTech, and HBM are compile-time API inputs supplied from the
+local pack; they are not redistributed.
 
-The project's default target remains Forge 1.12.2-14.23.5.2864 with the selected MCP mappings. The project requires the locally installed Techguns, McHeliCE, and GameStages JARs as compile-time API inputs and declares all three mods as required runtime dependencies; no third-party JAR is bundled.
+The verified development target is Forge 14.23.5.2847. The current profile
+metadata selects Forge 14.23.5.2859, but the November 1, 2026 runtime reported Forge
+14.23.5.2864, Cleanroom 0.6.12-alpha, and Java 25.0.5. It loads mods and
+reaches a world, then crashes in TickDynamic. The profile's configured Java
+path specifies Temurin 8.0.492. Forge 14.23.5.2864 still cannot be built with
+ForgeGradle 2.3 because its expected `userdev` artifact is unavailable and the
+published `userdev3` payload has a different layout.
 
-Forge Maven currently publishes Forge 14.23.5.2864 with a `userdev3` artifact, but not the `userdev` artifact ForgeGradle 2.3 requests; the default target therefore cannot complete ForgeGradle setup against that repository metadata. Re-labeling `userdev3` does not help because its patch payload layout differs from what ForgeGradle 2.3 expects. Do not silently downgrade the target. For a compatibility-only compile/test against an older Forge release that still publishes ForgeGradle 2.3's expected artifact, set `JAVA_HOME`/`PATH` to JDK 8 and override the version explicitly with `-PforgeVersion=1.12.2-14.23.5.2847`; this does not replace the required 2864 target or count as its validation.
+## Historical verification (2026-11-01)
 
-## Results recorded during Slice 0 and Slice 1 implementation
+- **PASS (tests):** Temurin OpenJDK 8.0.502 / Gradle 4.10.3,
+  `gradlew.bat test --no-daemon --max-workers=1
+  -Dorg.gradle.jvmargs=-Xmx768m`, with Forge 14.23.5.2847 and local Techguns
+  2.2.0.1, McHeliCE 1.5.1, GameStages 2.0.123, WarTech Reforged 2.0.0
+  optimized, and HBM CE 2.6.1.0 API JARs. Build succeeded; XML reports show
+  56 tests across 23 suites, with zero failures, errors, or skips.
+- **PASS (package/build):** `gradlew.bat build` with the same environment and
+  dependency properties completed `reobfJar`, `sourceJar`, and `build`.
+  The resulting 181,873-byte
+  `build\\libs\\rdp-military-core-1.0.0.jar` contains `FactionCore`,
+  `FactionCommand`, `CoreGuidedProjectile`, `MixinAttackHelicopter`, and
+  `mixins.rdp.militarycore.json`. The manifest contains
+  `MixinConfigs: mixins.rdp.militarycore.json`; it does not use the removed
+  `FMLCorePlugin` loader manifest.
+- **PASS (mod loading/mixins only):** The November 1 profile launch loaded RDP
+  Military Core and the CleanMix audit records all seven of its configured
+  mixins applied to their targets. This verifies config discovery and
+  transformation application, not behavior.
+- **BLOCKED (clean gameplay smoke test; November 1 evidence):** That session's crash is
+  `NullPointerException` in TickDynamic's `EntityIteratorTimed.hasNext` while
+  ticking world entities. No MCore exception appears in that crash stack.
+  The profile currently has an older 180,058-byte MCore JAR (dated Oct 25);
+  the 181,873-byte development build was not installed into the profile.
+- **OTHER MODPACK FAILURES (outside this project):** RDP Core repeatedly logs
+  `UnsupportedOperationException` from `AbstractList.add` in
+  `RDPSimulationEngine.runSimulationForWorld` across seven dimensions; a
+  CubicChunks/JEID save path exhausts the 4 GB heap; and a separate RTG/Biomes
+  O' Plenty report fails climate lookup. These require their owning sources
+  and isolated-world tests; no live profile or world was modified.
+- **BLOCKED (exact runtime match):** Profile metadata selects Forge
+  14.23.5.2859, but the November 1 log reports 14.23.5.2864; instance config points
+  to Temurin Java 8 while the crash report reports Azul Java 25.0.5. The
+  14.23.5.2864 ForgeGradle build remains blocked at `extractUserdev`.
 
-- **PASS (Slice 0, compatibility-only):** `clean test build -PforgeVersion=1.12.2-14.23.5.2847 -PmixinbooterJar=<local MixinBooter JAR>` on JDK 8 / Gradle 4.10.3. All eight JUnit tests passed; `reobfJar` completed and produced `rdp-military-core-1.0.0.jar`.
-- **PASS (Slice 1, compatibility-only; rerun after the target-refresh change):** With `JAVA_HOME=D:\Forge Modding\jdk-1.8.0` and its `bin` prepended to `PATH`, `.\gradlew.bat clean test build "-PforgeVersion=1.12.2-14.23.5.2847" "-PmixinbooterJar=<local MixinBooter 11.18 JAR>" "-PtechgunsJar=<local Techguns 2.2.0.1 JAR>" --no-daemon --max-workers=1` completed successfully using Gradle 4.10.3. All 11 JUnit tests passed (3 air-to-air, 2 claim persistence, 3 faction relation, 1 event bus, 2 player capability; no failures/errors). `reobfJar` produced `build\libs\rdp-military-core-1.0.0.jar`; inspection confirmed the helicopter AI, mixin, and mixin configuration are packaged, and the manifest declares `FMLCorePlugin: com.rdp.militarycore.mixin.RdpMilitaryCoreMixinLoader` and `FMLCorePluginContainsFMLMod: true`.
-- **PASS (Slice 2, compatibility-only):** With JDK 8 and local MixinBooter 11.18, Techguns 2.2.0.1, and McHeliCE 1.5.1 JAR inputs, `clean test build -PforgeVersion=1.12.2-14.23.5.2847` completed using Gradle 4.10.3. All 12 tests passed with no failures/errors, including the server-world spawn policy test. The compile confirmed the exact McHeliCE flare and Techguns helicopter signatures; the reobfuscated 1.0.0 JAR was produced.
-- **PASS (Slices 2-4, compatibility-only):** With JDK 8, Gradle 4.10.3, Forge 14.23.5.2847, MixinBooter 11.18, Techguns 2.2.0.1, and McHeliCE 1.5.1 local JAR inputs, `clean test build` completed successfully. All 18 tests passed with zero failures, errors, or skips. `compileJava`, `compileTestJava`, `reobfJar`, and `build` succeeded. The packaged mod JAR contains `MixinMCHAirTargeting`, `MixinMCHAAMissileDecoys`, the existing Techguns mixin, and `mixins.rdp.militarycore.json`; no McHeliCE classes were bundled.
-- **BLOCKED (required target):** Forge 14.23.5.2864 cannot be set up by ForgeGradle 2.3 because the requested Maven userdev artifact is unpublished and the available `userdev3` package has an incompatible patch layout.
-- **NOT RUN:** In-game launch/smoke test. No packaged ForgeGradle build for the exact local 2864 modpack was obtainable.
+Earlier slice-by-slice compatibility results below are historical records of
+their respective source states. The latest test/build above supersedes their
+test totals and package assertions.
 
 ## Slice 5 verification
 
@@ -50,12 +126,36 @@ Forge Maven currently publishes Forge 14.23.5.2864 with a `userdev3` artifact, b
 - **PASS (full clean test/build):** JDK 8 / Gradle 4.10.3 with the Forge 14.23.5.2847 compatibility override and local MixinBooter 11.18, Techguns 2.2.0.1, McHeliCE 1.5.1, and GameStages 2.0.123 JARs. With one worker and a bounded 768 MiB Gradle JVM, `clean test build` passed all 35 tests with zero failures or errors; `reobfJar` and `build` succeeded. The output JAR contains the escalation tracker, event handler, GameStages adapter, and reputation event.
 - Runtime login/reconnect and stage-unlock smoke tests are not represented by unit tests and require a live modpack launch.
 
+## Slice 9 verification
+
+- `FactionReconReportTest` covers typed report NBT, immutable report collections, backward-compatible capability loading, and monotonic per-faction delivery cursors.
+- `FactionReconSavedDataTest` covers faction-scoped persistence/order, three-in-game-day expiry, the 50-report faction cap, and the five-report login batch bound. `FactionReconEventHandlerTest` covers typed event-to-faction persistence.
+- **PASS (compatibility-only; JDK 8, Forge 14.23.5.2847):** `clean test build` completed with local MixinBooter 11.18, Techguns 2.2.0.1, McHeliCE 1.5.1, GameStages 2.0.123, WarTech Reforged 2.0.0 optimized, and HBM CE 2.6.1.0 API JARs. All 45 JUnit tests passed (20 suites, zero failures/errors); `compileJava`, `compileTestJava`, `reobfJar`, and `build` succeeded. The packaged JAR contains the typed report event, saved-data store, faction handler, and both custom-UAV mixins.
+- **NOT RUN:** In-game mission completion, report login delivery, capability synchronization, HBM interface/designator gating, and restart persistence smoke tests. Runtime validation must verify that `EntityCustomUav`'s configure and finish hooks apply in the installed MixinBooter/WarTech runtime.
+- **KNOWN LIMITATION:** The scheduler's `WARTECH_UAV` path remains the legacy MQ-9, not `EntityCustomUav`; scheduled MQ-9 events do not emit these recon reports. Forge 14.23.5.2864 remains unavailable as a ForgeGradle 2.3 build target. The November 1 runtime did load the pack, but its version mismatch and TickDynamic crash prevented clean behavioral validation.
+
+## Guided projectile verification
+
+- `ProjectileGuidancePolicyTest` covers server-only launch gating, same-world/alive/hostile/non-player/range validation, bounded-speed steering, zero-displacement handling, and impact revalidation for the expected target.
+- `CoreGuidedProjectileNbtTest` covers complete owner/target UUID serialization and rejection of incomplete UUID data. Constructor review confirms position is set at the helicopter midpoint before initial motion is calculated.
+- **PASS (guided projectile compatibility clean test/build; historical):** The earlier OpenJDK 8.0.502 / Gradle 4.10.3 run used Forge 14.23.5.2847 and reported 51 tests across 22 suites. The latest compatibility clean build at the top of this document supersedes that count and package result.
+- **BLOCKED (runtime validation):** Profile metadata selects Forge 14.23.5.2859, while the November 1 runtime reported 14.23.5.2864 and loaded into a world before the TickDynamic crash. The 14.23.5.2847 development build is not exact-runtime validation, and the 2864 ForgeGradle build remains unavailable because the expected `userdev` artifact is unpublished.
+- **NOT RUN:** In-game launch, Mixin task replacement, sound, renderer visibility, client tracking, server-side damage, hostility-change cancellation, and restart persistence.
+
+## Slice 10 faction command verification
+
+- `FactionCommandTextTest` verifies separation of personal/faction reputation, current-dimension claim display, GameStages/faction unlock output, unassigned-player output, and configured/scheduled/active event summaries.
+- `ClaimRegistryPersistenceTest` additionally verifies faction-specific claim counts are filtered by dimension.
+- **PASS (Slice 10 compatibility clean test/build; historical):** The prior 54-test compatibility build used Forge 14.23.5.2847. Its package result is superseded by the latest verification at the top of this document, which inspected the current `MixinConfigs` manifest attribute.
+- **NOT RUN:** In-game command execution, permission visibility, tab completion, live player/GameStages state, and tamper action-bar feedback require a clean modpack smoke test. The November 1 runtime crashed in TickDynamic before those checks; all seven configured MCore mixins were observed applying. No anomaly-specific interaction API exists in the codebase, so it is intentionally not covered.
+
 ## Focused coverage
 
 - `ClaimRegistryPersistenceTest`: NBT round-trip for block and entity claims, including identical coordinates/UUIDs in distinct dimensions and unsupported schema rejection.
 - `FactionDataPersistenceTest`: player faction/reputation serialization and unassigned defaults.
 - `FactionRelationMatrixTest`: self-alliance, default neutrality, symmetric hostility, relation changes, and self-hostility rejection.
 - `FactionEventBusTest`: typed event dispatch and subscription cleanup.
+- `JsonEventSchedulerTest`: duration-event faction/world caps and one-shot exclusion, in addition to schema/default loading.
 - `AIAirToAirAttackTest`: player/dead/low-altitude/out-of-range exclusion and the inclusive 192-block upper bound.
 - `TechgunsCountermeasureProjectileTest`: rejects remote worlds and non-server-world spawn contexts.
 - `CountermeasureThreatPolicyTest`: verifies only living same-world missiles targeting the aircraft and within the configured distance are accepted.
@@ -64,7 +164,7 @@ Forge Maven currently publishes Forge 14.23.5.2864 with a `userdev3` artifact, b
 
 ## Slice 1 runtime scenario
 
-**Not run.** Runtime validation needs a game launch with the built JAR copied into the target modpack. The compile/test build verifies mapped API signatures but not live Mixin application or AI scheduling. The intended scenario is to spawn two owned non-player living entities above Y=80 (one hostile, one allied), plus a player; verify the helicopter selects only the nearest hostile, its native Techguns volley fires, and target ownership changes invalidate the target within the documented recheck interval.
+**Not run.** A feature smoke test needs a disposable profile using the newly built JAR. The current profile's older JAR has a live audit showing mixin application, but the compile/test build and audit do not verify AI scheduling. The intended scenario is to spawn two owned non-player living entities above Y=80 (one hostile, one allied), plus a player; verify the helicopter selects only the nearest hostile, the core projectile replaces (rather than duplicates) the native volley, and target ownership changes invalidate the target within the documented recheck interval.
 
 ## Slice 2 runtime scenario
 
@@ -80,4 +180,52 @@ Forge Maven currently publishes Forge 14.23.5.2864 with a `userdev3` artifact, b
 
 ## Runtime status
 
-An in-game smoke test requires launching the user's modpack with the built mod installed. The test result must be reported separately from compilation and unit tests; do not infer runtime success from a successful build.
+An in-game feature smoke test requires launching a disposable profile with the built mod installed. The November 1 profile session loaded an older JAR and crashed in TickDynamic before the feature scenarios could be exercised. The November 11 MCore crash and artifact mismatch are recorded above. Report runtime results separately from compilation and unit tests.
+
+## Reconciliation gate evidence (2026-11-01)
+
+The latest Java 8 / Gradle 4.10.3 verification passed 23 suites and 56 tests,
+with zero failures, errors, or skips. Its 181,873-byte
+`build\libs\rdp-military-core-1.0.0.jar` contains the faction commands, guided
+projectile, helicopter mixin, recon saved data, and mixin configuration. The
+manifest contains `MixinConfigs: mixins.rdp.militarycore.json`. The build used
+Forge 14.23.5.2847, not the profile metadata's 2859 or the observed 2864
+runtime.
+
+| Gate | Result | Evidence / limitation |
+| --- | --- | --- |
+| 0.2 — Exact runtime | **BLOCKED (version mismatch)** | `mmc-pack.json` selects Forge 14.23.5.2859, but the latest log reports Forge 14.23.5.2864 / Cleanroom 0.6.12-alpha and the crash report identifies Azul Java 25.0.5 despite the configured Temurin Java 8 path. Forge 14.23.5.2864 cannot be built with this ForgeGradle 2.3 setup because the expected `userdev` artifact is unavailable. |
+| 0.3 — Mixin application | **PASS (application only)** | MixinBooter 11.18 is installed. The built JAR manifest contains `MixinConfigs: mixins.rdp.militarycore.json`; the current CleanMix audit records all seven configured RDP Military Core mixins applied. Runtime behavior remains unverified. |
+| 0.4 — Helicopter behavior | **BLOCKED** | Source inspection confirms the mixin removes the exact Techguns `AttackHelicopter$AIHelicopterAttack` task and nearest-player target task, then adds the core air-to-air and countermeasure tasks. Vanilla flight/look tasks are not removed. Runtime flight, cadence, animation, and attack behavior are unobserved. |
+| 0.5 — WarTech binary compatibility | **BLOCKED** | Installed WarTech metadata names HBM CE 2.6.1.0, which matches the installed HBM JAR. API inspection and compilation are not a live entity-spawn test; no `AbstractMethodError`/compatibility conclusion can be established. |
+| 0.6 — Smoke test | **BLOCKED (November 1 evidence)** | The older MCore JAR loaded, but that server session crashed in TickDynamic while ticking entities. The newly built JAR was not installed. November 11 crash/artifact findings and current deployment blocker are recorded at the top of this document. Commands, live saved-data persistence, and restart behavior were not smoke-tested. |
+| 0.7 — Commit state | **BLOCKED by explicit user decision** | The user directed that current recon, projectile, Slice 10, and related workspace changes remain uncommitted. No files were staged or committed. |
+
+See `RECONCILIATION.md` for the complete plan-to-implementation comparison and
+scope decisions. Runtime gates remain open; compatibility tests and JAR
+inspection do not substitute for them.
+
+## November 1 log failure triage (historical)
+
+The November 1, 2026 profile session loaded 272 mods (271 active), entered a
+world using the RTG world type, and then crashed during entity ticking. The
+crash report's stack identifies `TickDynamic`'s `EntityIteratorTimed.hasNext`
+and `ListManagerEntities.size`; this is the direct cause of that session's crash.
+The report does not implicate RDP Military Core.
+
+Separate failures in the same profile belong to other mods/projects:
+
+- RDP Core logs `UnsupportedOperationException` from `AbstractList.add` in
+  `RDPSimulationEngine.runSimulationForWorld` across seven dimensions.
+- CubicChunks save-time cube serialization fails with heap exhaustion in the
+  JEID-patched block-state NBT path (4 GB configured heap).
+- A separate RTG/Biomes O' Plenty world-generation crash reports a climate
+  lookup/index error.
+- Older reports include a Celeritas/RDP Cubic Compat missing-class failure
+  and invalid directional metadata from SCP blocks.
+
+The current log also contains absent optional-module warnings, a malformed
+NuclearCraft Additions `mcmod.info`, numerous missing item models, and missing
+sound resources. These are recorded as pack content/compatibility defects,
+not MCore source failures. Do not copy the development JAR into the live
+profile or edit saves/configuration as part of this source-only validation.

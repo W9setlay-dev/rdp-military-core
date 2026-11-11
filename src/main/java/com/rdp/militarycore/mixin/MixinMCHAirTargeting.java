@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import techguns.entities.npcs.AttackHelicopter;
 
-@Mixin(targets = "com.norwood.mcheli.weapon.MCH_EntityBaseBullet", remap = false)
+@Mixin(value = MCH_EntityBaseBullet.class, remap = false)
 public abstract class MixinMCHAirTargeting {
     @Shadow(remap = false)
     private double calculateAngle(Entity target, Vec3d guidanceVector) {

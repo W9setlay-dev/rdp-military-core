@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 public class EscalationEventHandlerTest {
     @Test
@@ -61,5 +63,55 @@ public class EscalationEventHandlerTest {
         handler.stop();
         bus.post(new CoordinatedContactEvent(UUID.randomUUID(), UUID.randomUUID(), 0));
         assertEquals(1L, tracker.getCoordinatedContactCount(0));
+    }
+
+    @Test
+    public void startIsIdempotentAndCanRestartAfterStop() {
+        EscalationTracker tracker = new EscalationTracker(EscalationTracker.DATA_NAME);
+        EscalationEventHandler handler = new EscalationEventHandler(
+                () -> tracker, new NoOpStageGrantSink());
+        FactionEventBus bus = new FactionEventBus();
+
+        handler.start(bus);
+        handler.start(bus);
+        bus.post(new CoordinatedContactEvent(UUID.randomUUID(), UUID.randomUUID(), 0));
+        assertEquals(1L, tracker.getCoordinatedContactCount(0));
+
+        handler.stop();
+        handler.stop();
+        bus.post(new CoordinatedContactEvent(UUID.randomUUID(), UUID.randomUUID(), 0));
+        assertEquals(1L, tracker.getCoordinatedContactCount(0));
+
+        handler.start(bus);
+        bus.post(new CoordinatedContactEvent(UUID.randomUUID(), UUID.randomUUID(), 0));
+        assertEquals(2L, tracker.getCoordinatedContactCount(0));
+        handler.stop();
+    }
+
+    @Test
+    public void startOnDifferentEventBusWhileActiveIsRejected() {
+        EscalationEventHandler handler = new EscalationEventHandler(
+                () -> new EscalationTracker(EscalationTracker.DATA_NAME),
+                new NoOpStageGrantSink());
+        handler.start(new FactionEventBus());
+
+        try {
+            handler.start(new FactionEventBus());
+            fail("An active handler cannot silently switch event buses.");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("another event bus"));
+        } finally {
+            handler.stop();
+        }
+    }
+
+    private static final class NoOpStageGrantSink implements EscalationEventHandler.StageGrantSink {
+        @Override
+        public void grantToFaction(String factionId, String stage) {
+        }
+
+        @Override
+        public void grantToPlayer(EntityPlayer player, String stage) {
+        }
     }
 }
