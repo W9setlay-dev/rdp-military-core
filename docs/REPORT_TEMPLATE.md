@@ -2,6 +2,14 @@
 
 **Release status** — NOT RELEASE READY
 
+## Site inspection follow-up
+
+Military commit `47341f6` adds a command-driven site inspection for a configured RPUC base. It records accepted and inspected stages, the assigned site and issuer, the config revision, a 12,000-tick deadline, cooldown, and pinned rewards. Reporting commits the completed phase and reward receipt in the same snapshot. The legacy public survey remains available.
+
+Run `/faction mission list` at an operating RPUC base, then `/faction mission accept rpuc_site_inspection`, `/faction mission inspect`, and `/faction mission report`. Use `/faction mission abandon` to close an active contract. At inspection and report, the server verifies the player's actual site and the issuer's authority.
+
+The Mission candidate passed 95 Military tests. `inspectionResumesAndSettlesPinnedRewardsOnce` verifies restart and reward pinning across a config reload. `inspectionExpiresOrFailsWhenIssuerLosesAuthority` verifies expiration and a refusal to pay when the faction is extinct. The new mission still requires exact-profile interaction evidence. The prior candidate started its integrated fixture a second time and loaded the Military snapshot. The scripted post-reopen assertions were delayed by client resource rebuilding.
+
 ## Build and staging
 
 - Military baseline `a2aaa8d` passed 90 tests. Candidate passed 93 tests, Core passed 188, and Rewriter passed 52. The manifest beside the candidate JARs records the exact artifact hashes and source bases. Core and Rewriter include copied pre-existing source changes, recorded in the preflight evidence directory.
