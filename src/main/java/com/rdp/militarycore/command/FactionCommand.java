@@ -48,7 +48,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|mission|config|site|adapter status>";
+        return "/faction <status|events|mission|config|site|lifecycle|diagnostics|adapter status>";
     }
 
     @Override
@@ -61,6 +61,34 @@ public final class FactionCommand extends CommandBase {
             throws CommandException {
         if (args.length == 2 && "config".equalsIgnoreCase(args[0])) {
             config(sender, args[1]);
+            return;
+        }
+        if (args.length == 3 && "config".equals(args[0]) && "migrate-save".equals(args[1])) {
+            requirePermission(sender, 4);
+            SimulationData data = simulation().data();
+            if (data.getReadError() != null) {
+                throw new CommandException(data.getReadError());
+            }
+            if ("dry-run".equals(args[2])) {
+                send(sender, data.requiresMigration()
+                        ? "V2 snapshot is readable. Apply will write a separate V3 snapshot and retain V2."
+                        : "No V2 save migration is pending.");
+                return;
+            }
+            if ("apply".equals(args[2])) {
+                try {
+                    boolean applied = data.applyMigration();
+                    LOGGER.info("Military save migration requested by {}, applied={}", sender.getName(), applied);
+                    send(sender, applied ? "V3 snapshot written. V2 backup retained." : "No migration is pending.");
+                } catch (IOException error) {
+                    throw new CommandException("Military save migration failed. " + error.getMessage());
+                }
+                return;
+            }
+            throw new WrongUsageException("/faction config migrate-save <dry-run|apply>");
+        }
+        if (args.length >= 2 && "lifecycle".equals(args[0])) {
+            lifecycle(sender, args);
             return;
         }
         if (args.length == 3 && "config".equalsIgnoreCase(args[0]) && "stage-legacy".equals(args[1])) {
@@ -84,6 +112,7 @@ public final class FactionCommand extends CommandBase {
         if (args.length == 2 && "adapter".equalsIgnoreCase(args[0]) && "status".equalsIgnoreCase(args[1])) {
             requirePermission(sender, 2);
             send(sender, "Structure placement " + simulation().placementHealth());
+            send(sender, "Core civilization " + simulation().civilizationHealth());
             return;
         }
         if (args.length != 1) {
@@ -93,6 +122,17 @@ public final class FactionCommand extends CommandBase {
             showStatus(server, sender);
         } else if ("events".equalsIgnoreCase(args[0])) {
             showEvents(sender);
+        } else if ("diagnostics".equals(args[0])) {
+            requirePermission(sender, 2);
+            SimulationRuntime runtime = simulation();
+            SimulationData data = runtime.data();
+            send(sender, data.getReadError() == null
+                    ? "Military store readable. Migration pending " + data.requiresMigration()
+                    : data.getReadError());
+            send(sender, "Structure placement " + runtime.placementHealth());
+            send(sender, "Core civilization " + runtime.civilizationHealth());
+            send(sender, "Harvest " + data.civilizationPhase("harvest") + ", Flood "
+                    + data.civilizationPhase("flood") + ", terminal survivor status UNDETERMINED");
         } else {
             throw new WrongUsageException(getUsage(sender));
         }
@@ -103,18 +143,53 @@ public final class FactionCommand extends CommandBase {
                                           String[] args, BlockPos targetPosition) {
         if (args.length == 1) {
             return sender.canUseCommand(2, getName())
-                    ? getListOfStringsMatchingLastWord(args, "status", "events", "mission", "config", "site", "adapter")
+                    ? getListOfStringsMatchingLastWord(args, "status", "events", "mission", "config",
+                    "site", "lifecycle", "diagnostics", "adapter")
                     : getListOfStringsMatchingLastWord(args, "status", "events", "mission");
         }
         if (args.length == 2 && "config".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
             return sender.canUseCommand(4, getName())
-                    ? getListOfStringsMatchingLastWord(args, "validate", "reload", "stage-legacy")
+                    ? getListOfStringsMatchingLastWord(args, "validate", "reload", "stage-legacy", "migrate-save")
                     : getListOfStringsMatchingLastWord(args, "validate");
         }
         if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {
             return getListOfStringsMatchingLastWord(args, "status", "survey");
         }
         return Collections.emptyList();
+    }
+
+    private void lifecycle(ICommandSender sender, String[] args) throws CommandException {
+        requirePermission(sender, "status".equals(args[1]) ? 2 : 4);
+        ConfigSnapshot config = core.getV2Config().current();
+        if (config == null) {
+            throw new CommandException("Load a valid faction configuration first");
+        }
+        SimulationData data = simulation().data();
+        if (data.getReadError() != null) {
+            throw new CommandException(data.getReadError());
+        }
+        if ("status".equals(args[1]) && args.length == 2) {
+            config.factions.keySet().forEach(id -> send(sender, id + " " + data.getFactionStatus("rdp:" + id)));
+            return;
+        }
+        if ("set".equals(args[1]) && args.length == 5) {
+            String id = config.normalizeFactionId(args[2]);
+            if (!config.factions.containsKey(id)) {
+                throw new CommandException("Unknown faction");
+            }
+            try {
+                SimulationData.FactionStatus expected = SimulationData.FactionStatus.valueOf(args[3]);
+                SimulationData.FactionStatus next = SimulationData.FactionStatus.valueOf(args[4]);
+                boolean changed = data.changeFactionStatus("rdp:" + id, expected, next);
+                LOGGER.info("Faction lifecycle request by {}, faction {}, expected {}, requested {}, applied={}",
+                        sender.getName(), id, expected, next, changed);
+                send(sender, id + " " + data.getFactionStatus("rdp:" + id));
+                return;
+            } catch (IOException | IllegalArgumentException error) {
+                throw new CommandException("Faction lifecycle change rejected. " + error.getMessage());
+            }
+        }
+        throw new WrongUsageException("/faction lifecycle status | set <faction> <expected-status> <new-status>");
     }
 
     private void config(ICommandSender sender, String action) throws CommandException {
@@ -163,7 +238,7 @@ public final class FactionCommand extends CommandBase {
             send(sender, result == SimulationData.Completion.APPLIED
                     ? "Survey recorded. Reputation +15 and trust +4."
                     : "This site survey has already been credited.");
-        } catch (IOException error) {
+        } catch (IOException | IllegalArgumentException error) {
             throw new CommandException("Could not record site survey. " + error.getMessage());
         }
     }
@@ -186,7 +261,23 @@ public final class FactionCommand extends CommandBase {
                 SimulationData.Site site = data.getSite(UUID.fromString(args[2]));
                 if (site == null) throw new CommandException("Unknown site");
                 send(sender, "Site " + site.id + " owner " + site.owner + " archetype " + site.archetype
+                        + " condition " + site.condition + " stock " + site.stock
+                        + " can operate " + data.canUseSite(site.id)
                         + " dimension " + site.bounds.dimension + " bounds " + site.bounds.min + " to " + site.bounds.max);
+                return;
+            }
+            if ("record-condition".equals(action) && args.length == 6) {
+                UUID site = UUID.fromString(args[2]);
+                UUID receipt = UUID.fromString(args[3]);
+                SimulationData.SiteCondition condition = SimulationData.SiteCondition.valueOf(args[4]);
+                int stockLoss = Integer.parseInt(args[5]);
+                if (data.getSite(site) == null) {
+                    throw new CommandException("Unknown site");
+                }
+                boolean applied = data.applySiteIncident(receipt, site, condition, stockLoss);
+                LOGGER.info("Operator {} recorded condition {} for site {} with receipt {}, applied={}",
+                        sender.getName(), condition, site, receipt, applied);
+                send(sender, applied ? "Site condition recorded." : "Receipt already applied.");
                 return;
             }
             ConfigSnapshot config = core.getV2Config().current();
@@ -230,7 +321,8 @@ public final class FactionCommand extends CommandBase {
             throw new CommandException("Site action rejected. " + error.getMessage());
         }
         throw new WrongUsageException("/faction site list | inspect <uuid> | register <archetype> <dimension> "
-                + "<minX> <minY> <minZ> <maxX> <maxY> <maxZ> | transfer <uuid> <expected-owner> <new-faction>");
+                + "<minX> <minY> <minZ> <maxX> <maxY> <maxZ> | transfer <uuid> <expected-owner> <new-faction>"
+                + " | record-condition <site> <operator-receipt> <condition> <stock-loss>");
     }
 
     private SimulationRuntime simulation() throws CommandException {

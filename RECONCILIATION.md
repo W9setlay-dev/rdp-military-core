@@ -167,3 +167,13 @@ Before any follow-on feature work, resolve the intended Forge/Cleanroom pack
 baseline and obtain a successful game startup. Then rerun Gates 0.2–0.6 with
 the packaged JAR and record observed runtime evidence separately from the
 compatibility build.
+## V3 implementation reconciliation
+
+| Topic | Current evidence | Resolution |
+| --- | --- | --- |
+| Military source | V2 commit `a2aaa8d` contains the newer persistence and config code. The existing V2 worktree has three local modifications and the separate V3 Military worktree contains uncommitted campaign code. | Branch from the committed V2 state. Existing worktrees stay intact. |
+| V3 phase feed | Installed Core lacks `PhenomenonAPI`. The isolated Core worktree provides the versioned phase view and a distinct Harvest clock driven by evidence of the native eclipse. | Military reads the owner phase view. Flood remains gated by verified route readiness in Core. |
+| Placement | Installed Lab Rewriter lacks the V2 receipt query. The V2 candidate contains an earlier owner source snapshot. | Restore the versioned query in the current Rewriter source snapshot and retain biological revisions. |
+| Quests | The installed pack uses FTB Quests. V2 contains a Better Questing compatibility class. | Keep the legacy branch conditional and use the local legacy JAR only to compile it. |
+| Rollback | V2 owns its existing save-local file. | V3 loads V2 in read-only mode and writes a separate snapshot only after an operator explicitly applies migration. |
+| Acceptance terminology | The attachment lists `UNKNOWN`. The assignment specifies `UNDETERMINED`. | Report `UNDETERMINED` until population and spawn producers have been reconciled. |

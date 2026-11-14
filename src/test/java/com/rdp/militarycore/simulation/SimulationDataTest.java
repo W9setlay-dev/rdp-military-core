@@ -142,15 +142,86 @@ public class SimulationDataTest {
     @Test
     public void preservesFutureSaveAndBlocksMutations() throws IOException {
         NBTTagCompound unknown = new NBTTagCompound();
-        unknown.setInteger("SchemaVersion", 3);
+        unknown.setInteger("SchemaVersion", 4);
         file().replace(unknown);
         SimulationData data = open();
-        assertTrue(data.getReadError().contains("rdp_military_core_v2.dat"));
+        assertTrue(data.getReadError().contains("rdp_military_core_v3.dat"));
         try {
             data.registerSite(site(site, 0));
             fail("Expected future save to block writes");
         } catch (IOException expected) {
             assertEquals(unknown, file().read());
+        }
+    }
+
+    @Test
+    public void migratesV2OnlyOnApplyAndRetainsTheOriginalSnapshot() throws IOException {
+        SimulationData original = open();
+        original.registerSite(site(site, -1));
+        NBTTagCompound legacy = file().read();
+        legacy.setInteger("SchemaVersion", 2);
+        legacy.removeTag("FactionStatuses");
+        legacy.removeTag("SiteIncidents");
+        legacy.getTagList("Sites", 10).getCompoundTagAt(0).removeTag("Condition");
+        file().replace(legacy);
+        Path directory = world.getRoot().toPath().resolve("data");
+        Path oldFile = directory.resolve("rdp_military_core_v2.dat");
+        Files.move(directory.resolve("rdp_military_core_v3.dat"), oldFile);
+        byte[] before = Files.readAllBytes(oldFile);
+
+        SimulationData data = open();
+        assertTrue(data.requiresMigration());
+        assertEquals(-1, data.getSite(site).bounds.dimension);
+        try {
+            data.reserveAsset(asset, site, -1);
+            fail("Expected pending migration to block writes");
+        } catch (IOException expected) {
+            assertNull(file().read());
+        }
+        assertTrue(data.applyMigration());
+        assertArrayEquals(before, Files.readAllBytes(oldFile));
+        data = open();
+        assertFalse(data.requiresMigration());
+        assertEquals(SimulationData.SiteCondition.PLACED, data.getSite(site).condition);
+        assertFalse(data.applyMigration());
+    }
+
+    @Test
+    public void appliesSiteDamageOnceAndPersistsExtinction() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        assertTrue(data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 4));
+        assertTrue(data.changeFactionStatus("rdp:rpuc", SimulationData.FactionStatus.ACTIVE,
+                SimulationData.FactionStatus.EXTINCT));
+        data = open();
+        assertFalse(data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 4));
+        assertEquals(6, data.getSite(site).stock);
+        assertEquals(SimulationData.SiteCondition.DAMAGED, data.getSite(site).condition);
+        assertEquals(SimulationData.FactionStatus.EXTINCT, data.getFactionStatus("rdp:rpuc"));
+        try {
+            data.reserveAsset(asset, site, 0);
+            fail("Extinct faction cannot reserve an asset");
+        } catch (IllegalArgumentException expected) {
+            assertNull(data.getAsset(asset));
+        }
+        assertTrue(data.changeFactionStatus("rdp:rpuc", SimulationData.FactionStatus.EXTINCT,
+                SimulationData.FactionStatus.REMNANT));
+        assertTrue(data.reserveAsset(asset, site, 0));
+    }
+
+    @Test
+    public void reconcilesOwnerPhaseReplayAndRefusesAnOlderCoreSnapshot() throws IOException {
+        SimulationData data = open();
+        assertEquals("UNDETERMINED", data.civilizationPhase("harvest"));
+        data.recordCivilizationPhases("DISSONANCE", 75, "DORMANT", 0);
+        data = open();
+        data.recordCivilizationPhases("DISSONANCE", 75, "DORMANT", 0);
+        assertEquals("DISSONANCE", data.civilizationPhase("harvest"));
+        try {
+            data.recordCivilizationPhases("INITIAL_OCCLUSION", 10, "DORMANT", 0);
+            fail("Expected older Core view to be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("DISSONANCE", open().civilizationPhase("harvest"));
         }
     }
 

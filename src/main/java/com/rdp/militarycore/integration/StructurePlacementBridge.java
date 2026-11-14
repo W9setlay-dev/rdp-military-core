@@ -49,7 +49,7 @@ public final class StructurePlacementBridge {
     }
 
     public void tick(WorldServer world, SimulationData data, ConfigSnapshot config) {
-        if (replay == null || config == null || data.getReadError() != null) {
+        if (replay == null || config == null || data.getReadError() != null || data.requiresMigration()) {
             return;
         }
         int dimension = world.provider.getDimension();

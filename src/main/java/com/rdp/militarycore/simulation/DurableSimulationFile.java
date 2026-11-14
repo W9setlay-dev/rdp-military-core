@@ -21,12 +21,23 @@ final class DurableSimulationFile {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_simulation");
     private static final int MAX_NBT_BYTES = 16 * 1024 * 1024;
     private final Path path;
+    private final Path legacy;
 
     DurableSimulationFile(Path worldDirectory) {
-        path = worldDirectory.resolve("data").resolve("rdp_military_core_v2.dat");
+        Path data = worldDirectory.resolve("data");
+        path = data.resolve("rdp_military_core_v3.dat");
+        legacy = data.resolve("rdp_military_core_v2.dat");
     }
 
     NBTTagCompound read() throws IOException {
+        return read(path);
+    }
+
+    NBTTagCompound readLegacy() throws IOException {
+        return read(legacy);
+    }
+
+    private static NBTTagCompound read(Path path) throws IOException {
         try (DataInputStream input = new DataInputStream(Files.newInputStream(path))) {
             NBTTagCompound data = CompressedStreamTools.read(input, new NBTSizeTracker(MAX_NBT_BYTES));
             if (input.read() != -1) {

@@ -24,24 +24,36 @@ import java.util.UUID;
  */
 public final class SimulationData {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_simulation");
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
     private static final int MAX_RECORDS = 16_384;
 
     public enum AssetState { RESERVED, ACTIVE, UNLOADED, RETIRED }
     public enum Registration { CREATED, REPLAYED, CONFLICT }
     public enum Completion { APPLIED, REPLAYED, INSUFFICIENT_STOCK }
+    public enum SiteCondition { PLACED, DAMAGED, CONTESTED, EVACUATED, ABANDONED, CAPTURED, RESTORED, DESTROYED }
+    public enum FactionStatus { ACTIVE, DEGRADED, FRAGMENTED, REMNANT, EXTINCT }
+
+    public boolean canUseSite(UUID siteId) {
+        Site site = state.sites.get(siteId);
+        return site != null && canOperate(site);
+    }
 
     private final DurableSimulationFile file;
     private final Thread owner = Thread.currentThread();
     private State state = new State();
     private String readError;
+    private boolean migrationRequired;
 
     SimulationData(DurableSimulationFile file) {
         this.file = file;
         try {
             NBTTagCompound saved = file.read();
+            if (saved == null) {
+                saved = file.readLegacy();
+                migrationRequired = saved != null;
+            }
             if (saved != null) {
-                state = State.read(saved);
+                state = State.read(saved, migrationRequired ? 2 : VERSION);
             }
         } catch (IOException | RuntimeException error) {
             readError = "Military simulation data could not be read from " + file;
@@ -51,6 +63,56 @@ public final class SimulationData {
 
     public String getReadError() {
         return readError;
+    }
+
+    public boolean requiresMigration() {
+        return migrationRequired;
+    }
+
+    public String civilizationPhase(String phenomenon) {
+        return state.civilizationPhases.getOrDefault(phenomenon, "UNDETERMINED");
+    }
+
+    /** Receives a monotonic, replayable view from the Core campaign. */
+    public void recordCivilizationPhases(String harvest, long harvestTick, String flood, long floodRevision)
+            throws IOException {
+        requireWritable();
+        if (harvestTick < 0 || floodRevision < 0 || !validPhase("harvest", harvest) || !validPhase("flood", flood)) {
+            throw new IllegalArgumentException("Invalid civilization phase record");
+        }
+        if (harvestTick < state.harvestTick || floodRevision < state.floodRevision) {
+            throw new IllegalArgumentException("Core phase view is behind Military's recorded state");
+        }
+        if (harvest.equals(civilizationPhase("harvest")) && flood.equals(civilizationPhase("flood"))
+                && harvestTick == state.harvestTick && floodRevision == state.floodRevision) {
+            return;
+        }
+        State next = new State(state);
+        next.civilizationPhases.put("harvest", harvest);
+        next.civilizationPhases.put("flood", flood);
+        next.harvestTick = harvestTick;
+        next.floodRevision = floodRevision;
+        commit(next, false);
+        LOGGER.info("Recorded Core civilization phases Harvest {} at {} and Flood {} revision {}",
+                harvest, harvestTick, flood, floodRevision);
+    }
+
+    private static boolean validPhase(String phenomenon, String phase) {
+        return "harvest".equals(phenomenon)
+                ? phase.matches("DORMANT|INITIAL_OCCLUSION|DISSONANCE|HARVEST_WINDOW|AFTERMATH")
+                : "flood".equals(phenomenon)
+                && phase.matches("DORMANT|OMEN|CONVERGENCE|INUNDATION|TRANSCENDENCE|AFTERMATH");
+    }
+
+    /** Leaves the original V2 snapshot in place for rollback. */
+    public boolean applyMigration() throws IOException {
+        requireOwner();
+        if (!migrationRequired) {
+            return false;
+        }
+        commit(new State(state), false);
+        migrationRequired = false;
+        return true;
     }
 
     public List<Site> getSites() {
@@ -109,6 +171,9 @@ public final class SimulationData {
         if (site.bounds.dimension != dimension) {
             throw new IllegalArgumentException("Asset must be reserved in its site's dimension");
         }
+        if (!canOperate(site)) {
+            throw new IllegalArgumentException("Site cannot reserve new assets");
+        }
         State next = new State(state);
         next.assets.put(entityId, new Asset(entityId, siteId, dimension, AssetState.RESERVED));
         commit(next, false);
@@ -144,7 +209,7 @@ public final class SimulationData {
             return true;
         }
         State next = new State(state);
-        next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, nextOwner, site.stock));
+        next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, nextOwner, site.stock, site.condition));
         commit(next, true);
         LOGGER.info("Transferred site {} in dimension {} from {} to {}", site.id, site.bounds.dimension,
                 expectedOwner, nextOwner);
@@ -171,6 +236,58 @@ public final class SimulationData {
         return state.operations.get(operationId);
     }
 
+    public FactionStatus getFactionStatus(String faction) {
+        return state.factionStatuses.getOrDefault(FactionIds.requireValid(faction), FactionStatus.ACTIVE);
+    }
+
+    private boolean canOperate(Site site) {
+        return getFactionStatus(site.owner) != FactionStatus.EXTINCT
+                && site.condition != SiteCondition.DESTROYED && site.condition != SiteCondition.ABANDONED
+                && site.condition != SiteCondition.EVACUATED;
+    }
+
+    /** Applies an audited, explicit administrative lifecycle transition. */
+    public boolean changeFactionStatus(String faction, FactionStatus expected, FactionStatus status)
+            throws IOException {
+        requireWritable();
+        Objects.requireNonNull(status, "status");
+        if (getFactionStatus(faction) != expected || expected == status) {
+            return false;
+        }
+        State next = new State(state);
+        next.factionStatuses.put(faction, status);
+        commit(next, false);
+        LOGGER.info("Military faction {} transitioned from {} to {}", faction, expected, status);
+        return true;
+    }
+
+    /** Accepts only a distinct owner receipt. Records the effect and its deduplication key together. */
+    public boolean applySiteIncident(UUID receipt, UUID siteId, SiteCondition condition, int stockLoss)
+            throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        SiteIncident incident = new SiteIncident(receipt, siteId, condition, stockLoss);
+        SiteIncident prior = state.siteIncidents.get(receipt);
+        if (prior != null) {
+            if (!prior.write().equals(incident.write())) {
+                throw new IllegalArgumentException("Site incident receipt conflicts with applied effect");
+            }
+            return false;
+        }
+        if (site.condition == SiteCondition.DESTROYED && condition != SiteCondition.RESTORED
+                && condition != SiteCondition.DESTROYED) {
+            throw new IllegalArgumentException("Destroyed site requires restoration before another state change");
+        }
+        State next = new State(state);
+        next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, site.owner,
+                Math.max(0, site.stock - stockLoss), condition));
+        next.siteIncidents.put(receipt, incident);
+        commit(next, true);
+        LOGGER.info("Applied military site incident {} to {} in dimension {} ({})",
+                receipt, siteId, site.bounds.dimension, condition);
+        return true;
+    }
+
     /** Returns the first admission for this source and template, including after reload. */
     public OperationRecord admitOperation(OperationRecord proposed) throws IOException {
         requireWritable();
@@ -178,8 +295,9 @@ public final class SimulationData {
         if (prior != null) {
             return prior;
         }
+        Site site = requireSite(proposed.site);
         if (proposed.phase != OperationRecord.Phase.PROPOSED
-                || requireSite(proposed.site).bounds.dimension != proposed.dimension) {
+                || site.bounds.dimension != proposed.dimension || !canOperate(site)) {
             throw new IllegalArgumentException("Invalid operation admission");
         }
         State next = new State(state);
@@ -195,6 +313,10 @@ public final class SimulationData {
         requireWritable();
         OperationRecord operation = getOperation(operationId);
         if (operation == null || operation.phase != expected) {
+            return false;
+        }
+        if (phase != OperationRecord.Phase.CANCELLED && phase != OperationRecord.Phase.EXPIRED
+                && phase != OperationRecord.Phase.FAILED && !canOperate(requireSite(operation.site))) {
             return false;
         }
         State next = new State(state);
@@ -237,15 +359,16 @@ public final class SimulationData {
             return Completion.REPLAYED;
         }
         Site site = requireSite(siteId);
-        if (!site.owner.equals(faction)) {
-            throw new IllegalArgumentException("Contract issuer no longer owns the site");
+        if (!site.owner.equals(faction) || !canOperate(site)) {
+            throw new IllegalArgumentException("Contract issuer cannot operate this site");
         }
         if (site.stock < stockDebit) {
             return Completion.INSUFFICIENT_STOCK;
         }
         Standing old = getStanding(player, faction);
         State next = new State(state);
-        next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, site.owner, site.stock - stockDebit));
+        next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, site.owner,
+                site.stock - stockDebit, site.condition));
         next.standings.put(key, new Standing(clamp(old.reputation + reputation), clamp(old.trust + trust),
                 Math.addExact(old.credits, credits)));
         next.receipts.put(contract, receipt);
@@ -256,6 +379,13 @@ public final class SimulationData {
     }
 
     private void requireWritable() throws IOException {
+        requireOwner();
+        if (migrationRequired) {
+            throw new IOException("Apply the Military V2 save migration before changing simulation state");
+        }
+    }
+
+    private void requireOwner() throws IOException {
         if (Thread.currentThread() != owner) {
             throw new IllegalStateException("Military simulation mutations require the owning server thread");
         }
@@ -338,8 +468,13 @@ public final class SimulationData {
         public final String archetype;
         public final String owner;
         public final int stock;
+        public final SiteCondition condition;
 
         public Site(UUID id, SiteBounds bounds, String archetype, String owner, int stock) {
+            this(id, bounds, archetype, owner, stock, SiteCondition.PLACED);
+        }
+
+        private Site(UUID id, SiteBounds bounds, String archetype, String owner, int stock, SiteCondition condition) {
             this.id = Objects.requireNonNull(id, "id");
             this.bounds = Objects.requireNonNull(bounds, "bounds");
             if (!archetype.matches("[a-z][a-z0-9_]{0,63}") || stock < 0) {
@@ -348,6 +483,7 @@ public final class SimulationData {
             this.archetype = archetype;
             this.owner = FactionIds.requireValid(owner);
             this.stock = stock;
+            this.condition = Objects.requireNonNull(condition, "condition");
         }
 
         private NBTTagCompound write() {
@@ -357,6 +493,33 @@ public final class SimulationData {
             tag.setString("Archetype", archetype);
             tag.setString("Owner", owner);
             tag.setInteger("Stock", stock);
+            tag.setString("Condition", condition.name());
+            return tag;
+        }
+    }
+
+    private static final class SiteIncident {
+        final UUID id;
+        final UUID site;
+        final SiteCondition condition;
+        final int stockLoss;
+
+        SiteIncident(UUID id, UUID site, SiteCondition condition, int stockLoss) {
+            this.id = Objects.requireNonNull(id, "receipt");
+            this.site = Objects.requireNonNull(site, "site");
+            this.condition = Objects.requireNonNull(condition, "condition");
+            if (stockLoss < 0) {
+                throw new IllegalArgumentException("Negative stock loss");
+            }
+            this.stockLoss = stockLoss;
+        }
+
+        NBTTagCompound write() {
+            NBTTagCompound tag = new NBTTagCompound();
+            tag.setUniqueId("Id", id);
+            tag.setUniqueId("Site", site);
+            tag.setString("Condition", condition.name());
+            tag.setInteger("StockLoss", stockLoss);
             return tag;
         }
     }
@@ -445,6 +608,11 @@ public final class SimulationData {
         final Map<String, FactionRelation> relations = new TreeMap<>();
         final Map<UUID, Receipt> receipts = new TreeMap<>();
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
+        final Map<String, FactionStatus> factionStatuses = new TreeMap<>();
+        final Map<UUID, SiteIncident> siteIncidents = new TreeMap<>();
+        final Map<String, String> civilizationPhases = new TreeMap<>();
+        long harvestTick;
+        long floodRevision;
         Map<Integer, Map<Long, List<Site>>> siteIndex = new HashMap<>();
 
         State() { }
@@ -456,6 +624,11 @@ public final class SimulationData {
             relations.putAll(old.relations);
             receipts.putAll(old.receipts);
             operations.putAll(old.operations);
+            factionStatuses.putAll(old.factionStatuses);
+            siteIncidents.putAll(old.siteIncidents);
+            civilizationPhases.putAll(old.civilizationPhases);
+            harvestTick = old.harvestTick;
+            floodRevision = old.floodRevision;
         }
 
         boolean overlaps(SiteBounds bounds) {
@@ -497,7 +670,8 @@ public final class SimulationData {
         NBTTagCompound write() throws IOException {
             if (sites.size() > MAX_RECORDS || assets.size() > MAX_RECORDS
                     || standings.size() > MAX_RECORDS || receipts.size() > MAX_RECORDS
-                    || relations.size() > MAX_RECORDS || operations.size() > MAX_RECORDS) {
+                    || relations.size() > MAX_RECORDS || operations.size() > MAX_RECORDS
+                    || factionStatuses.size() > MAX_RECORDS || siteIncidents.size() > MAX_RECORDS) {
                 throw new IOException("Military simulation record limit reached");
             }
             NBTTagCompound root = new NBTTagCompound();
@@ -532,11 +706,30 @@ public final class SimulationData {
             NBTTagList operationRows = new NBTTagList();
             operations.values().forEach(operation -> operationRows.appendTag(operation.write()));
             root.setTag("Operations", operationRows);
+            NBTTagList statusRows = new NBTTagList();
+            factionStatuses.forEach((faction, status) -> {
+                NBTTagCompound row = new NBTTagCompound();
+                row.setString("Faction", faction);
+                row.setString("Status", status.name());
+                statusRows.appendTag(row);
+            });
+            root.setTag("FactionStatuses", statusRows);
+            NBTTagList incidentRows = new NBTTagList();
+            siteIncidents.values().forEach(incident -> incidentRows.appendTag(incident.write()));
+            root.setTag("SiteIncidents", incidentRows);
+            if (!civilizationPhases.isEmpty()) {
+                NBTTagCompound phases = new NBTTagCompound();
+                phases.setString("Harvest", civilizationPhases.get("harvest"));
+                phases.setLong("HarvestTick", harvestTick);
+                phases.setString("Flood", civilizationPhases.get("flood"));
+                phases.setLong("FloodRevision", floodRevision);
+                root.setTag("CivilizationPhases", phases);
+            }
             return root;
         }
 
-        static State read(NBTTagCompound root) {
-            if (requireInt(root, "SchemaVersion") != VERSION) {
+        static State read(NBTTagCompound root, int version) {
+            if (requireInt(root, "SchemaVersion") != version) {
                 throw new IllegalArgumentException("Unsupported military simulation schema version");
             }
             State loaded = new State();
@@ -544,7 +737,8 @@ public final class SimulationData {
             for (int i = 0; i < siteRows.tagCount(); i++) {
                 NBTTagCompound row = siteRows.getCompoundTagAt(i);
                 Site site = new Site(requireUuid(row, "Id"), SiteBounds.read(row),
-                        row.getString("Archetype"), row.getString("Owner"), requireInt(row, "Stock"));
+                        row.getString("Archetype"), row.getString("Owner"), requireInt(row, "Stock"),
+                        version == 2 ? SiteCondition.PLACED : SiteCondition.valueOf(row.getString("Condition")));
                 putUnique(loaded.sites, site.id, site);
             }
             NBTTagList assetRows = requireList(root, "Assets");
@@ -600,6 +794,38 @@ public final class SimulationData {
                     throw new IllegalArgumentException("Operation references an invalid site " + operation.id);
                 }
                 putUnique(loaded.operations, operation.id, operation);
+            }
+            if (version == VERSION) {
+                NBTTagList statusRows = requireList(root, "FactionStatuses");
+                for (int i = 0; i < statusRows.tagCount(); i++) {
+                    NBTTagCompound row = statusRows.getCompoundTagAt(i);
+                    putUnique(loaded.factionStatuses, FactionIds.requireValid(row.getString("Faction")),
+                            FactionStatus.valueOf(row.getString("Status")));
+                }
+                NBTTagList incidentRows = requireList(root, "SiteIncidents");
+                for (int i = 0; i < incidentRows.tagCount(); i++) {
+                    NBTTagCompound row = incidentRows.getCompoundTagAt(i);
+                    SiteIncident incident = new SiteIncident(requireUuid(row, "Id"), requireUuid(row, "Site"),
+                            SiteCondition.valueOf(row.getString("Condition")), requireInt(row, "StockLoss"));
+                    if (!loaded.sites.containsKey(incident.site)) {
+                        throw new IllegalArgumentException("Site incident references a missing site " + incident.id);
+                    }
+                    putUnique(loaded.siteIncidents, incident.id, incident);
+                }
+                if (root.hasKey("CivilizationPhases")) {
+                    NBTTagCompound phases = root.getCompoundTag("CivilizationPhases");
+                    String harvest = phases.getString("Harvest");
+                    String flood = phases.getString("Flood");
+                    if (!validPhase("harvest", harvest) || !validPhase("flood", flood)
+                            || !phases.hasKey("HarvestTick", 4) || !phases.hasKey("FloodRevision", 4)
+                            || phases.getLong("HarvestTick") < 0 || phases.getLong("FloodRevision") < 0) {
+                        throw new IllegalArgumentException("Invalid saved civilization phases");
+                    }
+                    loaded.civilizationPhases.put("harvest", harvest);
+                    loaded.civilizationPhases.put("flood", flood);
+                    loaded.harvestTick = phases.getLong("HarvestTick");
+                    loaded.floodRevision = phases.getLong("FloodRevision");
+                }
             }
             loaded.rebuildIndex();
             return loaded;

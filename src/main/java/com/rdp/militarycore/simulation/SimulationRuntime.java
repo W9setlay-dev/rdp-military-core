@@ -2,6 +2,7 @@ package com.rdp.militarycore.simulation;
 
 import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.integration.StructurePlacementBridge;
+import com.rdp.militarycore.integration.CivilizationPhaseBridge;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
@@ -27,6 +28,7 @@ public final class SimulationRuntime {
     private SimulationData data;
     private final V2ConfigLoader config;
     private final StructurePlacementBridge placement;
+    private final CivilizationPhaseBridge civilization = new CivilizationPhaseBridge();
     private final Map<UUID, Entity> loadedAssets = new HashMap<>();
     private final Map<UUID, Entity> pendingJoins = new HashMap<>();
 
@@ -49,6 +51,10 @@ public final class SimulationRuntime {
         return placement.health();
     }
 
+    public String civilizationHealth() {
+        return civilization.health();
+    }
+
     @SubscribeEvent
     public void onWorldLoad(WorldEvent.Load event) {
         if (data == null && belongsToServer(event.getWorld())
@@ -65,6 +71,7 @@ public final class SimulationRuntime {
     public void onWorldTick(TickEvent.WorldTickEvent event) {
         if (data != null && event.phase == TickEvent.Phase.END && belongsToServer(event.world)) {
             placement.tick((WorldServer) event.world, data, config.current());
+            civilization.tick((WorldServer) event.world, data);
         }
     }
 
