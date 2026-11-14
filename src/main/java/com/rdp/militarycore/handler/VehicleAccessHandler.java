@@ -13,6 +13,8 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.Loader;
+import net.minecraftforge.fml.common.ModContainer;
 import techguns.entities.npcs.AttackHelicopter;
 import net.minecraft.world.WorldServer;
 
@@ -23,16 +25,33 @@ public final class VehicleAccessHandler {
 
     private final FactionCore core;
     private final TamperDetectionHandler tamperDetection;
+    private String mcheliHealth = "MISSING";
 
     public VehicleAccessHandler(FactionCore core, TamperDetectionHandler tamperDetection) {
         this.core = Objects.requireNonNull(core, "core");
         this.tamperDetection = Objects.requireNonNull(tamperDetection, "tamperDetection");
     }
 
+    public void resolveOptionalVehicles() {
+        ModContainer mcheli = Loader.instance().getIndexedModList().get("mcheli");
+        if (mcheli == null) {
+            mcheliHealth = "MISSING";
+        } else {
+            mcheliHealth = "1.5".equals(mcheli.getVersion()) && McHeliVehicles.isAvailable()
+                    ? "LIMITED: aircraft, seat and hitbox entity interaction"
+                    : "INCOMPATIBLE: aircraft, seat or hitbox API differs";
+        }
+    }
+
+    public String mcheliHealth() {
+        return mcheliHealth;
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         Entity target = event.getTarget();
-        Entity vehicle = getSupportedVehicle(target);
+        Entity vehicle = target instanceof AttackHelicopter ? target
+                : mcheliHealth.startsWith("LIMITED") ? McHeliVehicles.resolve(target) : null;
         if (vehicle == null || event.getWorld().isRemote
                 || !(event.getWorld() instanceof WorldServer) || event.isCanceled()
                 || target.world != event.getWorld() || vehicle.world != event.getWorld()
@@ -62,16 +81,30 @@ public final class VehicleAccessHandler {
         tamperDetection.detonateForVehicle(player, vehicle, ownerId.toString());
     }
 
-    private static Entity getSupportedVehicle(Entity entity) {
-        if (entity instanceof MCH_EntityAircraft || entity instanceof AttackHelicopter) {
-            return entity;
+    private static final class McHeliVehicles {
+        static boolean isAvailable() {
+            try {
+                return Entity.class.isAssignableFrom(MCH_EntityAircraft.class)
+                        && Entity.class.isAssignableFrom(MCH_EntitySeat.class)
+                        && Entity.class.isAssignableFrom(MCH_EntityHitBox.class)
+                        && MCH_EntitySeat.class.getMethod("getParent").getReturnType() == MCH_EntityAircraft.class
+                        && MCH_EntityHitBox.class.getField("parent").getType() == MCH_EntityAircraft.class;
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                return false;
+            }
         }
-        if (entity instanceof MCH_EntitySeat) {
-            return ((MCH_EntitySeat) entity).getParent();
+
+        static Entity resolve(Entity entity) {
+            if (entity instanceof MCH_EntityAircraft) {
+                return entity;
+            }
+            if (entity instanceof MCH_EntitySeat) {
+                return ((MCH_EntitySeat) entity).getParent();
+            }
+            if (entity instanceof MCH_EntityHitBox) {
+                return ((MCH_EntityHitBox) entity).parent;
+            }
+            return null;
         }
-        if (entity instanceof MCH_EntityHitBox) {
-            return ((MCH_EntityHitBox) entity).parent;
-        }
-        return null;
     }
 }

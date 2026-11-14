@@ -1,0 +1,42 @@
+package com.rdp.militarycore.mixin;
+
+import org.objectweb.asm.tree.ClassNode;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.service.MixinService;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Set;
+
+/** Inspect optional targets without defining them during early mixin discovery. */
+public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
+    @Override
+    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".MixinMCHAirTargeting")) {
+            return hasNativeMethod(targetClassName, "isValidAATarget", "(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;D)Z");
+        }
+        if (mixinClassName.endsWith(".MixinMCHAAMissileDecoys")) {
+            return hasNativeMethod(targetClassName, "findSeekerDecoy",
+                    "(Lnet/minecraft/entity/Entity;)Lcom/norwood/mcheli/flare/MCH_EntityFlare;");
+        }
+        return true;
+    }
+
+    private static boolean hasNativeMethod(String owner, String name, String descriptor) {
+        try {
+            ClassNode target = MixinService.getService().getBytecodeProvider().getClassNode(owner, false);
+            return target != null && target.methods.stream().anyMatch(method ->
+                    name.equals(method.name) && descriptor.equals(method.desc));
+        } catch (IOException | ClassNotFoundException | LinkageError unavailable) {
+            return false;
+        }
+    }
+
+    @Override public void onLoad(String mixinPackage) {}
+    @Override public String getRefMapperConfig() { return null; }
+    @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
+    @Override public List<String> getMixins() { return null; }
+    @Override public void preApply(String targetName, ClassNode target, String mixinName, IMixinInfo info) {}
+    @Override public void postApply(String targetName, ClassNode target, String mixinName, IMixinInfo info) {}
+}

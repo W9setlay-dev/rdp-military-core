@@ -57,7 +57,7 @@ dependencies {
     }
 
     def mcheliJar = findProperty('mcheliJar')
-    if (mcheliJar != null) {
+    if (mcheliJar != null && file(mcheliJar).isFile()) {
         compileOnly files(mcheliJar)
     } else {
         throw new GradleException('Set -PmcheliJar=<path to the installed McHeliCE JAR> to compile the countermeasure projectile integration.')

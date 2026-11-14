@@ -10,13 +10,15 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import techguns.entities.npcs.AttackHelicopter;
 
-@Mixin(value = MCH_EntityBaseBullet.class, remap = false)
+@Pseudo
+@Mixin(targets = "com.norwood.mcheli.weapon.MCH_EntityBaseBullet", remap = false)
 public abstract class MixinMCHAirTargeting {
     @Shadow(remap = false)
     private double calculateAngle(Entity target, Vec3d guidanceVector) {

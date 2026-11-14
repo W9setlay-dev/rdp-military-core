@@ -4,14 +4,15 @@ import com.llamalad7.mixinextras.expression.Definition;
 import com.llamalad7.mixinextras.expression.Expression;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.norwood.mcheli.aircraft.MCH_EntityAircraft;
-import com.norwood.mcheli.weapon.MCH_EntityAAMissile;
 import com.rdp.militarycore.integration.TechgunsDecoyPolicy;
 import net.minecraft.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import techguns.entities.npcs.AttackHelicopter;
 
-@Mixin(value = MCH_EntityAAMissile.class, remap = false)
+@Pseudo
+@Mixin(targets = "com.norwood.mcheli.weapon.MCH_EntityAAMissile", remap = false)
 public abstract class MixinMCHAAMissileDecoys {
     @Definition(id = "MCH_EntityAircraft", type = MCH_EntityAircraft.class)
     @Expression("? instanceof MCH_EntityAircraft")

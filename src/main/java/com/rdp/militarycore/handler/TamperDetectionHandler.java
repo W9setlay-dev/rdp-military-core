@@ -81,12 +81,15 @@ public final class TamperDetectionHandler {
         WorldServer world = (WorldServer) event.getWorld();
         if (core.getSimulation() != null && ClaimRegistry.get(world)
                 .getBlockOwner(world.provider.getDimension(), position) == null) {
-            SimulationData.Site site = core.getSimulation().data().findSite(world.provider.getDimension(), position);
+            SimulationData data = core.getSimulation().data();
+            SimulationData.Site site = data.findSite(world.provider.getDimension(), position);
             if (site != null) {
                 String faction = FactionPlayerCapability.get(player).getFactionId();
-                if (!player.canUseCommand(4, "faction") && !site.owner.equals(faction)) {
+                boolean operating = data.canUseSite(site.id);
+                if (!player.canUseCommand(4, "faction") && (!operating || !site.owner.equals(faction))) {
                     event.setCanceled(true);
-                    player.sendStatusMessage(new TextComponentString("Site access denied by " + site.owner), true);
+                    player.sendStatusMessage(new TextComponentString(operating ? "Site access denied by " + site.owner
+                            : "Site access suspended while the facility or its owner is inactive"), true);
                 }
                 return;
             }

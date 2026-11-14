@@ -199,7 +199,7 @@ public final class SimulationData {
         return true;
     }
 
-    public boolean transferSite(UUID siteId, String expectedOwner, String nextOwner) throws IOException {
+    public boolean transferSite(UUID siteId, String expectedOwner, String nextOwner, long now) throws IOException {
         requireWritable();
         Site site = requireSite(siteId);
         FactionIds.requireValid(nextOwner);
@@ -211,6 +211,7 @@ public final class SimulationData {
         }
         State next = new State(state);
         next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, nextOwner, site.stock, site.condition));
+        invalidateSiteWork(next, changed -> changed.id.equals(siteId), now, "ownership_changed");
         commit(next, true);
         LOGGER.info("Transferred site {} in dimension {} from {} to {}", site.id, site.bounds.dimension,
                 expectedOwner, nextOwner);
@@ -242,13 +243,16 @@ public final class SimulationData {
     }
 
     private boolean canOperate(Site site) {
-        return getFactionStatus(site.owner) != FactionStatus.EXTINCT
-                && site.condition != SiteCondition.DESTROYED && site.condition != SiteCondition.ABANDONED
-                && site.condition != SiteCondition.EVACUATED;
+        return getFactionStatus(site.owner) != FactionStatus.EXTINCT && hasOperatingCondition(site.condition);
+    }
+
+    private static boolean hasOperatingCondition(SiteCondition condition) {
+        return condition != SiteCondition.DESTROYED && condition != SiteCondition.ABANDONED
+                && condition != SiteCondition.EVACUATED;
     }
 
     /** Applies an audited, explicit administrative lifecycle transition. */
-    public boolean changeFactionStatus(String faction, FactionStatus expected, FactionStatus status)
+    public boolean changeFactionStatus(String faction, FactionStatus expected, FactionStatus status, long now)
             throws IOException {
         requireWritable();
         Objects.requireNonNull(status, "status");
@@ -257,13 +261,16 @@ public final class SimulationData {
         }
         State next = new State(state);
         next.factionStatuses.put(faction, status);
+        if (status == FactionStatus.EXTINCT) {
+            invalidateSiteWork(next, site -> faction.equals(site.owner), now, "faction_extinct");
+        }
         commit(next, false);
         LOGGER.info("Military faction {} transitioned from {} to {}", faction, expected, status);
         return true;
     }
 
     /** Accepts only a distinct owner receipt. Records the effect and its deduplication key together. */
-    public boolean applySiteIncident(UUID receipt, UUID siteId, SiteCondition condition, int stockLoss)
+    public boolean applySiteIncident(UUID receipt, UUID siteId, SiteCondition condition, int stockLoss, long now)
             throws IOException {
         requireWritable();
         Site site = requireSite(siteId);
@@ -283,10 +290,39 @@ public final class SimulationData {
         next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, site.owner,
                 Math.max(0, site.stock - stockLoss), condition));
         next.siteIncidents.put(receipt, incident);
+        if (!hasOperatingCondition(condition)) {
+            invalidateSiteWork(next, changed -> changed.id.equals(siteId), now, "site_unavailable");
+        }
         commit(next, true);
         LOGGER.info("Applied military site incident {} to {} in dimension {} ({})",
                 receipt, siteId, site.bounds.dimension, condition);
         return true;
+    }
+
+    private static void invalidateSiteWork(State next, java.util.function.Predicate<Site> affected, long now,
+                                           String reason) {
+        next.missions.replaceAll((id, mission) -> {
+            if (!mission.isOpen() || !affected.test(next.sites.get(mission.site))) {
+                return mission;
+            }
+            long changedAt = Math.max(now, mission.changedAt);
+            return mission.advance(changedAt >= mission.deadline
+                    ? MissionContract.Phase.EXPIRED : MissionContract.Phase.FAILED, changedAt);
+        });
+        next.operations.replaceAll((id, operation) -> {
+            if (operation.phase.isTerminal() || !affected.test(next.sites.get(operation.site))) {
+                return operation;
+            }
+            long changedAt = Math.max(now, operation.changedAt);
+            if (changedAt >= operation.deadline) {
+                return operation.advance(OperationRecord.Phase.EXPIRED, changedAt, "deadline");
+            }
+            return operation.advance(OperationRecord.Phase.CANCELLED, changedAt, reason);
+        });
+    }
+
+    public MissionContract getMission(UUID id) {
+        return state.missions.get(id);
     }
 
     /** Returns the first admission for this source and template, including after reload. */
@@ -350,6 +386,14 @@ public final class SimulationData {
         return state.missions.values().stream()
                 .filter(mission -> mission.player.equals(player) && mission.isOpen())
                 .findFirst().orElse(null);
+    }
+
+    public MissionContract lastClosedMission(UUID player) {
+        return state.missions.values().stream()
+                .filter(mission -> mission.player.equals(player) && !mission.isOpen())
+                .max(java.util.Comparator.comparingLong((MissionContract mission) -> mission.changedAt)
+                        .thenComparing(mission -> mission.id))
+                .orElse(null);
     }
 
     public boolean offersMission(UUID player, Site site, ConfigSnapshot config, String definition, long now) {

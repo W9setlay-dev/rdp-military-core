@@ -122,6 +122,7 @@ public final class FactionCommand extends CommandBase {
             requirePermission(sender, 2);
             send(sender, "Structure placement " + simulation().placementHealth());
             send(sender, "Core civilization " + simulation().civilizationHealth());
+            send(sender, "McHeliCE vehicle access " + core.getMcHeliAdapterHealth());
             return;
         }
         if (args.length != 1) {
@@ -188,7 +189,15 @@ public final class FactionCommand extends CommandBase {
                 if (active != null && now < active.deadline) {
                     send(sender, active.definition + " " + active.phase + " at " + active.site
                             + " (" + (active.deadline - now) + " ticks remaining)");
-                } else if (site != null && config != null) {
+                    return;
+                }
+                MissionContract previous = data.lastClosedMission(id);
+                if (active != null) {
+                    send(sender, "Previous mission " + active.definition + " EXPIRED.");
+                } else if (previous != null) {
+                    send(sender, "Previous mission " + previous.definition + " " + previous.phase + ".");
+                }
+                if (site != null && config != null) {
                     List<String> offers = new ArrayList<>();
                     for (String definition : config.missions.keySet()) {
                         if (data.offersMission(id, site, config, definition, now)) {
@@ -257,7 +266,7 @@ public final class FactionCommand extends CommandBase {
             try {
                 SimulationData.FactionStatus expected = SimulationData.FactionStatus.valueOf(args[3]);
                 SimulationData.FactionStatus next = SimulationData.FactionStatus.valueOf(args[4]);
-                boolean changed = data.changeFactionStatus("rdp:" + id, expected, next);
+                boolean changed = data.changeFactionStatus("rdp:" + id, expected, next, simulationTick(sender));
                 LOGGER.info("Faction lifecycle request by {}, faction {}, expected {}, requested {}, applied={}",
                         sender.getName(), id, expected, next, changed);
                 send(sender, id + " " + data.getFactionStatus("rdp:" + id));
@@ -351,7 +360,7 @@ public final class FactionCommand extends CommandBase {
                 if (data.getSite(site) == null) {
                     throw new CommandException("Unknown site");
                 }
-                boolean applied = data.applySiteIncident(receipt, site, condition, stockLoss);
+                boolean applied = data.applySiteIncident(receipt, site, condition, stockLoss, simulationTick(sender));
                 LOGGER.info("Operator {} recorded condition {} for site {} with receipt {}, applied={}",
                         sender.getName(), condition, site, receipt, applied);
                 send(sender, applied ? "Site condition recorded." : "Receipt already applied.");
@@ -388,7 +397,7 @@ public final class FactionCommand extends CommandBase {
                 if (data.getSite(id) == null || !config.factions.containsKey(owner)) {
                     throw new CommandException("Unknown site or new owner");
                 }
-                boolean transferred = data.transferSite(id, args[3], "rdp:" + owner);
+                boolean transferred = data.transferSite(id, args[3], "rdp:" + owner, simulationTick(sender));
                 LOGGER.info("Site transfer by {} for {} from {} to {} accepted={}", sender.getName(),
                         id, args[3], owner, transferred);
                 send(sender, transferred ? "Transferred site " + id : "Site owner changed before transfer");
@@ -406,6 +415,10 @@ public final class FactionCommand extends CommandBase {
         SimulationRuntime runtime = core.getSimulation();
         if (runtime == null) throw new CommandException("Military simulation is unavailable");
         return runtime;
+    }
+
+    private static long simulationTick(ICommandSender sender) {
+        return sender.getServer().getWorld(0).getTotalWorldTime();
     }
 
     private void requirePermission(ICommandSender sender, int level) throws CommandException {

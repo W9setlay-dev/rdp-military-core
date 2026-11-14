@@ -109,8 +109,8 @@ public class SimulationDataTest {
         SimulationData data = open();
         data.registerSite(site(site, 0));
         data.setRelation("rdp:rpuc", "rdp:chaos_insurgency", FactionRelation.HOSTILE);
-        assertTrue(data.transferSite(site, "rdp:rpuc", "rdp:chaos_insurgency"));
-        assertFalse(data.transferSite(site, "rdp:rpuc", "rdp:independent"));
+        assertTrue(data.transferSite(site, "rdp:rpuc", "rdp:chaos_insurgency", 1));
+        assertFalse(data.transferSite(site, "rdp:rpuc", "rdp:independent", 2));
         data = open();
         assertEquals(FactionRelation.HOSTILE, data.getRelation("rdp:chaos_insurgency", "rdp:rpuc"));
         assertEquals("rdp:chaos_insurgency", data.findSite(0, new BlockPos(0, 64, 0)).owner);
@@ -192,11 +192,11 @@ public class SimulationDataTest {
     public void appliesSiteDamageOnceAndPersistsExtinction() throws IOException {
         SimulationData data = open();
         data.registerSite(site(site, 0));
-        assertTrue(data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 4));
+        assertTrue(data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 4, 1));
         assertTrue(data.changeFactionStatus("rdp:rpuc", SimulationData.FactionStatus.ACTIVE,
-                SimulationData.FactionStatus.EXTINCT));
+                SimulationData.FactionStatus.EXTINCT, 2));
         data = open();
-        assertFalse(data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 4));
+        assertFalse(data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 4, 3));
         assertEquals(6, data.getSite(site).stock);
         assertEquals(SimulationData.SiteCondition.DAMAGED, data.getSite(site).condition);
         assertEquals(SimulationData.FactionStatus.EXTINCT, data.getFactionStatus("rdp:rpuc"));
@@ -207,7 +207,7 @@ public class SimulationDataTest {
             assertNull(data.getAsset(asset));
         }
         assertTrue(data.changeFactionStatus("rdp:rpuc", SimulationData.FactionStatus.EXTINCT,
-                SimulationData.FactionStatus.REMNANT));
+                SimulationData.FactionStatus.REMNANT, 4));
         assertTrue(data.reserveAsset(asset, site, 0));
     }
 
@@ -274,12 +274,35 @@ public class SimulationDataTest {
         data.acceptMission(player, site, config, "rpuc_site_inspection", 10);
         assertEquals(MissionContract.Phase.EXPIRED,
                 data.progressMission(player, site, 12_010, MissionContract.Phase.INSPECTED).phase);
-        data.acceptMission(player, site, config, "rpuc_site_inspection", 12_011);
+        MissionContract accepted = data.acceptMission(player, site, config, "rpuc_site_inspection", 12_011);
         data.changeFactionStatus("rdp:rpuc", SimulationData.FactionStatus.ACTIVE,
-                SimulationData.FactionStatus.EXTINCT);
+                SimulationData.FactionStatus.EXTINCT, 12_012);
+        data = open();
+        assertNull(data.currentMission(player));
         assertEquals(MissionContract.Phase.FAILED,
-                data.progressMission(player, site, 12_012, MissionContract.Phase.INSPECTED).phase);
-        assertEquals(0, open().getStanding(player, "rdp:rpuc").credits);
+                data.getMission(accepted.id).phase);
+        assertEquals(0, data.getStanding(player, "rdp:rpuc").credits);
+    }
+
+    @Test
+    public void siteLossAndTransferCancelOnlyWorkAtTheAffectedSite() throws IOException {
+        ConfigSnapshot config = new V2ConfigLoader(world.newFolder("profile").toPath()).reload();
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.registerSite(site(asset, -1));
+        MissionContract first = data.acceptMission(player, site, config, "rpuc_site_inspection", 10);
+        MissionContract second = data.acceptMission(contract, asset, config, "rpuc_site_inspection", 10);
+        OperationRecord operation = data.admitOperation(new OperationRecord(contract, "rdpcore", site,
+                "response", config.revision, 0, 10, 50));
+        data.applySiteIncident(player, site, SimulationData.SiteCondition.EVACUATED, 4, 20);
+        data = open();
+        assertEquals(MissionContract.Phase.FAILED, data.getMission(first.id).phase);
+        assertEquals(MissionContract.Phase.ACCEPTED, data.getMission(second.id).phase);
+        assertEquals(OperationRecord.Phase.CANCELLED, data.getOperation(operation.id).phase);
+        assertEquals("site_unavailable", data.getOperation(operation.id).reason);
+        assertFalse(data.canUseSite(site));
+        assertTrue(data.transferSite(asset, "rdp:rpuc", "rdp:chaos_insurgency", 30));
+        assertEquals(MissionContract.Phase.FAILED, open().getMission(second.id).phase);
     }
 
     private DurableSimulationFile file() {

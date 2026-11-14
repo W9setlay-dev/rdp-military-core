@@ -5,6 +5,7 @@
     "minVersion": "0.5.5"
   },
   "package": "com.rdp.militarycore.mixin",
+  "plugin": "com.rdp.militarycore.mixin.MilitaryMixinPlugin",
   "mixins": [
     "MixinMCHAirTargeting",
     "MixinMCHAAMissileDecoys",

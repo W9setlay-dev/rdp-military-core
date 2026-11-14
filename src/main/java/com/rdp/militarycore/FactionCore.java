@@ -58,7 +58,7 @@ import java.io.IOException;
         name = FactionCore.MOD_NAME,
         version = FactionCore.VERSION,
         acceptedMinecraftVersions = "[1.12.2]",
-        dependencies = "required-after:techguns;required-after:mcheli;required-after:gamestages;required-after:mixinbooter;after:rdpcore;after:betterquesting"
+        dependencies = "required-after:techguns;after:mcheli;required-after:gamestages;required-after:mixinbooter;after:rdpcore;after:betterquesting"
 )
 public final class FactionCore {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_core");
@@ -143,6 +143,7 @@ public final class FactionCore {
         factionReconEventHandler.start(eventBus);
         FMLCommonHandler.instance().bus().register(factionReconEventHandler);
         MinecraftForge.EVENT_BUS.register(tamperDetectionHandler);
+        vehicleAccessHandler.resolveOptionalVehicles();
         MinecraftForge.EVENT_BUS.register(vehicleAccessHandler);
         MinecraftForge.EVENT_BUS.register(techgunsBridge);
         if (Loader.isModLoaded("rdpcore") && CoreIncidentReactions.isAvailable()) {
@@ -233,6 +234,10 @@ public final class FactionCore {
 
     public V2ConfigLoader getV2Config() {
         return v2Config;
+    }
+
+    public String getMcHeliAdapterHealth() {
+        return vehicleAccessHandler.mcheliHealth();
     }
 
     public JsonEventScheduler getEventScheduler() {
