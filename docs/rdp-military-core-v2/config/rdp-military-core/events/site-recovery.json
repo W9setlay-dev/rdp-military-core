@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "id": "rdp_site_recovery",
+  "enabled": true,
+  "trigger": {
+    "type": "military.site.offline",
+    "mustBeOwnedBy": "rpuc"
+  },
+  "conditions": {
+    "faction": "rpuc",
+    "maxActiveInstances": 1,
+    "requireEligibleSite": true
+  },
+  "operationTemplate": "rpuc_site_recovery",
+  "priority": 70,
+  "cooldownTicks": 48000,
+  "eligibility": {
+    "safeSiteCategories": [
+      "base",
+      "industrial",
+      "airfield",
+      "logistics"
+    ],
+    "denyPlayerSpawnProximity": true
+  },
+  "failure": "record_and_defer_no_force_load"
+}

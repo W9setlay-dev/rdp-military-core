@@ -1,0 +1,4813 @@
+{
+  "fml_observation": "crash-2026-11-13_13.17.39-client.txt",
+  "observation_limit": "FML rows match by filename. They do not attest the current hash or hook behavior.",
+  "jars": [
+    {
+      "file": "!configanytime-3.0.jar",
+      "bytes": 5201,
+      "sha256": "29fe190f0d1bb0b3841b2b9f315a5d561cab9f587df6164a0205440540577575",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "configanytime",
+          "version": "3.0"
+        }
+      ]
+    },
+    {
+      "file": "!mod-director-launchwrapper-1.9.1.jar",
+      "bytes": 2926946,
+      "sha256": "f6fb5dda178de53937bdc4931244541c3de045fb7c29b7b5db6ab9241c4bc66f",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "(1.1.1) Realistic camera shaking by Adapts.jar",
+      "bytes": 37608,
+      "sha256": "c2a0dcc2134c6edf4ade4e0954d8add38196b8f9f7b260f41ed5b6bb27b99f0e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "realisticcamera",
+          "version": "1.1.1",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "realisticcamera",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "+Fugue-0.23.0.jar",
+      "bytes": 299677,
+      "sha256": "66a5cedbfe1c8afc6d3189b313a66797337d6d442707f16668357686d1e53faa",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "fugue",
+          "version": "0.23.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "fugue",
+          "version": "0.23.0"
+        }
+      ]
+    },
+    {
+      "file": "-cleanroom-relauncher-1.3.0.jar",
+      "bytes": 2843446,
+      "sha256": "830895121f41c5c0b0d7b5e070fb70e858253975489678caeaa562aa68e76e97",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "cleanroom-relauncher",
+          "version": "1.3.0"
+        }
+      ]
+    },
+    {
+      "file": "-mixinbooter-11.18.jar",
+      "bytes": 2451781,
+      "sha256": "ac6779132ca4df1a4f6319f3edc605c9d9b6c8ff6889e851472e2b41ecce273e",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "mixinbooter",
+          "version": "11.18"
+        }
+      ]
+    },
+    {
+      "file": "01-celeritas-forge-mc12.2-2.4.0-dev.jar",
+      "bytes": 1639179,
+      "sha256": "6f596dd7dd31d3a288277c6b75d67e8cd01eaec2de582c773841fb239978dc8b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "celeritas",
+          "version": "2.4.0-dev",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "celeritas",
+          "version": "2.4.0-dev"
+        }
+      ]
+    },
+    {
+      "file": "1.12.2/akka-actor_2.11-2.3.3.jar",
+      "bytes": 2514991,
+      "sha256": "4ccbc821a417f0174c9734fc721f078177cacef94ded09c3775ebf40c6a7bdfd",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/config-1.2.1.jar",
+      "bytes": 219554,
+      "sha256": "c160fbd78f51a0c2375a794e435ce2112524a6871f64d0331895e9e26ee8b9ee",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-actors-2.11.0.jar",
+      "bytes": 474087,
+      "sha256": "fa33c031c291ef618e33398aa193ddf4d4c6859d805c9fb3cd4b7c4fbc9acbc6",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-actors-migration_2.11-1.1.0.jar",
+      "bytes": 58018,
+      "sha256": "b89d0beb76df20c7b2c2bee59ba53b802cc48566bc3e89ac96ce6361c5c2ee38",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-compiler-2.11.1.jar",
+      "bytes": 13449765,
+      "sha256": "3aa616f5c56d2052fc5e3231f3e8cf1736f876caff0142a66096fc5b4dc87ae5",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-continuations-library_2.11-1.0.2_mc.jar",
+      "bytes": 25365,
+      "sha256": "8dd0a4941f4564117cc991734ca36aa53dff6bb0be329f39eab46d8819f60d1a",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-continuations-plugin_2.11.1-1.0.2_mc.jar",
+      "bytes": 206575,
+      "sha256": "79329971a31ede7b6823f21a6ab765506b4093d9276debdc9dbe17b996884f2b",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-library-2.11.1.jar",
+      "bytes": 5538130,
+      "sha256": "088bcb80f71b6e6a2a31d2fe7288c1fd64f19663ce281b924cdfab3fb105f4f3",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-parser-combinators_2.11-1.0.1.jar",
+      "bytes": 419701,
+      "sha256": "19495ce701fd9ba3c499c137e3ad5364acee8f87a01ef99e912f995a23fd4cb1",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-reflect-2.11.1.jar",
+      "bytes": 4372892,
+      "sha256": "41938d1e89670979dd783102777a8b879999f4fb00a5b811b51c105b02a9d4f8",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-swing_2.11-1.0.1.jar",
+      "bytes": 726500,
+      "sha256": "4a7c757d4d87dd37382bd777ad611b5875748aef148277cf25bb39eebb496d07",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1.12.2/scala-xml_2.11-1.0.2.jar",
+      "bytes": 648678,
+      "sha256": "13c0d8d442bde14b73af3ed60e8d53452f9e1ad62ffbe3d944cb918df652db6f",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "1785717106694-Accumulate_My_SNOW-2.0.0.jar",
+      "bytes": 10628,
+      "sha256": "a5901bc9ce80f6c4b63a800663661de3c71fa92ec59cea1e28fdd270b7fae417",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "snowaccumulation",
+          "version": "2.0.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "snowaccumulation",
+          "version": "2.0.0"
+        }
+      ]
+    },
+    {
+      "file": "[___MixinCompat-1.1-1.12.2___].jar",
+      "bytes": 867021,
+      "sha256": "84bf7e2d3debebde099310052b662fc83779947df32f0b2284c6de998e58b353",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "mixincompat",
+          "version": "1.0-SNAPSHOT",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "mixincompat",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "_MixinBootstrap-1.1.0.jar",
+      "bytes": 1119478,
+      "sha256": "17c589aad9907d4ba56d578d502afa80aac1ba2fa8677e8b4d06c019c41d7731",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "_supermartijn642corelib-1.1.26b-forge-mc1.12.jar",
+      "bytes": 1566809,
+      "sha256": "0ab206c53cad83621bbec3f17b05fe729b96aa10bfafa31e7486b90af24524e6",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "supermartijn642corelib",
+          "version": "1.1.26b",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "supermartijn642corelib",
+          "version": "1.1.26+b"
+        }
+      ]
+    },
+    {
+      "file": "`FermiumBooter-1.5.3.jar",
+      "bytes": 2531546,
+      "sha256": "fc4f4c1164c8b50abf7ddc4a31cef6eaad4f2cebfed1cba43e5407e692152a28",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "fermiumbooter",
+          "version": "1.5.3",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "fermiumbooter",
+          "version": "1.5.3"
+        }
+      ]
+    },
+    {
+      "file": "acoustic-shaders-1.12.2-0.3.0.jar",
+      "bytes": 850752,
+      "sha256": "1b73e760cb6656129416c4f58938c1419bb015896bc6679c43e69f06eda3fc87",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "acousticshaders",
+          "version": "0.3.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "acousticshaders",
+          "version": "0.3.0"
+        }
+      ]
+    },
+    {
+      "file": "AdLods-1.12.2-1.0.8.0-build.0504.jar",
+      "bytes": 83309,
+      "sha256": "6b4357a8bf66db8f9de7ce5a467022b518a35e7f50e075ce25289e73d829f683",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "adlods",
+          "version": "1.12.2-1.0.8.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "adlods",
+          "version": "1.12.2-1.0.8.0"
+        }
+      ]
+    },
+    {
+      "file": "advancedrocketry-2.2.19.jar",
+      "bytes": 9816873,
+      "sha256": "ce42f10e19d57914257b78a61a465542670b9d0c7cc85a6af341f9263a0a0ab8",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "advancedrocketry",
+          "version": "2.2.19",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "advancedrocketry",
+          "version": "2.2.19"
+        }
+      ]
+    },
+    {
+      "file": "ae2-uel-v0.56.7.jar",
+      "bytes": 4451298,
+      "sha256": "dfca9f74cfebb4e79806ae77cd6bcedc30649be2b0e505e06d629386b0c3074e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "appliedenergistics2",
+          "version": "v0.56.7",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "appliedenergistics2",
+          "version": "v0.56.7"
+        }
+      ]
+    },
+    {
+      "file": "AgeingSpawners-1.12.2-1.0.0.jar",
+      "bytes": 16230,
+      "sha256": "f01493661576cafa6a37b493ffa85aa861d79dccecca8c1a9ac7bef35a0095e5",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ageingspawners",
+          "version": "1.0.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "ageingspawners",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "file": "agenttesttoolkit-1.6.0.jar",
+      "bytes": 515225,
+      "sha256": "dc23d8c23f03eec18417cca99c870d3af75e8d29c3ebd4ca45c57b9dba44789c",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "agenttesttoolkit",
+          "version": "1.6.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "agenttesttoolkit",
+          "version": "1.6.0"
+        }
+      ]
+    },
+    {
+      "file": "AIReducer-1.12.2-0.3.0.jar",
+      "bytes": 85307,
+      "sha256": "9e06e63ef116c8c621166e182e52d27f8d4b390683b9c0ab1b097fc800006d5b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "aireducer",
+          "version": "0.3.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "aireducer",
+          "version": "1.12.2-0.3.0"
+        }
+      ]
+    },
+    {
+      "file": "alternatespawnsystem-1.0.2.jar",
+      "bytes": 120581,
+      "sha256": "cf172c160644191b1439d5633d5fec15b606016072c485d143fc0393104db3b3",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "alternatespawnsystem",
+          "version": "1.0.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "alternatespawnsystem",
+          "version": "1.0.2"
+        }
+      ]
+    },
+    {
+      "file": "AmbientSounds_v3.1.7_mc1.12.2.jar",
+      "bytes": 76507814,
+      "sha256": "8f9ea1605d2a141b269bbfd5e9c98ae06c7f47d13283454c75258e68e381d9ed",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ambientsounds",
+          "version": "3.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "ambientsounds",
+          "version": null
+        }
+      ]
+    },
+    {
+      "file": "antiqueatlas-1.12.2-4.6.3.jar",
+      "bytes": 1239580,
+      "sha256": "ffd0b65060c1e8375b192acd34c7f71606fcd852bdd36b0f5e37f1c8b6536d1d",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "antiqueatlas",
+          "version": "4.6.3",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "antiqueatlasoverlay",
+          "version": "1.2",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "antiqueatlas",
+          "version": "1.12.2-4.6.3"
+        },
+        {
+          "id": "antiqueatlasoverlay",
+          "version": "1.12.2-4.6.3"
+        }
+      ]
+    },
+    {
+      "file": "AppleCore-mc1.12.2-3.4.0.jar",
+      "bytes": 89615,
+      "sha256": "9e4980728afb5941bdd67c435d2fddf260d88685563343f32d009bae01b64962",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "applecore",
+          "version": "3.4.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": []
+    },
+    {
+      "file": "AquaAcrobatics-1.15.4.jar",
+      "bytes": 182194,
+      "sha256": "506ee8e264c347fad33302183b8f4daddb05d5e5f75c0b6d833266c886e127ce",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "aquaacrobatics",
+          "version": "1.15.4",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "aquaacrobatics",
+          "version": "1.15.4"
+        }
+      ]
+    },
+    {
+      "file": "Aquaculture-1.12.2-1.6.8.jar",
+      "bytes": 186686,
+      "sha256": "b9bdf522c6b2891e0d34dde10e40ac71a8df9169990e54fd6b9ccfe9868e1c9a",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "aquaculture",
+          "version": "1.6.8",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "aquaculture",
+          "version": "1.12.2-1.6.8"
+        }
+      ]
+    },
+    {
+      "file": "architecturecraft-1.12-3.108.jar",
+      "bytes": 925535,
+      "sha256": "34a864afeceb60f744b5071ba625de5d294143f7c08740642cb21482b288bd7e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "architecturecraft",
+          "version": "@VERSION@",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "architecturecraft",
+          "version": "@VERSION@"
+        }
+      ]
+    },
+    {
+      "file": "ArmoredArms-v1.5.4-1.12.2-release.jar",
+      "bytes": 360904,
+      "sha256": "31a69418e371909947433ebbdea13476f34af373bc35be30207100b98dea2b41",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "armoredarms",
+          "version": "v1.5.4-1.12.2-release",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "armoredarms",
+          "version": "v1.5.4-1.12.2-release"
+        }
+      ]
+    },
+    {
+      "file": "ARTweaker-1.12.2-1.0.0.jar",
+      "bytes": 28271,
+      "sha256": "9d30a0e830c014440fd67011b0e3c7ef957d41ac007f0d348d2f042d8cdcc863",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "art",
+          "version": "1.0.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": []
+    },
+    {
+      "file": "assetmover-3.0.0.jar",
+      "bytes": 60203,
+      "sha256": "3965db64451e3ea11d9a262a24b5f874eda4f5de96c5fadfde4d09d655126589",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "Atlas-Lib-1.12.2-1.1.11.jar",
+      "bytes": 1365308,
+      "sha256": "94bc409faebc1941486b1cd868be28581c9869c3ecde52f1eec9bb862c285c61",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "atlaslib",
+          "version": "1.1.11",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "atlaslib",
+          "version": "1.1.11"
+        }
+      ]
+    },
+    {
+      "file": "AtlasExtras-1.12.2-1.8.jar",
+      "bytes": 58205,
+      "sha256": "e39042a9bf65a91dd95e04b771c8b3778b5fb66984191f56da9b614af4ce860b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "atlasextras",
+          "version": "1.8",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "atlasextras",
+          "version": "1.8"
+        }
+      ]
+    },
+    {
+      "file": "AutoRegLib-1.3-32.jar",
+      "bytes": 108306,
+      "sha256": "d8610a94da8f30815db4612b3291ecdcfd8204eaf1a4db8c5d0663c7b1191d91",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "autoreglib",
+          "version": "1.3-32",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "autoreglib",
+          "version": "1.3-32"
+        }
+      ]
+    },
+    {
+      "file": "backrooms-ultimate-edition-1.12.1-1.12.2-0.1.7-hotfix.jar",
+      "bytes": 12171762,
+      "sha256": "3bc525bdee26e559a44c8016bc15caed5647454422a77af5b91203672c8330c9",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "backrooms",
+          "version": "0.1.6",
+          "state": "LCHIE"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 5 column 19 (char 90)"
+    },
+    {
+      "file": "Backups-1.12.2-1.5.7.jar",
+      "bytes": 98541,
+      "sha256": "5d7fdda78778b508014aaece4200b7d8ec9f23a0164cf15265f9bb8303726924",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "backups",
+          "version": "1.5.7",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "backups",
+          "version": "1.5.7"
+        }
+      ]
+    },
+    {
+      "file": "base-1.12.2-3.14.0.jar",
+      "bytes": 690000,
+      "sha256": "5ec979220887e4e73772ecdb5dceb8a258b4da974bd4ece8fd85cade089913d4",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "base",
+          "version": "3.14.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "base",
+          "version": "1.12.2-3.14.0"
+        }
+      ]
+    },
+    {
+      "file": "bdlib-1.14.4.1-mc1.12.2.jar",
+      "bytes": 2313893,
+      "sha256": "b385f1a6f3f908673324ef03ed15b6bb5f588ce2e36443acc7273a6263cca045",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "bdlib",
+          "version": "1.14.4.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "bdlib",
+          "version": "1.14.4.1"
+        }
+      ]
+    },
+    {
+      "file": "Bed Spawn Backport-1.1.0.jar",
+      "bytes": 30388,
+      "sha256": "9a06a4675bc24548bd49fea55b95f4b338df823d8aeeff8876ee49fe13a5f896",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "bedspawnmod",
+          "version": "1.1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "bedspawnmod",
+          "version": "1.1.0"
+        }
+      ]
+    },
+    {
+      "file": "better-caves-0.1.0.8+mc1.12.2-forge.jar",
+      "bytes": 93707,
+      "sha256": "19bb73e02dab48a422c1ef4224f6512e43c27d13caa2352c4075af4e11cde4a0",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "bettercaves",
+          "version": "0.1.0.8",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "bettercaves",
+          "version": "0.1.0.8"
+        }
+      ]
+    },
+    {
+      "file": "BetterChunkCulling-1.2.jar",
+      "bytes": 16698,
+      "sha256": "8d2f55751c7ab7f9354bc1d03f212192f2efebf536c5727ac35dbe09b3c01a26",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "betterchunkculling",
+          "version": "1.2",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "betterchunkculling",
+          "version": "1.2"
+        }
+      ]
+    },
+    {
+      "file": "BetterMineshaftsForge-1.12.2-2.2.1.jar",
+      "bytes": 305086,
+      "sha256": "6380ad3f470c38337e545afec5418084e95bd7ec3cd75658f9da81e46a2288b1",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "bettermineshafts",
+          "version": "1.12.2-2.2.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "bettermineshafts",
+          "version": "1.12.2-2.2.1"
+        }
+      ]
+    },
+    {
+      "file": "betternetherfortresses-1.0.0+forge-1.12.2.jar",
+      "bytes": 60728,
+      "sha256": "d3446b1c5ae93a304508532614b58b669b769f681cbe35e1d4f42a9cf531cb78",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "betternetherfortresses",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "betternetherfortresses",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "file": "BetterStronghold.jar",
+      "bytes": 417893,
+      "sha256": "5785a520962fee0ea2faaccbf960d7120c716bdb713c142a7ce0da9432b4c78d",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "bt",
+          "version": "0.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "bt",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "BiomesOPlenty-1.12.2-7.0.1.2445-universal.jar",
+      "bytes": 4746208,
+      "sha256": "1c53d3ee39f557162591f618c58b79dc6861d24522ef785794ee4a815f8a3908",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "biomesoplenty",
+          "version": "7.0.1.2445",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "biomesoplenty",
+          "version": "7.0.1"
+        }
+      ]
+    },
+    {
+      "file": "BiomeTweaker-1.12.2-3.2.369.jar",
+      "bytes": 571464,
+      "sha256": "a988d397a755680598925aed319ca3206d5a9babb13f6f6a6d4c1bda52585f31",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "biometweaker",
+          "version": "3.2.369",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "biometweaker",
+          "version": "3.2"
+        }
+      ]
+    },
+    {
+      "file": "BiomeTweakerCore-1.12.2-1.0.39.jar",
+      "bytes": 45137,
+      "sha256": "9b96bd347e704c75540b456c55dc4a50edb99729d05afda2ea9bb08e3a7ecfff",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "blockdrops-1.12.2-1.4.0.jar",
+      "bytes": 31143,
+      "sha256": "235b0a81ee37665e4b5fc94bbd69af3403c13c97ade933572b0367c48085bf55",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "blockdrops",
+          "version": "1.4.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "blockdrops",
+          "version": "1.12.2-1.4.0"
+        }
+      ]
+    },
+    {
+      "file": "Bookshelf-1.12.2-2.3.590.jar",
+      "bytes": 266636,
+      "sha256": "043afbddfd567e753a893f5a8f0e052db7c45209a08d09d9dcf32cadca764109",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "bookshelf",
+          "version": "2.3.590",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "bookshelf",
+          "version": "2.3.590"
+        }
+      ]
+    },
+    {
+      "file": "BuildingGadgets-2.8.4.jar",
+      "bytes": 719492,
+      "sha256": "1f130a49dbcdd56ec24df38710d6fe67e95880294f9941c28a4d4a104d1ddec5",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "buildinggadgets",
+          "version": "2.8.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "buildinggadgets",
+          "version": "2.8.4"
+        }
+      ]
+    },
+    {
+      "file": "CarbonConfig-1.12.2-2.0.2.1.jar",
+      "bytes": 1378661,
+      "sha256": "1c435bd2eda5bfb4f9778301aab97091f0925c891edfae9dd6794f1dfe123482",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "carbonconfig",
+          "version": "1.2.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "carbonconfig",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "carryon-1.12.2-1.12.7.23.jar",
+      "bytes": 309188,
+      "sha256": "02fb9cee20990687149d19f668cd6383164a2b275c3dce0e43ca2b6f6a03f070",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "carryon",
+          "version": "1.12.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "carryon",
+          "version": "1.12.3"
+        }
+      ]
+    },
+    {
+      "file": "CaveGenerator-1.2-1.12.2.jar",
+      "bytes": 565609,
+      "sha256": "6321049e2ea814f1785f1c49573520823e86bf5280977060ecb6cd553ff3fefa",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "cavegenerator",
+          "version": "1.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "cavegenerator",
+          "version": "1.2"
+        }
+      ]
+    },
+    {
+      "file": "celeritasdynamiclights-1.2.10.jar",
+      "bytes": 1063434,
+      "sha256": "d403a07d2d687ddebe2c17b37298ce9beea2d9c3719c0c4ed679d0b6dd493580",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "celeritasdynamiclights",
+          "version": "1.2.10",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "celeritasdynamiclights",
+          "version": "1.2.10"
+        }
+      ]
+    },
+    {
+      "file": "celeritasextra-0.7.1.jar",
+      "bytes": 139223,
+      "sha256": "c1e6ce9c55ed7a5f27db84da20b11fab65bf9f695bdab74cd177a493c99a2f70",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "celeritasextra",
+          "version": "0.7.1",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "celeritasextra",
+          "version": "0.7.1"
+        }
+      ]
+    },
+    {
+      "file": "celeritasleafculling-1.0.0.jar",
+      "bytes": 1243440,
+      "sha256": "d0bc0def34396cfaf384afd21fae2523bdca1a5f0a649958bff0de8b0dd4e691",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "celeritasleafculling",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "celeritasleafculling",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "file": "Chameleon-1.12-4.1.3.jar",
+      "bytes": 96859,
+      "sha256": "238416f801acda67b90fba9e0e572dbd6e7631b7e64c3eb3d6226f45ae536c87",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "chameleon",
+          "version": "1.12-4.1.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "chameleon",
+          "version": "1.12-4.1.3"
+        }
+      ]
+    },
+    {
+      "file": "Charm-1.12.2-1.4.1.jar",
+      "bytes": 2383353,
+      "sha256": "88817c93e103382d7377c78e29da7c48e74d5a397f62cb1631532c6d64195258",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "charm",
+          "version": "1.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "charm",
+          "version": "1.12.2-1.4.1"
+        }
+      ]
+    },
+    {
+      "file": "cherishedworlds-1.12.2-1.0.1.jar",
+      "bytes": 37519,
+      "sha256": "0cee90116c94a6be7dd3a85dc7e634ff369f9bc2e1c4499fcb60ee3bbde7d61b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "cherishedworlds",
+          "version": "1.12.2-1.0.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "cherishedworlds",
+          "version": "1.12.2-1.0.1"
+        }
+      ]
+    },
+    {
+      "file": "chibi-5.34.jar",
+      "bytes": 1750499,
+      "sha256": "b09f8999b71c96c6107e3e53e88a3047f767c50644425a1f24db69b4ac2cc77c",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "loliasm",
+          "version": "5.34",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "loliasm",
+          "version": "5.34"
+        }
+      ]
+    },
+    {
+      "file": "Chisel-MC1.12.2-1.0.2.45.jar",
+      "bytes": 4755282,
+      "sha256": "64c62f20a89939db2c03d47737c7bd371d8bd8c10ae42e2e8c63432ae89db2c7",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "chisel",
+          "version": "MC1.12.2-1.0.2.45",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 11 column 53 (char 384)"
+    },
+    {
+      "file": "Chunk-Pregenerator-1.12.2-4.4.9.3.jar",
+      "bytes": 802985,
+      "sha256": "32161d8965e07f91a769cdf0325b368f7d2a4459af15abef165b57b91213b2bb",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "chunkpregenerator",
+          "version": "4.4.9",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "chunkpregenerator",
+          "version": "1.12.2-4.4.9.3"
+        }
+      ]
+    },
+    {
+      "file": "cleardespawn-1.12.2-1.0.jar",
+      "bytes": 27460,
+      "sha256": "92855e37372d34e116ac7076881c99001717f9cb7c0af54841dec76caed12e5a",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "cleardespawn",
+          "version": "1.12.2-1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "cleardespawn",
+          "version": "1.12.2-1.0"
+        }
+      ]
+    },
+    {
+      "file": "cmt-1.0.0.jar",
+      "bytes": 26474,
+      "sha256": "79deef7a73cd801ca83c5474990ca1beaf8a940558b74d0a42e510d8b4c584bd",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "cmt",
+          "version": "@VERSION@",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "cmt",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "CodeChickenLib-1.12.2-3.2.3.358-universal.jar",
+      "bytes": 704330,
+      "sha256": "5f8499f7ee2590e45110bbf296b2bf101aec15897e28d5e9759cf8f2387d8a74",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "codechickenlib",
+          "version": "3.2.3.358",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "codechickenlib",
+          "version": "3.2.3.358"
+        }
+      ]
+    },
+    {
+      "file": "collective-1.12.2-3.0.jar",
+      "bytes": 129073,
+      "sha256": "43541ab1d57cf5aa3aba63fa34b6b6ebffd67f602b9fb4d220e4bec365cb754c",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "collective",
+          "version": "3.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "collective",
+          "version": "3.0"
+        }
+      ]
+    },
+    {
+      "file": "comforts-1.12.2-1.4.1.3.jar",
+      "bytes": 167301,
+      "sha256": "62183a1fa282032e2fea2c3ff6348611a03685a50769199243a42d38605d08a6",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "comforts",
+          "version": "1.4.1.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "comforts",
+          "version": "1.12.2-1.4.1.3"
+        }
+      ]
+    },
+    {
+      "file": "ContentTweaker-1.12.2-4.10.0.jar",
+      "bytes": 278152,
+      "sha256": "3371fcccdda4c0701e0991d576db58e2806046c2cb27c22c1e52764080f0e3e9",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "contenttweaker",
+          "version": "1.12.2-4.10.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "contenttweaker",
+          "version": "1.12.2-4.10.0"
+        }
+      ]
+    },
+    {
+      "file": "Controlled Burn-1.12.2.024.jar",
+      "bytes": 36188,
+      "sha256": "bf68e9a0b0e5418d073bc007acbbb7a5de7ea88d2ef97b154a55cf2d108065cd",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "controlledburn",
+          "version": "1.12.2.024",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "controlledburn",
+          "version": "1.12.2.024"
+        }
+      ]
+    },
+    {
+      "file": "Controlling-3.0.12.2.jar",
+      "bytes": 28932,
+      "sha256": "0f8c848d0e715142cb9e8af9a9b5cf369c89ab4bda784c200538083e556ef3a6",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "controlling",
+          "version": "3.0.10",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "controlling",
+          "version": "3.0.12.2"
+        }
+      ]
+    },
+    {
+      "file": "CookingForBlockheads_1.12.2-6.5.0.jar",
+      "bytes": 595301,
+      "sha256": "3a8ed073a9d84213d6a1f2947bf9e8a4e70730fa123e3ca53769fdc99ef4db9b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "cookingforblockheads",
+          "version": "6.5.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "cookingforblockheads",
+          "version": "6.5.0"
+        }
+      ]
+    },
+    {
+      "file": "coroutil-1.12.1-1.2.37.jar",
+      "bytes": 2327451,
+      "sha256": "a16c09b2ac5894078cc1aef5b6fe11a04cb5bf43f2a703a5b9545fb8be0b748a",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "extendedrenderer",
+          "version": "v1.0",
+          "state": "LCHI"
+        },
+        {
+          "id": "coroutil",
+          "version": "1.12.1-1.2.37",
+          "state": "LCHI"
+        },
+        {
+          "id": "configmod",
+          "version": "v1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "coroutil",
+          "version": "1.12.1-1.2.37"
+        }
+      ]
+    },
+    {
+      "file": "corpse-1.12.2-1.0.8.jar",
+      "bytes": 67966,
+      "sha256": "d3993121fb8a11cd50b20b18bd259e9b5b11ffd57e2559415ab06ceb6751958e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "corpse",
+          "version": "1.12.2-1.0.8",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "corpse",
+          "version": "1.12.2-1.0.8"
+        }
+      ]
+    },
+    {
+      "file": "corpsecomplex-1.12.2-1.0.12.0.jar",
+      "bytes": 132594,
+      "sha256": "268969a20ce1744f878279f0cd8cfe3202b4d9c57a1fe4d9096452280fe8efab",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "corpsecomplex",
+          "version": "1.0.12.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "corpsecomplex",
+          "version": "1.12.2-1.0.12.0"
+        }
+      ]
+    },
+    {
+      "file": "CraftStudioAPI-universal-1.0.1.95-mc1.12-alpha.jar",
+      "bytes": 90465,
+      "sha256": "3b611b599c2de6de4fded0cc65abb77f40e90cc5f4801d04c0bcdbb1af06e0d0",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "craftstudioapi",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "craftstudioapi",
+          "version": "1.0.1"
+        }
+      ]
+    },
+    {
+      "file": "CraftTweaker2-1.12-4.1.20.715.jar",
+      "bytes": 1610755,
+      "sha256": "2cd1c68628b78ff5b58a12c94c0dbed8e91d322836bf2d34c9156fee60390e53",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "crafttweaker",
+          "version": "4.1.20",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "ctgui",
+          "version": "1.0.0",
+          "state": "LCHI"
+        },
+        {
+          "id": "crafttweakerjei",
+          "version": "2.0.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "crafttweaker",
+          "version": "1.12-4.1.20.715"
+        }
+      ]
+    },
+    {
+      "file": "CreativeCore_v1.10.71_mc1.12.2.jar",
+      "bytes": 1321137,
+      "sha256": "b0ef34ec816fa91451f8d4b62c016c159ab3559d6f75870790d1215943f009d5",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "creativecore",
+          "version": "1.10.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "creativecore",
+          "version": "1.10"
+        }
+      ]
+    },
+    {
+      "file": "CTM-MC1.12.2-1.0.2.31.jar",
+      "bytes": 199045,
+      "sha256": "433f441dc9c0aa75a4168df832900720ddadac1f22cc3bba4e4f25ca789b268b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ctm",
+          "version": "MC1.12.2-1.0.2.31",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "ctm",
+          "version": "MC1.12.2-1.0.2.31"
+        }
+      ]
+    },
+    {
+      "file": "Custom NPCs 1.12.2 Unofficial-v.4.431-08Aug2025-Snapshot.jar",
+      "bytes": 20999511,
+      "sha256": "3cca966c65b6b6f84593813864176a518cfa47de7f5355ec4897adead5416df9",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "customnpcs",
+          "version": "2.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "customnpcs",
+          "version": "4.431"
+        }
+      ]
+    },
+    {
+      "file": "CustomSkinLoader_Universal-15.1.jar",
+      "bytes": 222917,
+      "sha256": "c8769a38b3cc1da2a7b2f5827d1a53a24cd1ef6d0784b1eb545569f5882a2ffb",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "darkness-forge-1.12.x-0.5.0.jar",
+      "bytes": 28387,
+      "sha256": "2b63190b66b0945d2bf92ff89b2132b44bfa8b30269d2ce97aa1e390eea15685",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "darkness",
+          "version": "0.5.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "darkness",
+          "version": "0.5.0"
+        }
+      ]
+    },
+    {
+      "file": "definitive_end-1.0.0.jar",
+      "bytes": 43397,
+      "sha256": "b4ce036400ebc5d5405e9b217a9bbcfb26abaab0f502aee72aedc442f4121af1",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "definitive_end",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "definitive_end",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "file": "Dimensional Doors-3.2.3.jar",
+      "bytes": 8422511,
+      "sha256": "2d993ece142a686813252bf655e7409ab3722d3179f5b5235325a4e7edbb1e8d",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "dimdoors",
+          "version": "3.2.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "dimdoors",
+          "version": "3.2.3"
+        }
+      ]
+    },
+    {
+      "file": "DimensionStages-1.12.2-2.0.23.jar",
+      "bytes": 18251,
+      "sha256": "afbbce57c1cff94ae60c976383de5af828aa00005070e9909303e15040f07bb9",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "dimstages",
+          "version": "2.0.23",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "dimstages",
+          "version": "2.0.23"
+        }
+      ]
+    },
+    {
+      "file": "DynamicSurroundings-1.12.2-3.6.1.0.jar",
+      "bytes": 15929762,
+      "sha256": "5c3e26ab22aaf6ae4d89c487c9fdec6c6e99a88d71af371f9d6bdc984ee11546",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "dsurround",
+          "version": "3.6.1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "dsurround",
+          "version": "1.12.2-3.6.1.0"
+        }
+      ]
+    },
+    {
+      "file": "elegant-networking-1.12-3.16.jar",
+      "bytes": 52391,
+      "sha256": "1126cd4252dbaa90248f1759cd4cafe6b38ba5c0c9de87a7520ccee0987e93d6",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "elegant_networking",
+          "version": "3.16",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "elegant_networking",
+          "version": "3.16"
+        }
+      ]
+    },
+    {
+      "file": "ElenaiDodge-1.12.2-2.1.jar",
+      "bytes": 228075,
+      "sha256": "2e604ea44fa705758b496b14206e37d9975c83e1c7ad5b332993f1996d6cddf1",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "elenaidodge",
+          "version": "2.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "elenaidodge",
+          "version": "2.1"
+        }
+      ]
+    },
+    {
+      "file": "EnchantmentDescriptions-1.12.2-1.1.20.jar",
+      "bytes": 17072,
+      "sha256": "a67a4cf91eb47c7cf345ad8ae956688e29b55bb99b03024d43981595e4282b96",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "enchdesc",
+          "version": "1.1.20",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "enchdesc",
+          "version": "1.1.20"
+        }
+      ]
+    },
+    {
+      "file": "endermodpacktweaks-0.5.11.jar",
+      "bytes": 696898,
+      "sha256": "9a46e90fbd9ec91f8125663248ebf514fce0b97491f7212ce91624496c8d98cc",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "endermodpacktweaks",
+          "version": "0.5.11",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "endermodpacktweaks",
+          "version": "0.5.11"
+        }
+      ]
+    },
+    {
+      "file": "EngineeredSchematics-1.12.2-1.0.13-beta.jar",
+      "bytes": 272017,
+      "sha256": "141c1f722e33389cb441bccfdadeeb0de948cd9aee4687a9aff3e1110caa90bf",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "engineered_schematics",
+          "version": "1.0.13",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "engineered_schematics",
+          "version": "1.0.13"
+        }
+      ]
+    },
+    {
+      "file": "engineersdecor-1.12.2-1.1.5.jar",
+      "bytes": 1095280,
+      "sha256": "be4902e7305cff2510b158c2b795ca69bf6492e5a6874b3c4c79ce7c589cfed6",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "engineersdecor",
+          "version": "1.1.5",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "engineersdecor",
+          "version": "1.1.5"
+        }
+      ]
+    },
+    {
+      "file": "EnhancedVisuals_v1.4.4_mc1.12.2.jar",
+      "bytes": 4725314,
+      "sha256": "4b8c538370ada6c25ab13990e90c903aed9e0bd0e63d59c34848ce59781fc966",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "enhancedvisuals",
+          "version": "1.3.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "enhancedvisuals",
+          "version": "1.3"
+        }
+      ]
+    },
+    {
+      "file": "entityculling-1.12.2-1.6.3.jar",
+      "bytes": 41478,
+      "sha256": "1b44014b44cef0e31b6fc618fb195ba110db11dcebb0952e0877492b4cb2d478",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "entityculling",
+          "version": "@VER@",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "entityculling",
+          "version": "1.6.3"
+        }
+      ]
+    },
+    {
+      "file": "entitydistance-1.0.3.jar",
+      "bytes": 993991,
+      "sha256": "ba98e1cb510039698d7c2e285492368582a6b191d5af66136a8bf67393f4d015",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "entitydistance",
+          "version": "1.0.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "entitydistance",
+          "version": "1.0.3"
+        }
+      ]
+    },
+    {
+      "file": "EpicSiegeMod-13.169.jar",
+      "bytes": 323692,
+      "sha256": "398b7558dce5bf903df4afc6c143347d3245959f19c98d23f2f0312fb0a9c127",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "epicsiegemod",
+          "version": "13.169",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "epicsiegemod",
+          "version": "13.169"
+        }
+      ]
+    },
+    {
+      "file": "EquipmentCompare-1.12.2-1.3.4.jar",
+      "bytes": 915067,
+      "sha256": "f608de7476d4b820989d8da835cd9b6d86102cfde6cf7bac8581b746fe69c9ec",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "equipmentcompare",
+          "version": "1.3.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "equipmentcompare",
+          "version": "1.3.4"
+        }
+      ]
+    },
+    {
+      "file": "esmtweaks-1.12.2-0.8.0.jar",
+      "bytes": 76056,
+      "sha256": "6ebf0622c55f2cb77c1517ec4d3844d95a056c8fe13df2e79e06b99a62a1c160",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "esmtweaks",
+          "version": "0.8.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "esmtweaks",
+          "version": "0.8.0"
+        }
+      ]
+    },
+    {
+      "file": "expandedevents-1.2.3.jar",
+      "bytes": 36433,
+      "sha256": "81f3c8b9d76e8a18889c325dae35c01a9ad795e195e890f399dc4011aec26586",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "expandedevents",
+          "version": "1.2.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "expandedevents",
+          "version": "1.2.3"
+        }
+      ]
+    },
+    {
+      "file": "extraalchemy-forge-1.12-build11-0.5.4.jar",
+      "bytes": 238627,
+      "sha256": "0efe758cdb57fa1f7cceb1dc29c87cedffc0339f5f9efe13e14cbbda2e93c5fc",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "extraalchemy",
+          "version": "0.5.4",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Expecting value: line 14 column 20 (char 346)"
+    },
+    {
+      "file": "ExtraLib-3.0.6-1.12.2-Forge.jar",
+      "bytes": 9005845,
+      "sha256": "71c85f8d1c90eeaf56e3946439a9d033301e9f007136aca3c0767cc01785a51b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "extralib",
+          "version": "3.0.6",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "extralib",
+          "version": "3.0.6"
+        }
+      ]
+    },
+    {
+      "file": "FantasticLib-1.12.2.070.jar",
+      "bytes": 713629,
+      "sha256": "c73422273c90f8b41714e82246144c87a4b4e3e9e20e769b22d0ec16b6a3b8bd",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "fantasticlib",
+          "version": "1.12.2.070",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "fantasticlib",
+          "version": "1.12.2.070"
+        }
+      ]
+    },
+    {
+      "file": "findme-1.12.2-1.1.0.jar",
+      "bytes": 17606,
+      "sha256": "0b34d3372379feef14c43052a4b7f5a3331b81dbc2a7dc449744f642724c6715",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "findme",
+          "version": "1.1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "findme",
+          "version": "1.12.2-1.1.0"
+        }
+      ]
+    },
+    {
+      "file": "firstaid-1.6.22.jar",
+      "bytes": 493904,
+      "sha256": "55dfe81a58d20575b6f6aa635d4296370c804fe52b77485b455aa99910da31a4",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "firstaid",
+          "version": "1.6.22",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "firstaid",
+          "version": "1.6.22"
+        }
+      ]
+    },
+    {
+      "file": "Fixeroo-2.3.7.jar",
+      "bytes": 219869,
+      "sha256": "b538c511fdcb82e46137a8f3e08d26ed7f5228b0bf3ac6cf0614038a9375e3bf",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "xporbclump",
+          "version": "2.3.7",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "xporbclump",
+          "version": "2.3.7"
+        }
+      ]
+    },
+    {
+      "file": "flare-0.8.0.jar",
+      "bytes": 2678407,
+      "sha256": "846ef26d3d80adc327dbaded333ddaf2f7497014c5e1613c739b8ded56152689",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "flare",
+          "version": "0.8.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": []
+    },
+    {
+      "file": "ForgeEndertech-1.12.2-4.5.6.1-build.0648.jar",
+      "bytes": 950755,
+      "sha256": "21e155cacd664ba822862ce459cd4b5c8aa56d4273d66d1408904b71b6115104",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "forgeendertech",
+          "version": "1.12.2-4.5.6.1",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "forgeendertech",
+          "version": "1.12.2-4.5.6.1"
+        }
+      ]
+    },
+    {
+      "file": "Forgelin-Continuous-2.4.20.0.jar",
+      "bytes": 8020330,
+      "sha256": "9898d49661eb8f52e8b8ec0d4d8e8fd6ab09c3a068be9425b55260215406794d",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "forgelin_continuous",
+          "version": "2.4.20.0",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "forgelin",
+          "version": "1.8.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "forgelin_continuous",
+          "version": "2.4.20.0"
+        },
+        {
+          "id": "forgelin",
+          "version": "2.4.20.0"
+        }
+      ]
+    },
+    {
+      "file": "FTBLib-5.4.7.2.jar",
+      "bytes": 934370,
+      "sha256": "623fc574f0227fec6cc9e26c3879a605f9b4499c0078ff085291901a5495a6ac",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ftblib",
+          "version": "5.4.7.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "ftblib",
+          "version": "5.4.7.2"
+        }
+      ]
+    },
+    {
+      "file": "FTBQImporter-forge-1.12.2-2.0.1.jar",
+      "bytes": 37189,
+      "sha256": "bfa7910f822bb944347cfe55787ff8d5a798d41ce605371220b008c4d78eac58",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ftbqimporter",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "ftbqimporter",
+          "version": "forge-1.12.2-2.0.1"
+        }
+      ]
+    },
+    {
+      "file": "FTBQuests-1202.9.0.15.jar",
+      "bytes": 1091954,
+      "sha256": "3f6a674ac0d8678fd0b127e6930199f32848fe47d1689e44c72976bfb24c7385",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ftbquests",
+          "version": "1202.9.0.15",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "ftbquests",
+          "version": "1202.9.0.15"
+        }
+      ]
+    },
+    {
+      "file": "Future-MC-0.2.21.jar",
+      "bytes": 19985643,
+      "sha256": "e1e6ec0397ae0479ad1d42557a03b97f9a159628f83829bb5ceab4822af978be",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "futuremc",
+          "version": "0.2.6",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "futuremc",
+          "version": "0.2.21"
+        }
+      ]
+    },
+    {
+      "file": "GameStages-1.12.2-2.0.123.jar",
+      "bytes": 54375,
+      "sha256": "b37fcec582a97dd65a0b795b135886efcd1d59a39f2cd7cb3b17029ecb5fda45",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "gamestages",
+          "version": "2.0.123",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "gamestages",
+          "version": "2.0.123"
+        }
+      ]
+    },
+    {
+      "file": "geckolib-forge-1.12.2-3.0.31.jar",
+      "bytes": 3702893,
+      "sha256": "b00bc9de4e3e94cea0455f8d58b295c1464272135e842bdf3170c2c955c871a5",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "geckolib3",
+          "version": "3.0.30",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "geckolib3",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "gnetum-1.4.3.jar",
+      "bytes": 122373,
+      "sha256": "d500681e303ac0a3ae1749ef4921aaddf8a06bd61bf1b1e421806ac38c0fa714",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "gnetum",
+          "version": "1.4.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "gnetum",
+          "version": "1.4.3"
+        }
+      ]
+    },
+    {
+      "file": "GravityGun-1.12.2-7.1.0.jar",
+      "bytes": 937797,
+      "sha256": "277fd260adc40c0203c08da9fcfbdf776ca67b8d00ae8efd0ac1ff70108f8fd1",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "gravitygun",
+          "version": "7.1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "gravitygun",
+          "version": "1.12.2-7.1.0"
+        }
+      ]
+    },
+    {
+      "file": "groovyscript-1.5.0.jar",
+      "bytes": 16957667,
+      "sha256": "1eda130cd7d5b890d42276066a68873e6773b8542a3cb9fdee7e3b71e9a339f3",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "placeholdername",
+          "version": "1.0.0",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "groovyscript",
+          "version": "1.5.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "groovyscript",
+          "version": "1.5.0"
+        }
+      ]
+    },
+    {
+      "file": "groovyworld-1.12.2-1.0.1.jar",
+      "bytes": 126872,
+      "sha256": "3e3b354319927a43de2d4094c37f7a22d83cd4686015e5396c5f1cb57eb6a8a7",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "groovyworld",
+          "version": "1.0.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "groovyworld",
+          "version": "1.0.1"
+        }
+      ]
+    },
+    {
+      "file": "GTFO-Craft-Protocol-1.12.2-1.1.jar",
+      "bytes": 1831980,
+      "sha256": "9bfe93bcd5093d08d481d90dea6dd5870758e461a5939b7388492b1f3105b4b4",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "gtfo_craft",
+          "version": "1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "gtfo_craft",
+          "version": "1.0.1"
+        }
+      ]
+    },
+    {
+      "file": "GunpowderLib-1.12.2-1.1.jar",
+      "bytes": 23153,
+      "sha256": "6130bd064d4aa1158308d699f370b5586447d026e2f559dfe14aa7df76cd6203",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "gunpowderlib",
+          "version": "1.12.2-1.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "gunpowderlib",
+          "version": "1.12.2-1.1"
+        }
+      ]
+    },
+    {
+      "file": "HadEnoughItems_1.12.2-4.36.1.jar",
+      "bytes": 997260,
+      "sha256": "c9b812ac3396f3628ca314f10dd775e0f0098cdbaec56be13b4a4f57b70c4443",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "jei",
+          "version": "4.36.1",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "jei",
+          "version": "4.36.1"
+        }
+      ]
+    },
+    {
+      "file": "HardcoreRevival_1.12.2-1.2.0.jar",
+      "bytes": 48927,
+      "sha256": "4aba5e6fa6ccd71cb3dcdd4a247920a1e3d4f7886be854e599b2b5598ef6d640",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "hardcorerevival",
+          "version": "1.2.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "hardcorerevival",
+          "version": "1.2.0"
+        }
+      ]
+    },
+    {
+      "file": "hotbarlock_1.0_MC_1.12-1.12.2.jar",
+      "bytes": 21001,
+      "sha256": "bb761d4ee1ec76b4f48c2de7812f456edeeaf596390dd0e98845f419d6db9d7f",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "hotbarlock",
+          "version": "1.0",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "'utf-8' codec can't decode byte 0xa7 in position 40: invalid start byte"
+    },
+    {
+      "file": "HotOrNotPlus-1.12.2-1.1.10.jar",
+      "bytes": 27190,
+      "sha256": "6bf9d9c7b653db8993f4b3604d22e8aaa98ec04f0e83855d4934ba76a3113282",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "hotornot",
+          "version": "1.1.10",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "hotornot",
+          "version": "1.1.10"
+        }
+      ]
+    },
+    {
+      "file": "Hyxcate-1.12.2-1.2.4.jar",
+      "bytes": 4512954,
+      "sha256": "6de921808787c082103680fde6d88ebb4f3d95ed4c6a1e8288f10c496b7a8345",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "nyx",
+          "version": "1.2.4",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 17 column 17 (char 377)"
+    },
+    {
+      "file": "iChunUtil-1.12.2-7.2.2.jar",
+      "bytes": 581963,
+      "sha256": "e0b90727cbe54a11fe568f3d60cd59d64ff3c14f82437e1d1c10b575886ab8a3",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ichunutil",
+          "version": "7.2.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "ichunutil",
+          "version": "1.12.2-7.2.2"
+        }
+      ]
+    },
+    {
+      "file": "ImmersiveConvergence-1.12.2-1.0.184-release.jar",
+      "bytes": 1178329,
+      "sha256": "f40fc4a27711e19cc18dee0ba9f59517a4f1758b4b1a6706053d000cd2beaa8f",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "immersiveconvergence",
+          "version": "1.0.184",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "immersiveconvergence",
+          "version": "1.0.184"
+        }
+      ]
+    },
+    {
+      "file": "ImmersiveEngineering-0.12-98.jar",
+      "bytes": 6360959,
+      "sha256": "1dceb974d037dae7161f9a8e9f78cb33dfaad9e3adf02d14d52a3024eb961e58",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "immersiveengineering",
+          "version": "0.12-98",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "immersiveengineering",
+          "version": "0.12-98"
+        }
+      ]
+    },
+    {
+      "file": "immersivefixes-1.3.0.jar",
+      "bytes": 76078,
+      "sha256": "5e9624796b24860838061a3639c6ba23e984e0afe657facc9eeecd3b0d3f2d75",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "immersivefixes",
+          "version": "1.3.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "immersivefixes",
+          "version": "1.3.0"
+        }
+      ]
+    },
+    {
+      "file": "ImmersiveRailroading-1.12.2-forge-1.11.0.jar",
+      "bytes": 107489325,
+      "sha256": "bb96b9b468e84ae908dc5bae446362ea6eb6b73fd32b3605fd3491f862477aca",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "immersiverailroading",
+          "version": "1.11.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "immersiverailroading",
+          "version": "1.11.0"
+        }
+      ]
+    },
+    {
+      "file": "incontrol-1.12-3.10.5.jar",
+      "bytes": 187981,
+      "sha256": "004104ee23759a9b9e52ab8461152fed6c49fd9523b3d7d6e6370aa1ef9ff43e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "incontrol",
+          "version": "3.10.5",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "incontrol",
+          "version": "1.12-3.10.5"
+        }
+      ]
+    },
+    {
+      "file": "IndustrialRenewal_1.12.2-0.21.8.jar",
+      "bytes": 3871619,
+      "sha256": "53cd62fac4023c3a1b13b445af5483ec133a108c7a049a4077b118f973d71271",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "industrialrenewal",
+          "version": "0.21.8",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "industrialrenewal",
+          "version": "0.21.8"
+        }
+      ]
+    },
+    {
+      "file": "ItemFilters-1.0.4.2.jar",
+      "bytes": 78935,
+      "sha256": "cdffbb810f75db50afce9681374f0604e4c1ed2dcfe768cff5b4e17d5384166b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "itemfilters",
+          "version": "1.0.4.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "itemfilters",
+          "version": "1.0.4.2"
+        }
+      ]
+    },
+    {
+      "file": "ItemStages-1.12.2-2.0.51.jar",
+      "bytes": 43406,
+      "sha256": "97d9f29c0c37a792505e7f9f4718ef120a8dd587d497e1b16f0ee91ec312cecc",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "itemstages",
+          "version": "2.0.51",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "itemstages",
+          "version": "2.0.51"
+        }
+      ]
+    },
+    {
+      "file": "IvToolkit-1.3.3-1.12.jar",
+      "bytes": 455763,
+      "sha256": "ffb745111790e27cb7810a2e03d5270265dee7ebd3ef98fde897c409d58b1e59",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "IvToolkit",
+          "version": "1.3.3-1.12"
+        }
+      ]
+    },
+    {
+      "file": "jei_area_fixer-2.4.0.jar",
+      "bytes": 116549,
+      "sha256": "4a0a4cad191c5c05c2ac285eb5a370ab8606569ed3cdac8da5cdd46b75aca570",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "jei_area_fixer",
+          "version": "2.4.0",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Expecting value: line 7 column 17 (char 182)"
+    },
+    {
+      "file": "jeiintegration_1.12.2-1.6.0.jar",
+      "bytes": 25196,
+      "sha256": "b072944ed22907db480bea91b0660924d3dcef266e6501de236d08c45d07dc19",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "jeiintegration",
+          "version": "1.6.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "jeiintegration",
+          "version": "1.6.0"
+        }
+      ]
+    },
+    {
+      "file": "justenoughdrags-1.4-beta.1.jar",
+      "bytes": 41853,
+      "sha256": "5b86ca32848d582af5cff579b697089f88b7722a5ce431d42568e926f0796b09",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "justenoughdrags",
+          "version": "1.4-beta.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "justenoughdrags",
+          "version": "1.4-beta.1"
+        }
+      ]
+    },
+    {
+      "file": "lcpatches-1.12.2-1.1.3.jar",
+      "bytes": 7313,
+      "sha256": "b8852bc9aad87f861b82bacbda070b52ae3480ed8a1ce21a27204752d66bac1a",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "lcpatches",
+          "version": "1.12.2-2.0.22-1.1.2"
+        }
+      ]
+    },
+    {
+      "file": "libvulpes-0.5.10.jar",
+      "bytes": 545357,
+      "sha256": "cd7034d854beb3aa46fa881afddd359695dbad12a6404f1e69dc86f7693ddec1",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "libvulpes",
+          "version": "0.5.10",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "libvulpes",
+          "version": "0.5.10"
+        }
+      ]
+    },
+    {
+      "file": "llibrary-1.7.20-1.12.2.jar",
+      "bytes": 884550,
+      "sha256": "27fa8dbfc7428168229a445dad82a4696ba52cf0a6e054833bff0f93931d8ceb",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "llibrary",
+          "version": "1.7.20",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "llibrary",
+          "version": "1.7.20-1.12.2"
+        }
+      ]
+    },
+    {
+      "file": "LootTableTweaker-1.12.2-1.1.17.jar",
+      "bytes": 25037,
+      "sha256": "d5cc9f3b9a0793afd959adaecce7b166ce7f22b51c1e737b463c92675202a95f",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "lttweaker",
+          "version": "1.1.17",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": []
+    },
+    {
+      "file": "LootTweaker-0.5.1+MC1.12.2-DLS0.jar",
+      "bytes": 148482,
+      "sha256": "48ecbb9063b459a2a94ee8a0db1211bf90ce2640be9a449b8870b70d1e928104",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "loottweaker",
+          "version": "0.5.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "loottweaker",
+          "version": "0.5.1"
+        }
+      ]
+    },
+    {
+      "file": "lostcities-1.12-2.0.22.jar",
+      "bytes": 796570,
+      "sha256": "b84400184aa8a587a3bda19cb85721b1c10092d88cd1c04a01d2219b619d15c1",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "lostcities",
+          "version": "2.0.22",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "lostcities",
+          "version": "1.12-2.0.22"
+        }
+      ]
+    },
+    {
+      "file": "Mantle-1.12-1.3.3.55.jar",
+      "bytes": 843486,
+      "sha256": "0975ad3ef3b8b35fe43461feabe44d406b5521b0a2f3d1965c8d2f6a59ad2e65",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "mantle",
+          "version": "1.12-1.3.3.55",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "mantle",
+          "version": "1.3.3.55"
+        }
+      ]
+    },
+    {
+      "file": "mcheli-ce-1.5.1.jar",
+      "bytes": 82110456,
+      "sha256": "c4d9a406d20dbdaa2cade5a87c506cd9ae3195f24dbbd7d64553e8d1cfa7b1a5",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "mcheli",
+          "version": "1.5",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "mcheli",
+          "version": "1.5"
+        }
+      ]
+    },
+    {
+      "file": "MCT-ImmersiveTechnology-1.12.2-1.11.216-release.jar",
+      "bytes": 5851778,
+      "sha256": "29cc60a7180f56de68c876a0e7db94f32b0227e0307e97f04e6d2efc086b1e36",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "immersivetech",
+          "version": "1.11.216",
+          "state": "LCHI"
+        },
+        {
+          "id": "mct_mixin",
+          "version": "1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "immersivetech",
+          "version": "1.11.216"
+        },
+        {
+          "id": "immersivetech_mixin",
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "file": "memory_repo/blusunrize/ImmersiveEngineering-core/0.12-98/ImmersiveEngineering-core-0.12-98.jar",
+      "bytes": 5971,
+      "sha256": "a36f7fe0b2971df39bc7f14df3e5fb13695025a60d32b865e8f5c06659d552c2",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "memory_repo/com/github/mcjty/mcjtytools/0.0.21/mcjtytools-0.0.21.jar",
+      "bytes": 62381,
+      "sha256": "efa758f805c4b61c863d2a1d87de92e379f975964271c7326ca344faa9935840",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "memory_repo/daomephsta/loot_shared/DaomephstaLootShared/0.0.2/DaomephstaLootShared-0.0.2.jar",
+      "bytes": 133316,
+      "sha256": "8326a495a72f589fd316b2fb8360b07e518114bfbba26385fe8f0ad6b69454b5",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "daomephsta_loot_shared",
+          "version": "0.0.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "daomephsta_loot_shared",
+          "version": "0.0.2"
+        }
+      ]
+    },
+    {
+      "file": "memory_repo/dev/engine_room/vanillate/1.2.0+mc1.12.2/vanillate-1.2.0+mc1.12.2.jar",
+      "bytes": 210604,
+      "sha256": "7aafbc80c671edfca9b948abd8cad9245ce2cece8fa3fb69eb8e543996cfa080",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "vanillin",
+          "version": "1.2.0+mc1.12.2"
+        }
+      ]
+    },
+    {
+      "file": "memory_repo/net/ilexiconn/llibrary-core/1.0.11-1.12.2/llibrary-core-1.0.11-1.12.2.jar",
+      "bytes": 446755,
+      "sha256": "981fb876fc665c7fa228ae9673ddbbd2355bbf320b6a7ead53987d35ef145e9c",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "memory_repo/pl/pabilo8/immersiveintelligence-core/0.3.1-dev2/immersiveintelligence-core-0.3.1-dev2.jar",
+      "bytes": 7670,
+      "sha256": "44783d2e0001ef18c5120b905658eeee25571611c7bd1d71f523d5518286a313",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "memory_repo/tyra314/toolprogression-core/1.12.2-1.6.12/toolprogression-core-1.12.2-1.6.12.jar",
+      "bytes": 8598,
+      "sha256": "d28be2c81876dd6393ec621a20e32ba9020e03e10f0e28f0f43b556383e61af2",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "Military-Sign-v.1.0.4.jar",
+      "bytes": 521841,
+      "sha256": "5fae9c161a0e1f8951249c761b82264dc683f9210dc18a97f2ee2d8b73105eec",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "military_sign",
+          "version": "1.0.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "military_sign",
+          "version": "1.0.3"
+        }
+      ]
+    },
+    {
+      "file": "minerva-library-1.0.13.jar",
+      "bytes": 133294,
+      "sha256": "5cefe544f186f970ef4eaa72897a036cbb0be5aa7366ea6ea8e8a74352edf701",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "minerva",
+          "version": "1.0.13",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "minerva",
+          "version": "1.0.13"
+        }
+      ]
+    },
+    {
+      "file": "minieffects-2.3.2.jar",
+      "bytes": 27102,
+      "sha256": "d5b11e1fd8cfc3ad9b54e9773f37a41060f5b8e98e12139bb7d97876b21a2fbe",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "minieffects",
+          "version": "2.3.2",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Expecting value: line 7 column 17 (char 216)"
+    },
+    {
+      "file": "mobsunscreen-1.12.2-3.1.6.jar",
+      "bytes": 6188,
+      "sha256": "f8558c666673c5312634cf46f7ce351177441c597c1bafe7666dfb88991c8814",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "mobsunscreen",
+          "version": "@version@",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "mobsunscreen",
+          "version": "1.12.2-3.1.6"
+        }
+      ]
+    },
+    {
+      "file": "mobultion-0.4.5.jar",
+      "bytes": 2075640,
+      "sha256": "3e55d0b102185518d66fbf657303cbb1cdd7015948f34bfe4de59af9d27a1155",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "mobultion",
+          "version": "0.4.5",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "mobultion",
+          "version": "0.4.5"
+        }
+      ]
+    },
+    {
+      "file": "modtweaker-4.0.20.11.jar",
+      "bytes": 493285,
+      "sha256": "2c2db905cae947092fe46dba301d1f6777fdab9cc8e79140c050b09fe62dda7a",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "modtweaker",
+          "version": "4.0.19",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "modtweaker",
+          "version": "4.0.20.11"
+        }
+      ]
+    },
+    {
+      "file": "modularmachinery-1.12.2-1.11.1.jar",
+      "bytes": 684030,
+      "sha256": "bfee09b2825d7e205a025818b2ee77264b6e92b9d1657b2b7d56941f387d8846",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "modularmachinery",
+          "version": "1.11.1",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 5 column 139 (char 220)"
+    },
+    {
+      "file": "modularui-3.1.6.jar",
+      "bytes": 2338491,
+      "sha256": "4c16829c70b322aab735e73f53608fcabbf1d14956d5365c0c2b911c4d4dca54",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "modularui",
+          "version": "3.1.6",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "modularui",
+          "version": "3.1.6"
+        }
+      ]
+    },
+    {
+      "file": "mousetweaks-1.12.2-3.2.1.jar",
+      "bytes": 203822,
+      "sha256": "48eec53cb6e9883dcfaa52d8b6d06532522fbe9f5bbbd7a8794d5187b09aec41",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "mousetweaks",
+          "version": "3.2.1",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "mousetweaks",
+          "version": "3.2.1"
+        }
+      ]
+    },
+    {
+      "file": "movingelevators-1.4.12-forge-mc1.12.jar",
+      "bytes": 1284606,
+      "sha256": "dfdbe9641c51167978f7dc185801bcdecc26ac82ba9d625fab7a9650744db867",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "movingelevators",
+          "version": "1.4.12",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "movingelevators",
+          "version": "1.4.12"
+        }
+      ]
+    },
+    {
+      "file": "MTLib-3.0.7.jar",
+      "bytes": 30009,
+      "sha256": "e978ce61b6177ec07a9db231d05a64415239c836f43f5cbcc0cf01bd9da4b3e2",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "mtlib",
+          "version": "3.0.7",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "mtlib",
+          "version": "3.0.7"
+        }
+      ]
+    },
+    {
+      "file": "MutantCreaturesLegacy-1.12.2-1.0.4.jar",
+      "bytes": 1589063,
+      "sha256": "a312f4d0a238ccb0653f10e98d883f644d82050453add098583398d857db1856",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "mutantbeasts",
+          "version": "1.12.2-1.0.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "mutantbeasts",
+          "version": "1.0.4"
+        }
+      ]
+    },
+    {
+      "file": "NCOLegacyLib-1.12.2-1.2.jar",
+      "bytes": 108655,
+      "sha256": "14474ae40ee9f4cd2da244450f6d112ab57585d3fcbcce8f9a372cbf041242cf",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "nclegacy",
+          "version": "1.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "nclegacy",
+          "version": "1.2"
+        }
+      ]
+    },
+    {
+      "file": "Nether-API-v1.5.4-mc1.12.2.jar",
+      "bytes": 558097,
+      "sha256": "101321b0872705155fa3652b1df97e128a92db7a6d8901b8bb2bd964a45ce871",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "nether_api",
+          "version": "1.5.4",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 8 column 15 (char 443)"
+    },
+    {
+      "file": "NoiseThreader-1.1.3.jar",
+      "bytes": 42995,
+      "sha256": "6f94e8f82b0dc8baf70b6f9c453a7b53f5b6e471f20d7b45a38e19447ade4f2b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "noisethreader",
+          "version": "1.1.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "noisethreader",
+          "version": "1.1.3"
+        }
+      ]
+    },
+    {
+      "file": "NoWorldgen5You-1.12.2-1.0.8.jar",
+      "bytes": 17793,
+      "sha256": "2d8d75294c1bf3b2bee3786056660c01009bdc857666136ebb70cb109a086c10",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "noworldgen5you",
+          "version": "1.0.8",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "noworldgen5you",
+          "version": "1.0.8"
+        }
+      ]
+    },
+    {
+      "file": "NTM-CE-1.12.2-2.6.1.0.jar",
+      "bytes": 74721336,
+      "sha256": "43b0a3f71e58cca548d3ff1aa01faf45ad2eaa5477adfcaa9d161300b589266d",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "hbm",
+          "version": "2.6.1.0",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 7 column 17 (char 179)"
+    },
+    {
+      "file": "nuclearcraft-1.12.2-2o.9.7.jar",
+      "bytes": 10309071,
+      "sha256": "cf12ca1cf0dfbcc352dbabd610ab6411c5b745e7f99cfe36a1677054d8a1e0df",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "nuclearcraft",
+          "version": "2o.9.7",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "nuclearcraft",
+          "version": "2o.9.7"
+        }
+      ]
+    },
+    {
+      "file": "NuclearCraftAdditions-1.12.2-1.0.0.jar",
+      "bytes": 1873218,
+      "sha256": "12b3774452d150fb442290a7f16f946b968b2b6374c6e9642a1f5485982f67d8",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ncsteamadditions",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 15 column 75 (char 568)"
+    },
+    {
+      "file": "OceanicExpanse-1.2.2.jar",
+      "bytes": 6364001,
+      "sha256": "b486bcd10945f50733e3a790c0ffd8a010b12d9cc1dd457a5d2859e7e57e5808",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "oe",
+          "version": "1.2.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "oe",
+          "version": "1.2.2"
+        }
+      ]
+    },
+    {
+      "file": "OpenComputers-MC1.12.2-1.8.10+258943363.jar",
+      "bytes": 16641399,
+      "sha256": "9ba075d1bbdebe0c253bd6594deedcb81cdec3158ec7afc6c76ff8f5986c6816",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "opencomputers",
+          "version": "1.8.10",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "opencomputers",
+          "version": "1.8.10"
+        }
+      ]
+    },
+    {
+      "file": "Ore Stone Variants-5.14.jar",
+      "bytes": 399048,
+      "sha256": "4a8362ebbaaa621964b587ace38c032ebff9ac6ef38cbb259a6aa194036b14a7",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "osv",
+          "version": "5.14",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "osv",
+          "version": "5.14"
+        }
+      ]
+    },
+    {
+      "file": "OreLib-1.12.2-3.6.0.1.jar",
+      "bytes": 341728,
+      "sha256": "4483d8cc2b0334b82b7d0f5bb6354a2020a0e00ce63a48379e8ba5eb7d79eef9",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "orelib",
+          "version": "3.6.0.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "orelib",
+          "version": "1.12.2-3.6.0.1"
+        }
+      ]
+    },
+    {
+      "file": "oreveins-1.12.2-2.1.jar",
+      "bytes": 67520,
+      "sha256": "d2f2cf14099089ebbf12aa084c5b2b00944d0db9cc5e75c23667aefc62f5febf",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "oreveins",
+          "version": "GRADLE:VERSION",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "oreveins",
+          "version": "1.12.2-2.1"
+        }
+      ]
+    },
+    {
+      "file": "ourotweaker-1.0.0.jar",
+      "bytes": 137432,
+      "sha256": "0e5d53da1e551480acef46c3132a7013c1ed84ad6497b57609286e9b964a1890",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "ourotweaker",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Expecting value: line 8 column 24 (char 181)"
+    },
+    {
+      "file": "OverLast-1.12.2-0.2.9B12.jar",
+      "bytes": 450319,
+      "sha256": "d4bf0b2fb283e1af9feff8ca47ca001da35636f5febc02dfa216a282279f1011",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "overlast",
+          "version": "0.3.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "overlast",
+          "version": "0.3.0"
+        }
+      ]
+    },
+    {
+      "file": "overloadedarmorbar-1.0.4g.jar",
+      "bytes": 18649,
+      "sha256": "bc8d2c75b996e8d6e26a2c7c8ef5c0bd3205cce22bb374631ce22512685413b9",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "overpoweredarmorbar",
+          "version": "@VERSION@",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "overpoweredarmorbar",
+          "version": "1.0.4g"
+        }
+      ]
+    },
+    {
+      "file": "PacketFixer-forge-2.1.0-1.12.2.jar",
+      "bytes": 15287,
+      "sha256": "57b2fb8608605cc6307c215892087db43ef8ee1b1dc9d1207984b7b34b1da4d1",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "packetfixer",
+          "version": "2.1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "packetfixer",
+          "version": "2.1.0"
+        }
+      ]
+    },
+    {
+      "file": "Pam's HarvestCraft 1.12.2zg.jar",
+      "bytes": 4912890,
+      "sha256": "9542e0863473b2cf61eff3fa7bdb9f096aaf7fc446c54750cbaa9db47a58f2fa",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "harvestcraft",
+          "version": "1.12.2zb",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "harvestcraft",
+          "version": "1.12.2zg"
+        }
+      ]
+    },
+    {
+      "file": "particleculling-1.12.2-v1.4.3.jar",
+      "bytes": 17450,
+      "sha256": "bb00f2f5cdbe710cfa92af782581531dc0056bfedb552d05f4fddfbee5416847",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "particleculling",
+          "version": "v1.4.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "particleculling",
+          "version": "1.12.2-v1.4.3"
+        }
+      ]
+    },
+    {
+      "file": "PortalGun-1.12.2-7.1.0.jar",
+      "bytes": 1717073,
+      "sha256": "167888d06f892853cb39890ceeb47f51c5345ea644b342c37a4fefebafcb8300",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "portalgun",
+          "version": "7.1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "portalgun",
+          "version": "1.12.2-7.1.0"
+        }
+      ]
+    },
+    {
+      "file": "PotionCore-1.9_for_1.12.2.jar",
+      "bytes": 145329,
+      "sha256": "0851c95e297efffc18539212b826e3b935e9fc189363d9e311df4bb6d62e27dd",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "potioncore",
+          "version": "1.9_for_1.12.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "potioncore",
+          "version": "1.9_for_1.12.2"
+        }
+      ]
+    },
+    {
+      "file": "pressure-1.3.1.9-mc1.12.2.jar",
+      "bytes": 1341032,
+      "sha256": "1a8312adfdd93875fa6feda214e5eafa576848c5052a55df5e3233785cb62049",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "pressure",
+          "version": "1.3.1.9",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "pressure",
+          "version": "1.3.1.9"
+        }
+      ]
+    },
+    {
+      "file": "QMD-1.12.2-1.6.1.jar",
+      "bytes": 11702122,
+      "sha256": "b5e9be48ef8f107fc37e6987e1abb72980a5dd029e4c2085bfb6a74501a846ef",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "qmd",
+          "version": "1.5.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "qmd",
+          "version": "1.6.1"
+        }
+      ]
+    },
+    {
+      "file": "QualityTools-1.0.7_for_1.12.2.jar",
+      "bytes": 83553,
+      "sha256": "c979852ce107064f779a1d1a5260caf7caf6b1566dc7f7fa07ccf4eb80aa555a",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "qualitytools",
+          "version": "1.0.7_for_1.12.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "qualitytools",
+          "version": "1.0.7_for_1.12.2"
+        }
+      ]
+    },
+    {
+      "file": "QuarkRotN-r1.6-192.jar",
+      "bytes": 3999983,
+      "sha256": "6cab5bd38b428cd9fd014861dfe75788faccc215344b3df5254076cfa0e9b97c",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "quark",
+          "version": "r1.6-192",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "quark",
+          "version": "r1.6-189"
+        }
+      ]
+    },
+    {
+      "file": "randomtweaks-1.12.2-2.8.3.1.jar",
+      "bytes": 288481,
+      "sha256": "48d49cb261cc81784d55086619fe76be431a1710d41e19896fa83a118d8e3910",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "randomtweaks",
+          "version": "1.12.2-2.8.3.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "randomtweaks",
+          "version": "1.12.2-2.8.3.1"
+        }
+      ]
+    },
+    {
+      "file": "rdp-military-core-1.0.0.jar.disabled",
+      "bytes": 285671,
+      "sha256": "24a9e4e5b3c33417ef7052ba395d86c1402809cc15ae0677eb78452bf88fcc04",
+      "status": "disabled",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "rdp-military-core",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "file": "rdpchunkrewriter-1.0.0.jar",
+      "bytes": 207705,
+      "sha256": "a7adfbb420d9623ee0c6cecfa446acaf41b20a1f1955c40d91bde86159aa601e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "rdpchunkrewriter",
+          "version": "0.1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "rdpchunkrewriter",
+          "version": "0.1.0"
+        }
+      ]
+    },
+    {
+      "file": "rdpcore-1.0.0.jar",
+      "bytes": 8015567,
+      "sha256": "61a53437cf1582d9912f256cc9a7c30b235edc9d39fb4a0858db37d4bcee7c34",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "rdpcore",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "rdpcore",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "file": "RDPMixins-1.0.0.jar",
+      "bytes": 23207,
+      "sha256": "2cc7eadb7a094bfab596cce7ae70c9e4cef6bc586e3e8d1cb9b23bf5ec8eb4ad",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "rdpmixins",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "ReachFix-1.12.2-1.1.3.jar",
+      "bytes": 98093,
+      "sha256": "2f4114f438a4a72278554a41027e69eacab57eaf6515b7c7951b11cc63a817cc",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "reachfix",
+          "version": "1.1.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "reachfix",
+          "version": "1.1.3"
+        }
+      ]
+    },
+    {
+      "file": "RecipeStages-1.1.3.8.jar",
+      "bytes": 45386,
+      "sha256": "512aeddb17486f0918aca5a7419939f3a0be8b6814b96f685450b9f8e0c7b074",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "recipestages",
+          "version": "1.1.3",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "recipestages",
+          "version": "1.1.3.8"
+        }
+      ]
+    },
+    {
+      "file": "RecurrentComplexVolts-1.12.2-2.0.1.4.jar",
+      "bytes": 4953279,
+      "sha256": "6e6b4aef94f7fd86eebed8d4f7b5c82dabe00b77e3289ebdb1fe7aecbf237257",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "reccomplex",
+          "version": "2.0.1.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "reccomplex",
+          "version": "2.0.1.4"
+        }
+      ]
+    },
+    {
+      "file": "replant1.12.2-1.0.0.jar",
+      "bytes": 966331,
+      "sha256": "8c4019b6dae57ab9e95030155e1e3cbbae7ba66b0f2a2c0ff576958a41b6b4f6",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "ResourceLoader-MC1.12.1-1.5.3.jar",
+      "bytes": 16612,
+      "sha256": "5c5ee114dccab5caca1772e3487eca04e161c494baca4d53c8fddf5cf8722e56",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "resourceloader",
+          "version": "1.5.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "resourceloader",
+          "version": "1.5.3"
+        }
+      ]
+    },
+    {
+      "file": "responsiveshields-2.3-mc1.12.x.jar",
+      "bytes": 1016624,
+      "sha256": "7778966ca420da3e56abb5503854ddc8879d393e1398dcfa2b340c28f209a8b8",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "responsiveshields",
+          "version": "2.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "responsiveshields",
+          "version": "2.3"
+        }
+      ]
+    },
+    {
+      "file": "Retro-Sophisticated-Backpacks-1.1.4.jar",
+      "bytes": 833826,
+      "sha256": "2fb43f85b853f2a719a4bb70fa89731d573fbeca5294fb541b5e25604356059e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "retro_sophisticated_backpacks",
+          "version": "retro_sophisticated_backpacks",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "retro_sophisticated_backpacks",
+          "version": "1.1.4"
+        }
+      ]
+    },
+    {
+      "file": "RLCombat-1.12.2-2.2.6.jar",
+      "bytes": 5045390,
+      "sha256": "84fde1f84146c2b70d46088c21e468c16978547a705e6be5aebfe373d92896ff",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "bettercombatmod",
+          "version": "2.2.6",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "bettercombatmod",
+          "version": "1.12.2-2.2.6"
+        }
+      ]
+    },
+    {
+      "file": "rotm-1.12.2-1.1.4.jar",
+      "bytes": 78024,
+      "sha256": "76430e76174346ed170773b28d3467f28d77aea4330e88f70d0e163809d69b2d",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "rotm",
+          "version": "1.1.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "rotm",
+          "version": "1.12.2-1.1.4"
+        }
+      ]
+    },
+    {
+      "file": "RoughlyEnoughIDs-2.3.1.jar",
+      "bytes": 801756,
+      "sha256": "34ba57268f9807f89d52c226869c60acb8963f65b3e20df1bc55d274c2b02862",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "jeid",
+          "version": "2.3.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "jeid",
+          "version": "2.3.1"
+        }
+      ]
+    },
+    {
+      "file": "roughmobsrevamped-1.12.2-2.3.23.jar",
+      "bytes": 387263,
+      "sha256": "3f052fa7b528823f0099defc628a5a26f1d4ff9af46f4f76d3226a7be61c07cb",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "roughmobsrevamped",
+          "version": "2.3.23",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "roughmobsrevamped",
+          "version": "1.12.2-2.3.23"
+        }
+      ]
+    },
+    {
+      "file": "rtgc-1.0.7.jar",
+      "bytes": 2260477,
+      "sha256": "fd5f2c1fb9af20198832c0ac62834e5f5189a2de66648bffc02605299425f76e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "rtgc",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "rtgc",
+          "version": "1.0.7"
+        }
+      ]
+    },
+    {
+      "file": "rustic-1.2.0.jar",
+      "bytes": 1656987,
+      "sha256": "131ca88f046252718f9bddaa472b6becbc7f0ab1db563785250fd47a7e775e19",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "rustic",
+          "version": "1.2.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "rustic",
+          "version": "1.2.0"
+        }
+      ]
+    },
+    {
+      "file": "saltwaterpatcher-1.5.jar",
+      "bytes": 22280,
+      "sha256": "2b02af2490da2bbb5a6f9055e399e056f3004349412a67fdc4b11dfe9b39f71d",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "saltwaterpatcher",
+          "version": "1.5",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "saltwaterpatcher",
+          "version": "1.5"
+        }
+      ]
+    },
+    {
+      "file": "Scalar Legacy-1.0.1.jar",
+      "bytes": 25464431,
+      "sha256": "350d1c378f3b0ac8e7b3df0432482bbb5341c79d07df843c747be1d5fdc23cfe",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": [
+        {
+          "id": "scalar",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "file": "SCP Lockdown-1.12.2-2.4.3-release.jar",
+      "bytes": 11948291,
+      "sha256": "b23eea049f14879549f40225b08bc448a9bd7065006fa55802e6cfce79c7c069",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "scp",
+          "version": "2.4.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "scp",
+          "version": "2.4.3"
+        }
+      ]
+    },
+    {
+      "file": "scpcontroller-1.0.0.jar",
+      "bytes": 71827,
+      "sha256": "e141fc066b06026048e6e53287d6ef4505b83dd9f564b9773860de33f89dabca",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "scp001controller",
+          "version": "1.0.0",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "scp001controller",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "file": "SCPL-xk-unity-1.7.7.jar",
+      "bytes": 18969245,
+      "sha256": "df35f2258ca5519a57ce18afc033d91648be9e3bc6d5d81ea980188ff0377443",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "scpua",
+          "version": "1.7.7",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "scpua",
+          "version": "1.7.7"
+        }
+      ]
+    },
+    {
+      "file": "SCPProjectAnomalous1.12.2-1.2.8.jar",
+      "bytes": 11834794,
+      "sha256": "be4d6eadf05338d10e8948822403ba6a60d6f87a96a933f5d00f23b5ff0257f7",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "scp_project_anomalous",
+          "version": "1.2.7",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "scp_project_anomalous",
+          "version": "1.2.7"
+        }
+      ]
+    },
+    {
+      "file": "sensory_survival-forge-1.12.2-1.0.0.jar",
+      "bytes": 34885,
+      "sha256": "3c1503b9e3bae8de77887ca94496f4d157359964219a87c4885305de10e91e2e",
+      "status": "installed",
+      "observed_fml": [],
+      "declared_mods": []
+    },
+    {
+      "file": "SereneSeasons-1.12.2-1.2.18-universal.jar",
+      "bytes": 185187,
+      "sha256": "f52033660557331cc4847337325fdab05b07df0ceaa851382cf46137286e243a",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "sereneseasons",
+          "version": "1.2.18",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "sereneseasons",
+          "version": "1.2.18"
+        }
+      ]
+    },
+    {
+      "file": "SereneTweaks-1.0.jar",
+      "bytes": 29656,
+      "sha256": "53e561041ce12d332b24095e4b78a0d0ccff6203168c365c90d1e2e04dcae1f8",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "serenetweaks",
+          "version": "0.0.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "serenetweaks",
+          "version": "0.1"
+        }
+      ]
+    },
+    {
+      "file": "SetBonus-1.12.2.040.jar",
+      "bytes": 235466,
+      "sha256": "3205865c2ca89b55b502f07e1ae9e35bb563b1a0b35c24a6d077483a9b73d6c7",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "setbonus",
+          "version": "1.12.2.040",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 11 column 15 (char 324)"
+    },
+    {
+      "file": "SilentLib-1.12.2-3.0.14+168.jar",
+      "bytes": 369314,
+      "sha256": "eabb5fc9bdbff1620db5e567663ac2f1bfedc02f7f3004313e7fdde66ec11d16",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "silentlib",
+          "version": "3.0.13",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "SilentLib",
+          "version": "3.0.14"
+        }
+      ]
+    },
+    {
+      "file": "SimpleDifficulty-0.8.2.jar",
+      "bytes": 594732,
+      "sha256": "ae7e46395e7c8f4110f5b125979346c47c1d942cb40042487dc3bd19fba83031",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "simpledifficulty",
+          "version": "0.8.2",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "simpledifficulty",
+          "version": "0.8.2"
+        }
+      ]
+    },
+    {
+      "file": "solcarrot-1.12.2-1.8.4.jar",
+      "bytes": 641217,
+      "sha256": "02ba2338e4fcb225aa6bd6a29ceba81eb15966b749b49c0e3adc85d8ce77fabc",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "solcarrot",
+          "version": "1.8.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "solcarrot",
+          "version": "1.8.4"
+        }
+      ]
+    },
+    {
+      "file": "SoManyEnchantments-1.0.9-1.12.2.jar",
+      "bytes": 2596097,
+      "sha256": "1c3ffefe1c293e69330551fa64013ccc5f33873a4de8626c99e43755e132a006",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "somanyenchantments",
+          "version": "1.0.9",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "somanyenchantments",
+          "version": "1.0.9"
+        }
+      ]
+    },
+    {
+      "file": "SoundRelay-v1.0-forge-1.12.2.jar",
+      "bytes": 4105,
+      "sha256": "34e0fc54241714dbe28db2a2ce4030301f66f5a7551d1e754519f10109831dcd",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "soundrelay",
+          "version": "1.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "soundrelay",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "SpartanWeaponry-1.12.2-1.6.1.jar",
+      "bytes": 2371089,
+      "sha256": "3423adbbc2a37a62e57ed3dc0711036f68128d99f0c50a2ba9edef709b58acd0",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "spartanweaponry",
+          "version": "1.6.1",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 11 column 74 (char 543)"
+    },
+    {
+      "file": "specialai-1.1.0_for_mc1.12.2.jar",
+      "bytes": 161671,
+      "sha256": "1915e47feddcca746d66f921d9675855325c26565f6c9d7e6fc7fe5a2d991c1b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "specialai",
+          "version": "1.1.0_for_mc1.12.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "specialai",
+          "version": "1.1.0_for_mc1.12.2"
+        }
+      ]
+    },
+    {
+      "file": "SRParasites-1.10.7.jar",
+      "bytes": 114299789,
+      "sha256": "de0a4cabde5f819c1f484e05a62ac0587546aa194ca68ac70ebe438028b0ebee",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "srparasites",
+          "version": "1.10.7",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "srparasites",
+          "version": "1.10.7"
+        }
+      ]
+    },
+    {
+      "file": "SRPCalamity-1.12.2-0.4.5.jar",
+      "bytes": 12658916,
+      "sha256": "6a562ccf3f01c5ae546ba118f396e452b23556f12d4707061ce3eae042462528",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "srpcalamity",
+          "version": "0.4.5",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 11 column 47 (char 290)"
+    },
+    {
+      "file": "SRPDeepSeaDanger-1.10.2.4.1.jar",
+      "bytes": 5164468,
+      "sha256": "eb5aedf14df9a94d50519215deb383f4e82c5de813bdbf8e5636485338c0e32f",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "srpdeepseadanger",
+          "version": "1.10.2.4.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "srpdeepseadanger",
+          "version": "1.10.2.4.1"
+        }
+      ]
+    },
+    {
+      "file": "SRPExtra-1.10.8.jar",
+      "bytes": 4022872,
+      "sha256": "4db88f93c33e1516c556f33b2be6f5fca28290cd0c5dde48fd5876bc2c84b333",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "srpextra",
+          "version": "1.10.8",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "srpextra",
+          "version": "1.10.8"
+        }
+      ]
+    },
+    {
+      "file": "SRPMutantBeasts-1.10.4.jar",
+      "bytes": 408166,
+      "sha256": "ef9046f3503c858e45f3fad697ef0411cfefbc87ebfbd9b8f5ceedb255d702de",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "srpmutantbeasts",
+          "version": "1.10.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "srpmutantbeasts",
+          "version": "1.10.4"
+        }
+      ]
+    },
+    {
+      "file": "SRPQuark-1.10.4.2.jar",
+      "bytes": 277131,
+      "sha256": "3632bdc3cf69f749e72178b944e1cd96d80e917c4afa1e59f05863105deebc37",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "srpquark",
+          "version": "1.10.4.2",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 5 column 37 (char 107)"
+    },
+    {
+      "file": "StellarCore-1.6.8.jar",
+      "bytes": 1576708,
+      "sha256": "7ff19753cd7ab135d2fd43c78e471e0abcd87f0ba951749f7380182172750919",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "stellar_core",
+          "version": "1.6.8",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 7 column 56 (char 162)"
+    },
+    {
+      "file": "StorageDrawers-1.12.2-5.5.3.jar",
+      "bytes": 621871,
+      "sha256": "26337559bad06539175f0a5fe886db816f0f6045d96be4737493a0e669117e2f",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "storagedrawers",
+          "version": "5.5.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "storagedrawers",
+          "version": "5.5.3"
+        }
+      ]
+    },
+    {
+      "file": "supermartijn642configlib-1.1.8-forge-mc1.12.jar",
+      "bytes": 204829,
+      "sha256": "9f15755020a966023eae8e9d1446441d175a88c09b1e458a47fcb3024d5e57f8",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "supermartijn642configlib",
+          "version": "1.1.6",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "supermartijn642configlib",
+          "version": "1.1.8"
+        }
+      ]
+    },
+    {
+      "file": "swparasites-v5.jar",
+      "bytes": 553583,
+      "sha256": "ab28dbe47819830d6dd477f0277110b11700f54ee3a007071a7e14469ac26fbe",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "swparasites",
+          "version": "v5",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "swparasites",
+          "version": "v5"
+        }
+      ]
+    },
+    {
+      "file": "techguns-2.2.0.1.jar",
+      "bytes": 28618850,
+      "sha256": "3a635790470150d5e13f79f71371a027c6c9ed1dc308847b8408036f5fabdaad",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "techguns",
+          "version": "2.2.0.1",
+          "state": "LCHI"
+        }
+      ],
+      "metadata_error": "Invalid control character at: line 8 column 15 (char 345)"
+    },
+    {
+      "file": "techgunsupgrade-1.0.1.1.jar",
+      "bytes": 835977,
+      "sha256": "c0a44047b1278a1e5f3b8fcaa9c0dbc5bad2027b54bc2bdfc20bfd2ac37ea6fb",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "techgunsupgrade",
+          "version": "1.0.1.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "techgunsupgrade",
+          "version": "1.0.1.0"
+        }
+      ]
+    },
+    {
+      "file": "TenshiLib-1.12.2-1.2.4.jar",
+      "bytes": 223277,
+      "sha256": "a697f1c9c9f8b8bde786d53c30a9970285a499295cb1a6b4a88dcd31e053d531",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "tenshilib",
+          "version": "1.2.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "tenshilib",
+          "version": "1.12.2-1.2.4"
+        }
+      ]
+    },
+    {
+      "file": "The-Hordes-1.12.2-1.5.3a.jar",
+      "bytes": 1219846,
+      "sha256": "afb25c6c43b9b8c20acabd40f2c36b7aad6e035a270238f0331bd4c39776cb43",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "hordes",
+          "version": "1.5.3a",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "hordes",
+          "version": "1.5.3a"
+        }
+      ]
+    },
+    {
+      "file": "TheOneSmeagle-1.12-1.1.6.jar",
+      "bytes": 366573,
+      "sha256": "e1a79cd78930f4dfb1a44eae84f029836ee17c8ee739fce4df5d622cf93e6668",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "theoneprobe",
+          "version": "1.4.28",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "theoneprobe",
+          "version": "1.12-1.1.6"
+        }
+      ]
+    },
+    {
+      "file": "tonistructures-1.2.0+forge-1.12.2.jar",
+      "bytes": 86028,
+      "sha256": "fe74a008a557687d1354ec36f4949354b944b5783201a496ad18a0ad3cff4388",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "tonistructures",
+          "version": "1.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "tonistructures",
+          "version": "1.2.0"
+        }
+      ]
+    },
+    {
+      "file": "toolprogression-1.12.2-1.6.12.jar",
+      "bytes": 96478,
+      "sha256": "077e0153a7347e86e75970cc900f09323b89b01effb6fb322db2591137eb354e",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "toolprogression",
+          "version": "1.12.2-1.6.12",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "toolprogression",
+          "version": "1.12.2-1.6.12"
+        }
+      ]
+    },
+    {
+      "file": "TrackAPI-1.12.2-forge-1.3.jar",
+      "bytes": 9433,
+      "sha256": "290f3ae59597489edce291c20da5423746fbf217317568d801a4dac8227219b6",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "trackapi",
+          "version": "1.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "trackapi",
+          "version": "1.12.2-forge-1.3"
+        }
+      ]
+    },
+    {
+      "file": "TreeChop-1.12.2-0.14.7.jar",
+      "bytes": 229072,
+      "sha256": "049b91d2dc2cf56448cbb51818531d2771f71fc633bbe3feef21aae4997bfcd3",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "treechop",
+          "version": "0.14.6",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "treechop",
+          "version": "${mod_version}"
+        }
+      ]
+    },
+    {
+      "file": "UniversalModCore-1.12.2-forge-1.3.1.jar",
+      "bytes": 1674707,
+      "sha256": "1b89a9a356956d9ae9b4486ca9cb5d0a63d808662c718ba0e4f348a521c3146b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "universalmodcore",
+          "version": "1.3.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "universalmodcore",
+          "version": "1.3.1"
+        }
+      ]
+    },
+    {
+      "file": "UniversalTweaks-1.12.2-1.21.0.jar",
+      "bytes": 2021938,
+      "sha256": "9386ed5a00cc8b86ae5369a8c0d71ae8fa12711ad419767c2a7da1977c7f7870",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "universaltweaks",
+          "version": "1.21.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "universaltweaks",
+          "version": "1.21.0"
+        }
+      ]
+    },
+    {
+      "file": "unseens-nether-backport-0.9.jar",
+      "bytes": 47321411,
+      "sha256": "0e33279ffe83da7ff18e19c01fa17cf31eb66873f9676a9164a4c0cf58f08490",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "nb",
+          "version": "0.0.9",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "nb",
+          "version": "1.12.2-0.0.9"
+        }
+      ]
+    },
+    {
+      "file": "villagernames_1.12.2-3.4.jar",
+      "bytes": 10875,
+      "sha256": "6cf76898738c6ae4e107b19328f8f65327ce20d9cfd4da67fdb08518fdb8f564",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "villagernames",
+          "version": "3.4",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "villagernames",
+          "version": "3.4"
+        }
+      ]
+    },
+    {
+      "file": "VillagerTrades-1.12.2-0.6.5.jar",
+      "bytes": 79607,
+      "sha256": "6542a2e9aed3523b3ee279920169d03df3f95bf0673aec80130a71978a003302",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "vtt",
+          "version": "${version}",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "vtt",
+          "version": "${version}"
+        }
+      ]
+    },
+    {
+      "file": "vintagefix-0.7.2.jar",
+      "bytes": 1045123,
+      "sha256": "33a16df8fe94bb625a41bc20d7d3d4629b63c6a53e95119715db5e969982b65b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "vintagefix",
+          "version": "0.7.2",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "vintagefix",
+          "version": "0.7.2"
+        }
+      ]
+    },
+    {
+      "file": "voicechat-forge-1.12.2-2.6.27.jar",
+      "bytes": 5893116,
+      "sha256": "87a2b899a74240c099c16379acca39028f99f8aeff9ba2c99a3932da308f2055",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "voicechat_api",
+          "version": "2.6.27",
+          "state": "LCHI"
+        },
+        {
+          "id": "voicechat",
+          "version": "1.12.2-2.6.27",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "voicechat",
+          "version": "1.12.2-2.6.27"
+        },
+        {
+          "id": "voicechat_api",
+          "version": "2.6.27"
+        }
+      ]
+    },
+    {
+      "file": "WanionLib-1.12.2-2.91.jar",
+      "bytes": 223035,
+      "sha256": "6dbb4140af8171d07752abfe225d6ad0a6981b4dc143b53d78fed4ea0ea3f00c",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "wanionlib",
+          "version": "1.12.2-2.91",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "wanionlib",
+          "version": "1.12.2-2.91"
+        }
+      ]
+    },
+    {
+      "file": "WarTech-Reforged-1.12.2-NTM-CE-2.0.0-optimized.jar",
+      "bytes": 191114497,
+      "sha256": "6bbe1a31bb3efce6af35e4501e38c4cbad31cf137f70ef0173950658becda4e0",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "wartecmod",
+          "version": "2.0.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "wartecmod",
+          "version": "2.0.0"
+        }
+      ]
+    },
+    {
+      "file": "worldedit-forge-mc1.12.2-6.1.10-dist.jar",
+      "bytes": 1479535,
+      "sha256": "cd4768ded9e2b527e3fc093fdf4ce07f058187de7961bdc0d7fa821c1b756f75",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "worldedit",
+          "version": "6.1.10",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "worldedit",
+          "version": "6.1.10-SNAPSHOT;e6b38e8"
+        }
+      ]
+    },
+    {
+      "file": "xaerolib-forge-1.12.2-1.7.3.jar",
+      "bytes": 617566,
+      "sha256": "6c0cab56a6f56e94eff537f0fdfa6f6f69b9d651caf221e44a837027a6d9b1c0",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "xaerolib",
+          "version": "1.7.3",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "xaerolib",
+          "version": "1.7.3"
+        }
+      ]
+    },
+    {
+      "file": "xaerominimap-forge-1.12.2-26.6.0.jar",
+      "bytes": 2030024,
+      "sha256": "efb30f0904bb8e3744bb62f77ad4f7c9e7613e063aa9900498cbb5a6e1b6d882",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "xaerominimap",
+          "version": "26.6.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "xaerominimap",
+          "version": "26.6.0"
+        }
+      ]
+    },
+    {
+      "file": "xaeroworldmap-forge-1.12.2-1.47.0.jar",
+      "bytes": 943127,
+      "sha256": "a00a7d95dc8d19427d989d43968fea0d645b508fdc15bd568389e6b18bd17b6b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "xaeroworldmap",
+          "version": "1.47.0",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "xaeroworldmap",
+          "version": "1.47.0"
+        }
+      ]
+    },
+    {
+      "file": "YARCF-0.14(1.12.2).jar",
+      "bytes": 50125,
+      "sha256": "bb6cc50d46a2add252c66ff9320a7b6b79627d333f816fed98bde0ffc96930e2",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "recipehandler",
+          "version": "0.14",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "recipehandler",
+          "version": "0.14"
+        }
+      ]
+    },
+    {
+      "file": "zombieawareness-1.12.1-1.11.16.jar",
+      "bytes": 285951,
+      "sha256": "b3bf5e8d33bba7b691c8ebd15f134c36dde40809f89acac3d51bdd2a9da42f2b",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "zombieawareness",
+          "version": "1.12.1-1.11.16",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "zombieawareness",
+          "version": "1.12.1-1.11.16"
+        }
+      ]
+    },
+    {
+      "file": "zspacket-0.0.1.jar",
+      "bytes": 8096520,
+      "sha256": "c6678ba2dbe0b23bdf1f8aac51424f017f07bc58805d2ad8222b91a328f0bff6",
+      "status": "installed",
+      "observed_fml": [
+        {
+          "id": "zspacket",
+          "version": "0.0.1",
+          "state": "LCHI"
+        }
+      ],
+      "declared_mods": [
+        {
+          "id": "zspacket",
+          "version": "0.0.1"
+        }
+      ]
+    },
+    {
+      "file": "cleanroom-0.6.12-alpha.jar",
+      "bytes": 6502296,
+      "sha256": "48043f4ea69605ec9b1250b9bd01106b07023b78614bac734a8a296e690e7893",
+      "status": "runtime",
+      "observed_fml": [
+        {
+          "id": "cleanroom",
+          "version": "0.6.12-alpha",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "mixinbooter",
+          "version": "11.8",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "configanytime",
+          "version": "3.0",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "kirino_engine",
+          "version": "epoch-1.a5",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "kirino_ecs",
+          "version": "epoch-1.a3",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "kirino_gl",
+          "version": "epoch-1.a2",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "FML",
+          "version": "8.0.99.99",
+          "state": "LCHIJ"
+        },
+        {
+          "id": "forge",
+          "version": "14.23.5.2864",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": []
+    },
+    {
+      "file": "cleanmix-0.7.2.jar",
+      "bytes": 1095887,
+      "sha256": "0b92f8443dd5972346e4ee60a421407cf0215dbf1c9cd06b6f435e3f5f9a0d04",
+      "status": "runtime",
+      "observed_fml": [
+        {
+          "id": "cleanmix",
+          "version": "0.7.2",
+          "state": "LCHIJ"
+        }
+      ],
+      "declared_mods": []
+    }
+  ]
+}

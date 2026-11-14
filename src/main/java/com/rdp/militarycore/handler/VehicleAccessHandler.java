@@ -6,7 +6,7 @@ import com.norwood.mcheli.aircraft.MCH_EntitySeat;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.faction.FactionRelation;
 import com.rdp.militarycore.player.FactionPlayerCapability;
-import net.darkhax.gamestages.GameStageHelper;
+import com.rdp.militarycore.integration.GameStagesBridge;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
@@ -50,7 +50,7 @@ public final class VehicleAccessHandler {
             return;
         }
         String actorFactionId = FactionPlayerCapability.get(player).getFactionId();
-        boolean hasStage = GameStageHelper.hasStage(player, REQUIRED_STAGE);
+        boolean hasStage = GameStagesBridge.hasStage(player, REQUIRED_STAGE);
         FactionRelation relation = actorFactionId == null ? null
                 : core.getRelation(actorFactionId, ownerId.toString());
         if (VehicleAccessPolicy.isAuthorized(actorFactionId, ownerId.toString(),

@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "missionDefinitions": [
+    {
+      "id": "rpuc_facility_repair",
+      "owner": "rpuc",
+      "type": "work_order",
+      "minReputation": 15,
+      "siteCategories": [
+        "industrial",
+        "base",
+        "airfield"
+      ],
+      "objectives": [
+        "accept_contract",
+        "visit_facility",
+        "complete_repair_checks",
+        "report_result"
+      ],
+      "rewards": {
+        "reputation": 8,
+        "trust": 4,
+        "resourceCredits": 12
+      },
+      "cooldownTicks": 24000
+    },
+    {
+      "id": "rpuc_supply_delivery",
+      "owner": "rpuc",
+      "type": "logistics",
+      "minReputation": 10,
+      "siteCategories": [
+        "logistics"
+      ],
+      "objectives": [
+        "accept_contract",
+        "collect_supplies",
+        "deliver_supplies",
+        "report_result"
+      ],
+      "rewards": {
+        "reputation": 6,
+        "trust": 3,
+        "resourceCredits": 10
+      },
+      "cooldownTicks": 18000
+    },
+    {
+      "id": "rpuc_anomaly_survey",
+      "owner": "rpuc",
+      "type": "investigation",
+      "minReputation": 20,
+      "siteCategories": [
+        "base"
+      ],
+      "objectives": [
+        "accept_contract",
+        "survey_safe_marker",
+        "collect_reading",
+        "return_to_dispatcher"
+      ],
+      "rewards": {
+        "reputation": 10,
+        "trust": 5,
+        "resourceCredits": 15
+      },
+      "cooldownTicks": 36000
+    },
+    {
+      "id": "rpuc_civilian_evacuation",
+      "owner": "rpuc",
+      "type": "rescue",
+      "minReputation": 35,
+      "siteCategories": [
+        "civilian"
+      ],
+      "objectives": [
+        "accept_contract",
+        "reach_shelter",
+        "escort_civilians_to_safe_site",
+        "report_result"
+      ],
+      "rewards": {
+        "reputation": 12,
+        "trust": 6,
+        "resourceCredits": 20
+      },
+      "cooldownTicks": 36000
+    },
+    {
+      "id": "rpuc_vehicle_transfer",
+      "owner": "rpuc",
+      "type": "authorization",
+      "minReputation": 60,
+      "siteCategories": [
+        "airfield",
+        "logistics"
+      ],
+      "objectives": [
+        "accept_contract",
+        "verify_license",
+        "inspect_vehicle",
+        "complete_ownership_transfer"
+      ],
+      "rewards": {
+        "reputation": 3,
+        "trust": 2,
+        "resourceCredits": 0
+      },
+      "cooldownTicks": 48000
+    }
+  ],
+  "lifecycle": [
+    "offered",
+    "accepted",
+    "active",
+    "ready_to_turn_in",
+    "completed",
+    "failed",
+    "expired",
+    "cancelled"
+  ],
+  "idempotency": {
+    "completionRewardsOnce": true,
+    "ownerChangeKeepsContractLog": true,
+    "missionProgressIsServerAuthoritative": true
+  }
+}

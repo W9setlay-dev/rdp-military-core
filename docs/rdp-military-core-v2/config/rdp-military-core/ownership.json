@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 2,
+  "claimTypes": [
+    "territory",
+    "site",
+    "structure",
+    "block",
+    "entity",
+    "vehicle",
+    "machine",
+    "network"
+  ],
+  "priority": [
+    "explicit_admin_override",
+    "world_event_transfer",
+    "structure_site_claim",
+    "territory",
+    "unclaimed"
+  ],
+  "siteOwnership": {
+    "assignOnceAfterCommittedPlacement": true,
+    "retainOwnershipAfterUnload": true,
+    "ownershipTransferIsTransaction": true,
+    "requireValidOwnerFaction": true,
+    "noOverwriteOfExistingClaimsByScanner": true
+  },
+  "permissions": {
+    "roles": [
+      "visitor",
+      "contractor",
+      "technician",
+      "operator",
+      "manager",
+      "officer",
+      "admin"
+    ],
+    "actions": [
+      "inspect",
+      "enter",
+      "interact",
+      "operate",
+      "repair",
+      "configure",
+      "claim",
+      "transfer",
+      "mount",
+      "control",
+      "manage_work_orders"
+    ],
+    "default": "deny",
+    "publicExceptions": [
+      "inspect"
+    ],
+    "checkNativeControlPackets": true,
+    "roleGrants": {
+      "visitor": [
+        "inspect"
+      ],
+      "contractor": [
+        "inspect",
+        "enter",
+        "interact"
+      ],
+      "technician": [
+        "inspect",
+        "enter",
+        "interact",
+        "repair",
+        "operate"
+      ],
+      "operator": [
+        "inspect",
+        "enter",
+        "interact",
+        "mount",
+        "control"
+      ],
+      "manager": [
+        "inspect",
+        "enter",
+        "interact",
+        "operate",
+        "repair",
+        "configure",
+        "manage_work_orders"
+      ],
+      "officer": [
+        "inspect",
+        "enter",
+        "interact",
+        "claim",
+        "transfer"
+      ],
+      "admin": [
+        "inspect",
+        "enter",
+        "interact",
+        "operate",
+        "repair",
+        "configure",
+        "claim",
+        "transfer",
+        "mount",
+        "control",
+        "manage_work_orders"
+      ]
+    }
+  },
+  "unloadedAssets": {
+    "remainInRegistry": true,
+    "doNotRespawnAlreadyLiveUUID": true,
+    "ownershipLookup": "dimension+uuid",
+    "orphanHandling": "quarantine-and-admin-review"
+  },
+  "protectedAreas": {
+    "worldSpawn": true,
+    "explicitProtectedSites": true,
+    "overworldOnly": false
+  },
+  "transfers": {
+    "validCauses": [
+      "purchase",
+      "contract_award",
+      "administrative",
+      "capture_after_resolved_event",
+      "abandonment"
+    ],
+    "auditOldAndNewOwner": true,
+    "recheckEntityPermissions": true,
+    "preserveUuid": true
+  }
+}

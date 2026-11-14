@@ -1,6 +1,7 @@
 package com.rdp.militarycore.claims;
 
 import com.rdp.militarycore.faction.FactionIds;
+import com.rdp.militarycore.simulation.SiteBounds;
 import net.minecraft.entity.Entity;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -62,6 +63,15 @@ public final class ClaimRegistry extends WorldSavedData {
 
     public String getBlockOwner(int dimension, BlockPos position) {
         return blockClaims.get(new BlockClaimKey(dimension, Objects.requireNonNull(position, "position")));
+    }
+
+    public boolean intersects(SiteBounds bounds) {
+        for (BlockClaimKey key : blockClaims.keySet()) {
+            if (key.dimension == bounds.dimension && bounds.contains(key.position)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public int countBlockClaims(int dimension, String factionId) {

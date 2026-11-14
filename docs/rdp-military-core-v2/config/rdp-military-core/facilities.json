@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 2,
+  "siteArchetypes": [
+    {
+      "id": "rpuc_forward_base",
+      "faction": "rpuc",
+      "category": "base",
+      "services": [
+        "rest",
+        "repair",
+        "mission_board"
+      ],
+      "personnelSlots": 8,
+      "assetSlots": 4,
+      "requiredResources": [
+        "supplies",
+        "energy"
+      ],
+      "supportsCapture": true
+    },
+    {
+      "id": "rpuc_airfield",
+      "faction": "rpuc",
+      "category": "airfield",
+      "services": [
+        "vehicle_storage",
+        "transport_dispatch",
+        "repair"
+      ],
+      "personnelSlots": 12,
+      "assetSlots": 8,
+      "requiredResources": [
+        "energy",
+        "fuel",
+        "spares"
+      ],
+      "supportsCapture": true
+    },
+    {
+      "id": "rpuc_power_facility",
+      "faction": "rpuc",
+      "category": "industrial",
+      "services": [
+        "power_distribution",
+        "maintenance"
+      ],
+      "personnelSlots": 5,
+      "assetSlots": 2,
+      "requiredResources": [
+        "spares"
+      ],
+      "supportsCapture": true
+    },
+    {
+      "id": "rpuc_manufacturing",
+      "faction": "rpuc",
+      "category": "industrial",
+      "services": [
+        "crafting_access",
+        "work_orders",
+        "maintenance"
+      ],
+      "personnelSlots": 7,
+      "assetSlots": 2,
+      "requiredResources": [
+        "energy",
+        "supplies"
+      ],
+      "supportsCapture": true
+    },
+    {
+      "id": "rpuc_logistics_hub",
+      "faction": "rpuc",
+      "category": "logistics",
+      "services": [
+        "delivery_contracts",
+        "storage",
+        "transport_dispatch"
+      ],
+      "personnelSlots": 6,
+      "assetSlots": 6,
+      "requiredResources": [
+        "fuel",
+        "supplies"
+      ],
+      "supportsCapture": true
+    },
+    {
+      "id": "civilian_shelter",
+      "faction": "civilian_settlements",
+      "category": "civilian",
+      "services": [
+        "refuge",
+        "relief"
+      ],
+      "personnelSlots": 6,
+      "assetSlots": 0,
+      "requiredResources": [
+        "supplies"
+      ],
+      "supportsCapture": false
+    }
+  ],
+  "siteStates": [
+    "unregistered",
+    "operational",
+    "strained",
+    "damaged",
+    "offline",
+    "contested",
+    "recovering",
+    "abandoned"
+  ],
+  "siteTick": {
+    "offlineSitesKeepPersistentState": true,
+    "productionRequiresLoadedNativeMachineValidation": true,
+    "abstractProductionWhenUnloaded": false,
+    "resourceLedgerIntegerOnly": true
+  },
+  "claimsOnSpawn": {
+    "onChunkGeneration": "record-pending-proposal",
+    "afterCommittedStructurePlacement": "create-site-with-claim",
+    "onPreExistingWorld": "scan-only-by-admin-request-or-whitelisted-markers",
+    "doNotOverwriteManuallyClaimedStructures": true
+  }
+}

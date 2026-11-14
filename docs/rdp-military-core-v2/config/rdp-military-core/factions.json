@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 2,
+  "factions": [
+    {
+      "id": "rpuc",
+      "displayName": "RPUC",
+      "kind": "organized",
+      "color": "#416D8C",
+      "homeDimensions": [
+        0
+      ],
+      "doctrine": "infrastructure_protection",
+      "publicServices": [
+        "manufacturing",
+        "transport",
+        "containment_support"
+      ],
+      "defaultPlayerReputation": 0,
+      "defaultPlayerTrust": 0,
+      "permittedRoles": [
+        "recruit",
+        "contractor",
+        "technician",
+        "operator",
+        "officer"
+      ],
+      "defaultFacilityRoles": [
+        "guard",
+        "engineer",
+        "dispatcher",
+        "driver",
+        "medic",
+        "administrator"
+      ],
+      "hostileResponseAllowed": true,
+      "aliases": [
+        "rduc"
+      ]
+    },
+    {
+      "id": "chaos_insurgency",
+      "displayName": "Chaos Insurgency",
+      "kind": "organized",
+      "color": "#8D3838",
+      "homeDimensions": [
+        0
+      ],
+      "doctrine": "disruption_and_infiltration",
+      "publicServices": [],
+      "defaultPlayerReputation": -30,
+      "defaultPlayerTrust": -30,
+      "permittedRoles": [
+        "contact",
+        "agent"
+      ],
+      "defaultFacilityRoles": [
+        "scout",
+        "smuggler",
+        "coordinator"
+      ],
+      "hostileResponseAllowed": true,
+      "aliases": []
+    },
+    {
+      "id": "civilian_settlements",
+      "displayName": "Civilian Settlements",
+      "kind": "civilian",
+      "color": "#70965A",
+      "homeDimensions": [
+        0
+      ],
+      "doctrine": "survival_and_trade",
+      "publicServices": [
+        "trade",
+        "refuge"
+      ],
+      "defaultPlayerReputation": 0,
+      "defaultPlayerTrust": 0,
+      "permittedRoles": [
+        "resident",
+        "trader"
+      ],
+      "defaultFacilityRoles": [
+        "merchant",
+        "resident",
+        "relief_worker"
+      ],
+      "hostileResponseAllowed": false,
+      "aliases": []
+    },
+    {
+      "id": "independent",
+      "displayName": "Independent",
+      "kind": "unaffiliated",
+      "color": "#7D7D7D",
+      "homeDimensions": [
+        0
+      ],
+      "doctrine": "neutral",
+      "publicServices": [],
+      "defaultPlayerReputation": 0,
+      "defaultPlayerTrust": 0,
+      "permittedRoles": [],
+      "defaultFacilityRoles": [],
+      "hostileResponseAllowed": false,
+      "aliases": []
+    }
+  ]
+}

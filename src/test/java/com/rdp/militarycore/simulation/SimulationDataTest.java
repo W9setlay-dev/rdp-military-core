@@ -1,0 +1,156 @@
+package com.rdp.militarycore.simulation;
+
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.math.BlockPos;
+import com.rdp.militarycore.faction.FactionRelation;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+
+import static org.junit.Assert.*;
+
+public class SimulationDataTest {
+    @Rule public TemporaryFolder world = new TemporaryFolder();
+    private final UUID site = new UUID(0, 1);
+    private final UUID asset = new UUID(0, 2);
+    private final UUID player = new UUID(0, 3);
+    private final UUID contract = new UUID(0, 4);
+
+    @Test
+    public void siteReplayAndOverlapAreDimensionAware() throws IOException {
+        SimulationData data = open();
+        assertEquals(SimulationData.Registration.CREATED, data.registerSite(site(site, 0)));
+        assertEquals(SimulationData.Registration.REPLAYED, data.registerSite(site(site, 0)));
+        assertEquals(SimulationData.Registration.CONFLICT, data.registerSite(site(asset, 0)));
+        assertEquals(SimulationData.Registration.CREATED, data.registerSite(site(asset, -1)));
+        data = open();
+        assertEquals(site, data.findSite(0, new BlockPos(-1, 64, -1)).id);
+        assertEquals(asset, data.findSite(-1, new BlockPos(0, 64, 0)).id);
+        assertNull(data.findSite(1, new BlockPos(0, 64, 0)));
+    }
+
+    @Test
+    public void reservationSurvivesRestartAndDimensionChange() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        assertTrue(data.reserveAsset(asset, site, 0));
+        data = open();
+        assertFalse(data.reserveAsset(asset, site, 0));
+        assertEquals(SimulationData.AssetState.RESERVED, data.getAsset(asset).status);
+        assertTrue(data.observeAsset(asset, 0, SimulationData.AssetState.ACTIVE));
+        assertTrue(data.observeAsset(asset, -1, SimulationData.AssetState.ACTIVE));
+        assertFalse(data.observeAsset(asset, 0, SimulationData.AssetState.UNLOADED));
+        assertTrue(data.observeAsset(asset, -1, SimulationData.AssetState.UNLOADED));
+        data = open();
+        assertEquals(-1, data.getAsset(asset).dimension);
+        assertEquals(SimulationData.AssetState.UNLOADED, data.getAsset(asset).status);
+        assertTrue(data.observeAsset(asset, -1, SimulationData.AssetState.ACTIVE));
+        assertTrue(data.observeAsset(asset, -1, SimulationData.AssetState.RETIRED));
+        assertFalse(data.observeAsset(asset, -1, SimulationData.AssetState.ACTIVE));
+    }
+
+    @Test
+    public void contractDebitAndRewardPersistTogetherAndRejectConflictingReplay() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        assertEquals(SimulationData.Completion.INSUFFICIENT_STOCK,
+                data.completeContract(contract, player, site, "rdp:rpuc", 11, 8, 4, 12));
+        assertEquals(SimulationData.Completion.APPLIED,
+                data.completeContract(contract, player, site, "rdp:rpuc", 7, 8, 4, 12));
+        data = open();
+        assertEquals(SimulationData.Completion.REPLAYED,
+                data.completeContract(contract, player, site, "rdp:rpuc", 7, 8, 4, 12));
+        try {
+            data.completeContract(contract, player, site, "rdp:rpuc", 7, 8, 4, 13);
+            fail("Expected conflicting replay to be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("receipt"));
+        }
+        assertEquals(3, data.getSite(site).stock);
+        assertEquals(8, data.getStanding(player, "rdp:rpuc").reputation);
+        assertEquals(4, data.getStanding(player, "rdp:rpuc").trust);
+        assertEquals(12, data.getStanding(player, "rdp:rpuc").credits);
+    }
+
+    @Test
+    public void failedWriteLeavesMemoryUnchanged() throws IOException {
+        SimulationData data = open();
+        Files.write(world.getRoot().toPath().resolve("data"), new byte[]{0});
+        try {
+            data.registerSite(site(site, 0));
+            fail("Expected I/O failure");
+        } catch (IOException expected) {
+            assertNull(data.getSite(site));
+        }
+    }
+
+    @Test
+    public void diplomacyAndSiteOwnershipSurviveRestart() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.setRelation("rdp:rpuc", "rdp:chaos_insurgency", FactionRelation.HOSTILE);
+        assertTrue(data.transferSite(site, "rdp:rpuc", "rdp:chaos_insurgency"));
+        assertFalse(data.transferSite(site, "rdp:rpuc", "rdp:independent"));
+        data = open();
+        assertEquals(FactionRelation.HOSTILE, data.getRelation("rdp:chaos_insurgency", "rdp:rpuc"));
+        assertEquals("rdp:chaos_insurgency", data.findSite(0, new BlockPos(0, 64, 0)).owner);
+        assertEquals(SimulationData.Registration.REPLAYED, data.registerSite(site(site, 0)));
+        assertEquals("rdp:chaos_insurgency", data.getSite(site).owner);
+    }
+
+    @Test
+    public void operationReplayKeepsItsReservedPhaseAndDefinitionRevision() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        String revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        OperationRecord operation = data.admitOperation(new OperationRecord(asset, "rdpcore", site,
+                "rpuc_containment_response", revision, 0, 120L, 2400L));
+        assertTrue(data.advanceOperation(operation.id, OperationRecord.Phase.PROPOSED,
+                OperationRecord.Phase.VALIDATED, 121L, "source_verified"));
+        assertTrue(data.advanceOperation(operation.id, OperationRecord.Phase.VALIDATED,
+                OperationRecord.Phase.RESERVED, 122L, "slots_reserved"));
+        data = open();
+        OperationRecord replay = data.admitOperation(new OperationRecord(asset, "rdpcore", site,
+                "rpuc_containment_response", revision.replace('a', 'b'), 0, 123L, 2400L));
+        assertEquals(operation.id, replay.id);
+        assertEquals(revision, replay.revision);
+        assertEquals(OperationRecord.Phase.RESERVED, replay.phase);
+        assertFalse(data.advanceOperation(operation.id, OperationRecord.Phase.VALIDATED,
+                OperationRecord.Phase.RESERVED, 124L, "slots_reserved"));
+        assertTrue(data.advanceOperation(operation.id, OperationRecord.Phase.RESERVED,
+                OperationRecord.Phase.EXPIRED, 2400L, "deadline"));
+    }
+
+    @Test
+    public void preservesFutureSaveAndBlocksMutations() throws IOException {
+        NBTTagCompound unknown = new NBTTagCompound();
+        unknown.setInteger("SchemaVersion", 3);
+        file().replace(unknown);
+        SimulationData data = open();
+        assertTrue(data.getReadError().contains("rdp_military_core_v2.dat"));
+        try {
+            data.registerSite(site(site, 0));
+            fail("Expected future save to block writes");
+        } catch (IOException expected) {
+            assertEquals(unknown, file().read());
+        }
+    }
+
+    private SimulationData open() {
+        return new SimulationData(file());
+    }
+
+    private DurableSimulationFile file() {
+        return new DurableSimulationFile(world.getRoot().toPath());
+    }
+
+    private SimulationData.Site site(UUID id, int dimension) {
+        return new SimulationData.Site(id, new SiteBounds(dimension,
+                new BlockPos(-17, 60, -17), new BlockPos(0, 70, 0)), "rpuc_forward_base", "rdp:rpuc", 10);
+    }
+}

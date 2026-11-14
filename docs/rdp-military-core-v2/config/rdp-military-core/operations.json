@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 2,
+  "operationTemplates": [
+    {
+      "id": "rpuc_containment_response",
+      "owner": "rpuc",
+      "classification": "anomaly_response",
+      "startEvents": [
+        "rdp.anomaly.reported"
+      ],
+      "minStage": "scp_early",
+      "phases": [
+        "authorize",
+        "reserve_site",
+        "observe",
+        "assist_civilians",
+        "report",
+        "withdraw"
+      ],
+      "spawnGroups": [
+        "rpuc_relief_team"
+      ],
+      "maxDurationTicks": 24000,
+      "cooldownTicks": 24000
+    },
+    {
+      "id": "rpuc_logistics_recovery",
+      "owner": "rpuc",
+      "classification": "logistics",
+      "startEvents": [
+        "military.site.resource_shortage"
+      ],
+      "minStage": null,
+      "phases": [
+        "authorize",
+        "prepare_manifest",
+        "dispatch_transport",
+        "deliver",
+        "reconcile",
+        "close"
+      ],
+      "spawnGroups": [
+        "rpuc_maintenance"
+      ],
+      "maxDurationTicks": 48000,
+      "cooldownTicks": 36000
+    },
+    {
+      "id": "rpuc_site_recovery",
+      "owner": "rpuc",
+      "classification": "site_recovery",
+      "startEvents": [
+        "military.site.offline"
+      ],
+      "minStage": null,
+      "phases": [
+        "authorize",
+        "inspect",
+        "stabilize",
+        "repair",
+        "verify",
+        "restore_service"
+      ],
+      "spawnGroups": [
+        "rpuc_maintenance"
+      ],
+      "maxDurationTicks": 48000,
+      "cooldownTicks": 48000
+    },
+    {
+      "id": "rpuc_civilian_relief",
+      "owner": "rpuc",
+      "classification": "rescue",
+      "startEvents": [
+        "rdp.anomaly.civilian_risk"
+      ],
+      "minStage": null,
+      "phases": [
+        "authorize",
+        "coordinate",
+        "arrive",
+        "evacuate",
+        "handoff",
+        "close"
+      ],
+      "spawnGroups": [
+        "rpuc_relief_team"
+      ],
+      "maxDurationTicks": 36000,
+      "cooldownTicks": 48000
+    }
+  ],
+  "instanceStates": [
+    "proposed",
+    "validated",
+    "reserved",
+    "materializing",
+    "active",
+    "resolving",
+    "completed",
+    "cancelled",
+    "expired",
+    "failed"
+  ],
+  "scheduling": {
+    "deterministicIdFromSourceEvent": true,
+    "persistReservationBeforeSpawn": true,
+    "retryWithBackoffTicks": [
+      200,
+      600,
+      1200
+    ],
+    "deferWhenChunkUnloaded": true,
+    "noNewSpawnsUntilSourceIsVerified": true,
+    "releaseClaimsOnRollback": false,
+    "releaseAssetReservationsOnRollback": true,
+    "doNotOverwriteNativeExternalMissionAI": true
+  },
+  "outcomes": [
+    "success",
+    "partial",
+    "site_unavailable",
+    "resource_unavailable",
+    "aborted",
+    "timed_out"
+  ]
+}

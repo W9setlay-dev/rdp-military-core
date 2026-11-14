@@ -1,20 +1,33 @@
 package com.rdp.militarycore;
 
 import com.rdp.militarycore.faction.FactionRelation;
-import com.rdp.militarycore.faction.FactionRelationMatrix;
+import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.claims.ClaimRegistry;
+import com.rdp.militarycore.command.CampaignRegistryCommand;
 import com.rdp.militarycore.command.FactionCommand;
+import com.rdp.militarycore.campaign.ArchitecturalProbe;
+import com.rdp.militarycore.campaign.CampaignReceiptTask;
+import com.rdp.militarycore.campaign.FieldStation;
+import com.rdp.militarycore.campaign.LivingPerimeter;
+import com.rdp.militarycore.campaign.OldFactory;
+import com.rdp.militarycore.campaign.RducRelay;
+import com.rdp.militarycore.config.V2ConfigLoader;
+import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.handler.TamperDetectionHandler;
 import com.rdp.militarycore.handler.VehicleAccessHandler;
+import com.rdp.militarycore.integration.TechgunsBridge;
 import com.rdp.militarycore.network.FactionNetworkRegistry;
 import com.rdp.militarycore.projectile.CoreGuidedProjectile;
+import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.world.EscalationEventHandler;
 import com.rdp.militarycore.world.EscalationTracker;
 import com.rdp.militarycore.world.FactionReconEventHandler;
 import com.rdp.militarycore.world.FactionReconSavedData;
 import com.rdp.militarycore.world.GameStagesGrantSink;
+import com.rdp.militarycore.world.CoreIncidentReactions;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
@@ -23,12 +36,18 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.FMLCommonHandler;
+import net.minecraftforge.fml.common.Loader;
+import net.minecraftforge.fml.common.ModContainer;
 import net.minecraftforge.fml.common.SidedProxy;
+import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
+import net.minecraftforge.fml.common.event.FMLServerStartedEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.common.registry.EntityRegistry;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import java.util.Objects;
 import java.io.File;
 import java.io.IOException;
@@ -38,9 +57,10 @@ import java.io.IOException;
         name = FactionCore.MOD_NAME,
         version = FactionCore.VERSION,
         acceptedMinecraftVersions = "[1.12.2]",
-        dependencies = "required-after:techguns;required-after:mcheli;required-after:gamestages;required-after:mixinbooter"
+        dependencies = "required-after:techguns;required-after:mcheli;required-after:gamestages;required-after:mixinbooter;after:rdpcore;after:betterquesting"
 )
 public final class FactionCore {
+    private static final Logger LOGGER = LogManager.getLogger("rdp_military_core");
     public static final String MOD_ID = "rdp-military-core";
     public static final String MOD_NAME = "RDP Military Core";
     public static final String VERSION = "1.0.0";
@@ -53,12 +73,20 @@ public final class FactionCore {
     public static CommonProxy PROXY;
 
     private final FactionEventBus eventBus = new FactionEventBus();
-    private final FactionRelationMatrix relations = new FactionRelationMatrix();
     private final TamperDetectionHandler tamperDetectionHandler;
     private final VehicleAccessHandler vehicleAccessHandler;
+    private final TechgunsBridge techgunsBridge = new TechgunsBridge(this);
     private JsonEventScheduler eventScheduler;
     private EscalationEventHandler escalationEventHandler;
     private FactionReconEventHandler factionReconEventHandler;
+    private CoreIncidentReactions incidentReactions;
+    private FieldStation fieldStation;
+    private OldFactory oldFactory;
+    private ArchitecturalProbe architecturalProbe;
+    private RducRelay rducRelay;
+    private LivingPerimeter livingPerimeter;
+    private SimulationRuntime simulation;
+    private V2ConfigLoader v2Config;
 
     public FactionCore() {
         tamperDetectionHandler = new TamperDetectionHandler(this);
@@ -73,20 +101,14 @@ public final class FactionCore {
         PROXY.registerRenderers();
         File eventDirectory = JsonEventScheduler.getEventsDirectory(
                 event.getModConfigurationDirectory());
+        v2Config = new V2ConfigLoader(eventDirectory.getParentFile().toPath().resolve("v2"));
         try {
             JsonEventScheduler.installDefaultFiles(eventDirectory);
             eventScheduler = new JsonEventScheduler(eventDirectory);
             eventScheduler.load();
-            eventScheduler.start(eventBus);
             escalationEventHandler = new EscalationEventHandler(
                     this::getGlobalEscalationTracker, new GameStagesGrantSink());
-            escalationEventHandler.start(eventBus);
-            FMLCommonHandler.instance().bus().register(escalationEventHandler);
             factionReconEventHandler = new FactionReconEventHandler(this::getGlobalFactionReconData);
-            factionReconEventHandler.start(eventBus);
-            FMLCommonHandler.instance().bus().register(factionReconEventHandler);
-            MinecraftForge.EVENT_BUS.register(tamperDetectionHandler);
-            MinecraftForge.EVENT_BUS.register(vehicleAccessHandler);
         } catch (IOException exception) {
             throw new IllegalStateException(
                     "Could not load RDP Military Core event definitions from " + eventDirectory,
@@ -95,12 +117,90 @@ public final class FactionCore {
     }
 
     @Mod.EventHandler
+    public void initialize(FMLInitializationEvent event) {
+        ModContainer questing = Loader.instance().getIndexedModList().get("betterquesting");
+        if (questing != null && "4.3.2".equals(questing.getVersion())) CampaignReceiptTask.register();
+    }
+
+    @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        try {
+            LOGGER.info("Loaded military v2 config revision {}", v2Config.reload().revision);
+        } catch (IOException error) {
+            LOGGER.error("Military v2 configuration rejected. Review {} before reloading.",
+                    "config/rdp-military-core/v2", error);
+        }
+        eventScheduler.start(eventBus);
+        escalationEventHandler.start(eventBus);
+        FMLCommonHandler.instance().bus().register(escalationEventHandler);
+        factionReconEventHandler.start(eventBus);
+        FMLCommonHandler.instance().bus().register(factionReconEventHandler);
+        MinecraftForge.EVENT_BUS.register(tamperDetectionHandler);
+        MinecraftForge.EVENT_BUS.register(vehicleAccessHandler);
+        MinecraftForge.EVENT_BUS.register(techgunsBridge);
+        if (Loader.isModLoaded("rdpcore") && CoreIncidentReactions.isAvailable()) {
+            incidentReactions = new CoreIncidentReactions();
+            MinecraftForge.EVENT_BUS.register(incidentReactions);
+        }
         event.registerServerCommand(new FactionCommand(this));
+        event.registerServerCommand(new CampaignRegistryCommand());
+        fieldStation = new FieldStation();
+        MinecraftForge.EVENT_BUS.register(fieldStation);
+        event.registerServerCommand(fieldStation);
+        oldFactory = new OldFactory();
+        MinecraftForge.EVENT_BUS.register(oldFactory);
+        event.registerServerCommand(oldFactory);
+        architecturalProbe = new ArchitecturalProbe();
+        FMLCommonHandler.instance().bus().register(architecturalProbe);
+        event.registerServerCommand(architecturalProbe);
+        rducRelay = new RducRelay();
+        MinecraftForge.EVENT_BUS.register(rducRelay);
+        event.registerServerCommand(rducRelay);
+        livingPerimeter = new LivingPerimeter();
+        MinecraftForge.EVENT_BUS.register(livingPerimeter);
+        event.registerServerCommand(livingPerimeter);
+    }
+
+    @Mod.EventHandler
+    public void serverStarted(FMLServerStartedEvent event) {
+        MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
+        simulation = new SimulationRuntime(server, v2Config);
+        MinecraftForge.EVENT_BUS.register(simulation);
+        if (incidentReactions != null) {
+            incidentReactions.reconcile(server.getWorld(0));
+        }
     }
 
     @Mod.EventHandler
     public void serverStopping(FMLServerStoppingEvent event) {
+        if (simulation != null) {
+            MinecraftForge.EVENT_BUS.unregister(simulation);
+            simulation = null;
+        }
+        if (livingPerimeter != null) {
+            MinecraftForge.EVENT_BUS.unregister(livingPerimeter);
+            livingPerimeter = null;
+        }
+        if (rducRelay != null) {
+            MinecraftForge.EVENT_BUS.unregister(rducRelay);
+            rducRelay = null;
+        }
+        if (architecturalProbe != null) {
+            FMLCommonHandler.instance().bus().unregister(architecturalProbe);
+            architecturalProbe = null;
+        }
+        if (oldFactory != null) {
+            MinecraftForge.EVENT_BUS.unregister(oldFactory);
+            oldFactory = null;
+        }
+        if (fieldStation != null) {
+            MinecraftForge.EVENT_BUS.unregister(fieldStation);
+            fieldStation = null;
+        }
+        if (incidentReactions != null) {
+            MinecraftForge.EVENT_BUS.unregister(incidentReactions);
+            incidentReactions = null;
+        }
         if (eventScheduler != null) {
             eventScheduler.stop();
         }
@@ -113,12 +213,21 @@ public final class FactionCore {
             FMLCommonHandler.instance().bus().unregister(factionReconEventHandler);
         }
         MinecraftForge.EVENT_BUS.unregister(vehicleAccessHandler);
+        MinecraftForge.EVENT_BUS.unregister(techgunsBridge);
         MinecraftForge.EVENT_BUS.unregister(tamperDetectionHandler);
         tamperDetectionHandler.clearCooldowns();
     }
 
     public FactionEventBus getEventBus() {
         return eventBus;
+    }
+
+    public SimulationRuntime getSimulation() {
+        return simulation;
+    }
+
+    public V2ConfigLoader getV2Config() {
+        return v2Config;
     }
 
     public JsonEventScheduler getEventScheduler() {
@@ -138,23 +247,35 @@ public final class FactionCore {
     }
 
     public FactionRelation getRelation(String firstFactionId, String secondFactionId) {
-        return relations.getRelation(firstFactionId, secondFactionId);
+        if (simulation != null) {
+            ConfigSnapshot config = v2Config.current();
+            FactionRelation fallback = config == null ? FactionRelation.NEUTRAL
+                    : config.initialRelation(firstFactionId, secondFactionId);
+            return simulation.data().getRelation(firstFactionId, secondFactionId, fallback);
+        }
+        return FactionIds.requireValid(firstFactionId).equals(FactionIds.requireValid(secondFactionId))
+                ? FactionRelation.ALLIED : FactionRelation.NEUTRAL;
     }
 
     public boolean areHostile(String firstFactionId, String secondFactionId) {
-        return relations.areHostile(firstFactionId, secondFactionId);
+        return getRelation(firstFactionId, secondFactionId) == FactionRelation.HOSTILE;
     }
 
     public boolean isHostile(ResourceLocation firstFactionId, ResourceLocation secondFactionId) {
-        return relations.areHostile(
+        return areHostile(
                 Objects.requireNonNull(firstFactionId, "firstFactionId").toString(),
                 Objects.requireNonNull(secondFactionId, "secondFactionId").toString());
     }
 
     public ResourceLocation getFactionAt(World world, BlockPos position) {
         WorldServer serverWorld = requireServerWorld(world);
+        int dimension = serverWorld.provider.getDimension();
         String factionId = ClaimRegistry.get(serverWorld).getBlockOwner(
-                serverWorld.provider.getDimension(), Objects.requireNonNull(position, "position"));
+                dimension, Objects.requireNonNull(position, "position"));
+        if (factionId == null && simulation != null) {
+            SimulationData.Site site = simulation.data().findSite(dimension, position);
+            factionId = site == null ? null : site.owner;
+        }
         return factionId == null ? null : new ResourceLocation(factionId);
     }
 
@@ -208,10 +329,13 @@ public final class FactionCore {
 
     public void setRelation(World world, String firstFactionId, String secondFactionId,
                             FactionRelation relation) {
-        if (world == null || world.isRemote) {
-            throw new IllegalStateException("Faction relationships may only be changed on the server.");
+        requireServerWorld(world);
+        SimulationRuntime runtime = Objects.requireNonNull(simulation, "Military simulation is unavailable");
+        try {
+            runtime.data().setRelation(firstFactionId, secondFactionId, relation);
+        } catch (IOException error) {
+            throw new IllegalStateException("Could not persist faction relationship", error);
         }
-        relations.setRelation(firstFactionId, secondFactionId, relation);
     }
 
     private static WorldServer requireServerWorld(World world) {

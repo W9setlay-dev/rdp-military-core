@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "$comment": "Template identifiers are RDP-owned examples. All disabled until their placement markers/IDs are verified.",
+  "bindings": [
+    {
+      "id": "rpuc_outpost_example",
+      "enabled": false,
+      "provider": "rdp_structure_overhaul",
+      "templateId": "rdp:rpuc_outpost_v1",
+      "siteArchetype": "rpuc_forward_base",
+      "marker": "rdp_military:facility_anchor",
+      "claimPolicy": "site_bounds",
+      "ownerFaction": "rpuc",
+      "spawnGroup": "rpuc_garrison",
+      "claimPaddingBlocks": 4
+    },
+    {
+      "id": "rpuc_airfield_example",
+      "enabled": false,
+      "provider": "rdp_structure_overhaul",
+      "templateId": "rdp:rpuc_airfield_v1",
+      "siteArchetype": "rpuc_airfield",
+      "marker": "rdp_military:facility_anchor",
+      "claimPolicy": "site_bounds",
+      "ownerFaction": "rpuc",
+      "spawnGroup": "rpuc_aircrew",
+      "claimPaddingBlocks": 8
+    },
+    {
+      "id": "hbm_facility_example",
+      "enabled": false,
+      "provider": "hbm_native_worldgen",
+      "templateId": null,
+      "siteArchetype": "rpuc_manufacturing",
+      "marker": null,
+      "claimPolicy": "verified_bbox_only",
+      "ownerFaction": "rpuc",
+      "spawnGroup": "rpuc_maintenance",
+      "claimPaddingBlocks": 2,
+      "requireExplicitWorldgenCallbackOrMarker": true
+    }
+  ],
+  "assignmentRules": {
+    "creation": "once-per-committed-placement-with-uuid",
+    "claimDimensionAware": true,
+    "canReassignFromAdmin": true,
+    "doNotGuessStructureBoundsFromNearbyBlocks": true
+  }
+}

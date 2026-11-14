@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 2,
+  "initialBilateralRelations": [
+    {
+      "a": "rpuc",
+      "b": "chaos_insurgency",
+      "score": -80
+    },
+    {
+      "a": "rpuc",
+      "b": "civilian_settlements",
+      "score": 60
+    },
+    {
+      "a": "chaos_insurgency",
+      "b": "civilian_settlements",
+      "score": -35
+    },
+    {
+      "a": "rpuc",
+      "b": "independent",
+      "score": 0
+    },
+    {
+      "a": "chaos_insurgency",
+      "b": "independent",
+      "score": 0
+    },
+    {
+      "a": "civilian_settlements",
+      "b": "independent",
+      "score": 0
+    }
+  ],
+  "relationRange": {
+    "min": -100,
+    "max": 100
+  },
+  "relationBands": [
+    {
+      "id": "hostile",
+      "min": -100,
+      "max": -51
+    },
+    {
+      "id": "unfriendly",
+      "min": -50,
+      "max": -20
+    },
+    {
+      "id": "neutral",
+      "min": -19,
+      "max": 19
+    },
+    {
+      "id": "cooperative",
+      "min": 20,
+      "max": 59
+    },
+    {
+      "id": "allied",
+      "min": 60,
+      "max": 100
+    }
+  ],
+  "player": {
+    "reputationRange": [
+      -100,
+      100
+    ],
+    "trustRange": [
+      -100,
+      100
+    ],
+    "notorietyRange": [
+      0,
+      100
+    ],
+    "suspicionRange": [
+      0,
+      100
+    ],
+    "defaultPrivileges": [
+      "public_dialogue"
+    ],
+    "thresholds": {
+      "contractor": 25,
+      "vehicleOperator": 60,
+      "facilityManager": 75,
+      "investigation": 35,
+      "defensiveAlert": 70
+    },
+    "reputationDecayPerInGameDay": 0,
+    "notorietyDecayPerInGameDay": 4,
+    "suspicionDecayPerInGameDay": 8
+  },
+  "evidence": {
+    "requiredForPersistentEscalation": true,
+    "expireAfterTicks": 72000,
+    "deduplicateByIncidentId": true,
+    "allowAdministratorReview": true
+  },
+  "friendlyFirePolicy": {
+    "managedEntitiesMustRevalidateTargets": true,
+    "neverInferHostilityFromFactionName": true,
+    "playerReputationDoesNotAutomaticallySetPermanentFactionWar": true
+  }
+}

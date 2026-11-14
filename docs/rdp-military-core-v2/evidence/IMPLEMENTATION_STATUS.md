@@ -1,0 +1,56 @@
+# V2 implementation evidence
+
+## Gate 0
+
+The implementation branch starts at `1ef6292`. The active V3 Lab is the Prism instance at
+`D:/ElyPrismLauncher/instances/RDP-V3-Lab`, a junction to the V3 runtime directory.
+The Lab JAR manifest records observed FML IDs separately from declared metadata.
+Observed rows come from the November 13 crash report and match by filename.
+
+| Component | Role and evidence |
+| --- | --- |
+| Forge 14.23.5.2847 | Development build on MCP stable_39 and Gradle 4.10.3 |
+| Forge 14.23.5.2859 | Launcher profile component |
+| Forge 14.23.5.2860 | WarTech design package target, pending runtime corroboration |
+| Forge 14.23.5.2864 | Observed Forge API version under Cleanroom. Legacy ForgeGradle expects userdev, while the local artifact uses userdev3 |
+| Cleanroom 0.6.12-alpha / CleanMix 0.7.2 | Observed runtime, fingerprinted in the manifest |
+| Temurin 8u502 / Azul 25.0.5 | Build and observed runtime respectively. Launcher initially selects Temurin JRE 8u492 |
+| MixinBooter 11.18 | Compile dependency and installed JAR. Check effective provider and applied hooks on each staged run |
+| RDP Core / SCP Controller | Installed Core has RDPAPI but lacks PhenomenonAPI and IncidentCompletedEvent. SCPEncounterService has spawnFromRDP and rollbackFromRDP, with no durable request receipt in these signatures |
+| Chunk Rewriter | AuthoredStructureAPI exposes submit(World, NBTTagCompound) and status(World, UUID). A post-commit typed receipt is pending |
+| GameStages 2.0.123 | GameStageHelper has hasStage(EntityPlayer, String) and addStage(EntityPlayer, String) |
+| Techguns / HBM CE / WarTech / McHeliCE / CustomNPCs | Installed filenames, IDs and hashes are in the manifest. Existing bytecode findings are in RESEARCH.md. Native v2 control, targeting, spawn and machine transactions require per-capability proof |
+
+- **PASS** Baseline `gradlew.bat clean test build --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx768m'` with the five exact Lab API JAR properties. All 58 tests across 23 suites passed. Reobfuscated SHA-256 `4CC19B6310DB20F8C2A7E895E9AE2FA79CB389E8078C7753BE83C2CD1D8E27F7`.
+- **PASS** `uv run --no-project --offline --python 3.15 -- python -B validation/validate_config.py` from the package. Twenty files passed syntax and static reference checks.
+- **PASS** Campaign reconciliation build `gradlew.bat test build --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx768m'` with the original five JAR properties, the exact Lab CustomNPCs JAR, the V3 Core development API JAR, and Better Questing Unofficial 4.3.2 as a legacy compile-only input. All 73 tests across 28 suites passed. All 25 campaign/incident class entries from the disabled Lab JAR are present. Candidate SHA-256 `3027460C03076E00C72A32A5FFF88D955A27FE3D4651D4B2507607F4CD1CB1C9`. Core compilation input SHA-256 `223E4F2EF53DD198EF1C82B2E9DDBADB03D6D2A4FD85B5288E2C86CB9E4697E7`. The current Lab uses FTB Quests. Better Questing remains conditional at runtime.
+- **BLOCKED** November 1 TickDynamic entity iterator exception is historical V2 evidence from TESTING.md. The current Lab has no TickDynamic-named JAR. November 11 Lab crash is from repeated escalation-handler startup in the disabled Military JAR. November 12 Lab server crash is heap exhaustion in Recurrent Complex placement. November 13 Lab startup fails at Backrooms dimension registration for occupied ID 1000. These have distinct stacks.
+- **PASS (client startup only)** The disposable baseline loaded 270 mods with Forge 2864, Cleanroom 0.6.12-alpha and Azul 25.0.5. The first direct run failed at model loading because Windows refused a native memory allocation (error 1455). The retry used a 3300 MiB heap and Serial GC and shut down from the client menu. The dimension 1000 collision did not recur during this retry. Logs are in `D:/ElyPrismLauncher/instances/RDP-V3-Military-V2-Baseline/minecraft`. The live Lab and its saves were left intact.
+- **PASS (candidate client startup only)** Military candidate `180401B4E6FAD4C6D9965F82A88B7690CBF1E79C56896B9037D67153EF2AE66C` loaded 271 mods using the same lower-memory JVM arguments and reached client shutdown. It predates placement and targeting changes.
+- **PASS (Rewriter build)** Online `gradlew.bat test build --no-daemon --max-workers=1` on Temurin 25.0.4 passed 51 tests. The offline attempt lacked the Foojay plugin in cache. Reobfuscated artifact SHA-256 `9FD9D9174DEEB17BAD45A64F0AE5C2F5DD679F8C9C8E3959E6306C7185413523`. The new signature is `committedPlacements(World,int,int): NBTTagCompound`, descriptor `(Lnet/minecraft/world/World;II)Lnet/minecraft/nbt/NBTTagCompound;`. The existing 51 tests cover the Rewriter baseline. The Military farmstead test checks the consumer contract.
+- **PASS (Rewriter receipt test)** A subsequent cached `test build --offline` passed 52 tests in 16 suites, including an initial-placement-only receipt test with the verified marker coordinates. Rewriter changes remain in the isolated `codex/military-v2-placement` worktree at `D:/Forge Modding/RDP-V3/artifacts/military-v2-rewriter`, which carries the original uncommitted V3 source snapshot. The implementation changes only `AuthoredStructureAPI.java`, `AuthoredStructureJob.java`, and the new `AuthoredPlacementReceiptTest.java` relative to that snapshot.
+- **PASS (Military development build)** `gradlew.bat test build --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx512m'` exited 0 with the eight API JAR inputs above. 86 tests in 32 suites passed. Reobfuscated artifact SHA-256 `FA7F4607E5D7469AC41A7E8F950F840EF5F07288B44BE1A242089B389E29B8FE`.
+
+## Slice progress
+
+| Slice | Evidence and remaining acceptance |
+| --- | --- |
+| 1 | Per-save NBT snapshot and atomic replacement, indexed sites, symmetric diplomacy, asset observations, operation phase receipts and abstract settlement deduplication. Tests cover reopen, dimension moves, invalid writes, conflict, expiry and future schema refusal. Legacy block claims and player capabilities retain their existing saves. Live crash injection, migration of legacy state, and scale profiling remain pending. |
+| 2 | Packaged v2 defaults, strict JSON, shape/reference validation and atomic server-side config publication. The legacy event envelope preserves the original fields and runs through the v1 interpreter. Original files are kept. Tests cover malformed JSON, duplicate properties, rejected reload and all three event conversions. A world migration journal and complete typed gameplay DTOs remain pending. |
+| 3 | Chunk Rewriter receipt producer in an isolated worktree, bounded replay consumer, farmstead template and bookshelf marker validation, and audited admin commands. Native receipt replay and exact-profile claim assignment remain pending. |
+| 4 | Initial site access enforcement at player block interactions and a one-time public site survey. Site condition, evidence, restitution and full role policies remain pending. |
+| 5 | Techguns custom launcher mixin removed from the active config, with the projectile registration retained for old saves. Native targeting guards and CustomNPCs v2 behavior remain pending. |
+| 6–9 | NOT_RUN for native vehicle control, industry, owner incident lifecycle integration, full missions, multiplayer, performance and release. |
+
+## Staging and rollback
+
+Build with the exact JAR inputs above, plus the compatible campaign Core development API,
+Lab CustomNPCs, and the legacy Better Questing compile-only artifact. Put the fresh reobfuscated
+Military JAR only in the disposable profile. Install the matching Rewriter candidate there when
+testing placement receipts. Preserve the disabled historical artifact in the evidence baseline.
+
+Override v2 configuration in `config/rdp-military-core/v2`. Existing v1 event files remain
+under `config/rdp-military-core/events`. Use `/faction config validate` and
+`/faction config reload` to check and activate the snapshot. Successful loading does not
+validate any native spawn or packet boundary. Restore the paired save, config, and JAR set
+from the pre-migration copy when rolling back a staged run.

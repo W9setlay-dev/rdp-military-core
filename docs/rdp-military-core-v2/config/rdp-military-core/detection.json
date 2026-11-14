@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 2,
+  "channels": [
+    {
+      "id": "visual_witness",
+      "enabled": true,
+      "description": "NPC world observations; abstract gameplay evidence",
+      "maxScore": 30
+    },
+    {
+      "id": "facility_alarm",
+      "enabled": true,
+      "description": "Claimed block/entity interaction violations",
+      "maxScore": 45
+    },
+    {
+      "id": "network_message",
+      "enabled": true,
+      "description": "Game-side message propagated between claimed facilities",
+      "maxScore": 30
+    },
+    {
+      "id": "anomaly_interference",
+      "enabled": true,
+      "description": "RDP Core phenomenon modifies reliability",
+      "maxScore": 20
+    },
+    {
+      "id": "civilian_report",
+      "enabled": true,
+      "description": "NPC dialogue and mission evidence",
+      "maxScore": 15
+    }
+  ],
+  "report": {
+    "fields": [
+      "incidentId",
+      "observedDimension",
+      "siteId",
+      "targetPlayerUuid",
+      "sourceChannel",
+      "confidence",
+      "expiresAt"
+    ],
+    "doNotBroadcastUnknownPlayerIdentity": true,
+    "deduplicateByIncidentId": true,
+    "expireAfterTicks": 72000,
+    "requiresWorldServerValidation": true
+  },
+  "gameplayPerception": {
+    "requireObservedEventForIdentityAttribution": true,
+    "allowFalseAlarmsButNotUnavoidablePunishment": true,
+    "anomalyInterferenceCannotGenerateGuilt": true,
+    "mergeEvidenceBeforeEscalation": true,
+    "maxPendingReportsPerFaction": 128
+  },
+  "alertBands": [
+    {
+      "id": "routine",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "id": "review",
+      "min": 25,
+      "max": 49
+    },
+    {
+      "id": "investigate",
+      "min": 50,
+      "max": 74
+    },
+    {
+      "id": "site_alert",
+      "min": 75,
+      "max": 100
+    }
+  ]
+}

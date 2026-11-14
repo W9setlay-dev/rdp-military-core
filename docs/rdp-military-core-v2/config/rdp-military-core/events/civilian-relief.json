@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "id": "rdp_civilian_relief",
+  "enabled": true,
+  "trigger": {
+    "type": "rdp.anomaly.civilian_risk",
+    "minimumIntensity": 0.4
+  },
+  "conditions": {
+    "faction": "rpuc",
+    "maxActiveInstances": 1,
+    "requireEligibleSite": true
+  },
+  "operationTemplate": "rpuc_civilian_relief",
+  "priority": 75,
+  "cooldownTicks": 48000,
+  "eligibility": {
+    "safeSiteCategories": [
+      "civilian"
+    ],
+    "denyPlayerSpawnProximity": true
+  },
+  "failure": "record_and_defer_no_force_load"
+}

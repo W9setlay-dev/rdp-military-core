@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "id": "rdp_logistics_recovery",
+  "enabled": true,
+  "trigger": {
+    "type": "military.site.resource_shortage",
+    "minShortageTicks": 1200
+  },
+  "conditions": {
+    "faction": "rpuc",
+    "maxActiveInstances": 1,
+    "requireEligibleSite": true
+  },
+  "operationTemplate": "rpuc_logistics_recovery",
+  "priority": 40,
+  "cooldownTicks": 36000,
+  "eligibility": {
+    "safeSiteCategories": [
+      "logistics",
+      "industrial"
+    ],
+    "denyPlayerSpawnProximity": true
+  },
+  "failure": "record_and_defer_no_force_load"
+}

@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "$comment": "Compatibility gates. Exact class/method IDs must be discovered from the installed JARs.",
+  "adapters": [
+    {
+      "id": "rdp_core",
+      "enabled": true,
+      "require": "typed-event-contract",
+      "verified": false,
+      "fallback": "disable-anomaly-request-bridge"
+    },
+    {
+      "id": "rdp_chunk_rewriter",
+      "enabled": true,
+      "require": "read-only-regional-influence",
+      "verified": false,
+      "fallback": "ignore-regional-modifier"
+    },
+    {
+      "id": "scp_controller",
+      "enabled": true,
+      "require": "incident-request-api",
+      "verified": false,
+      "fallback": "record-no-spawn"
+    },
+    {
+      "id": "rdp_structure_overhaul",
+      "enabled": true,
+      "require": "placement-complete-callback-or-marker",
+      "verified": false,
+      "fallback": "admin-registration-only"
+    },
+    {
+      "id": "techguns",
+      "enabled": true,
+      "require": "native-entity-and-target-policy-hooks",
+      "verified": false,
+      "fallback": "ownership-metadata-only"
+    },
+    {
+      "id": "hbm",
+      "enabled": true,
+      "require": "site-and-machine-validation-hooks",
+      "verified": false,
+      "fallback": "no-automatic-machine-work-orders"
+    },
+    {
+      "id": "wartech",
+      "enabled": true,
+      "require": "entity-asset-observation-and-control-policy",
+      "verified": false,
+      "fallback": "no-native-vehicle-spawns"
+    },
+    {
+      "id": "mcheli",
+      "enabled": true,
+      "require": "vehicle-seat-and-control-policy-hooks",
+      "verified": false,
+      "fallback": "no-native-vehicle-spawns"
+    },
+    {
+      "id": "customnpcs",
+      "enabled": true,
+      "require": "npc-template-and-dialog-hooks",
+      "verified": false,
+      "fallback": "no-external-npc-spawns"
+    },
+    {
+      "id": "gamestages",
+      "enabled": true,
+      "require": "stage-lookup-and-server-grant-api",
+      "verified": false,
+      "fallback": "deny-dependent-stage-access"
+    }
+  ],
+  "compatibility": {
+    "devForge": "14.23.5.2847",
+    "profileConfiguredForge": "14.23.5.2859",
+    "observedProfileForge": "14.23.5.2864",
+    "wartechCeTargetForge": "14.23.5.2860",
+    "cleanroom": "0.6.12-alpha observed",
+    "buildJava": "8",
+    "profileJavaObserved": "25.0.5",
+    "doNotAssumeAbiCompatibility": true,
+    "requiredJarFingerprintBeforeEnable": true
+  },
+  "mixins": {
+    "default": "disabled-until-signature-verified",
+    "requireBytecodeEvidence": true,
+    "failSoftOnOptionalModAbsent": true,
+    "denyUnsafePartialFeatureActivation": true
+  }
+}

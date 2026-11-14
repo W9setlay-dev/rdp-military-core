@@ -1,0 +1,71 @@
+{
+  "$comment": "RDP Military Core v2 proposed configuration contract; requires Java implementation before runtime use.",
+  "schemaVersion": 2,
+  "id": "rdp_military_core",
+  "worldDataVersion": 2,
+  "serverAuthority": {
+    "requireServerThread": true,
+    "denyUnknownVehicleControls": true,
+    "clientMayRequestButNotDecide": true,
+    "worldSaves": "per-world WorldSavedData; per-player Forge Capability; entity UUID identity",
+    "auditEvents": true,
+    "persistOperationJournals": true
+  },
+  "simulation": {
+    "mode": "persistent-abstract-until-players-nearby",
+    "ticksPerStrategicUpdate": 200,
+    "ticksPerTacticalUpdate": 20,
+    "maxActiveOperationsPerDimension": 4,
+    "maxActiveOperationsGlobal": 10,
+    "maxSpawnedManagedNpcsPerDimension": 40,
+    "maxSpawnedManagedVehiclesPerDimension": 8,
+    "maxWorldgenAssignmentsPerTick": 2,
+    "maxSiteUpdatesPerStrategicTick": 16,
+    "maxDetectionChecksPerTick": 32,
+    "maxEventQueueEntries": 2048,
+    "maxOperationAgeTicks": 144000,
+    "neverForceChunksForStrategicSimulation": true,
+    "pausePhysicalSpawnOnDimensionUnavailable": true
+  },
+  "fairness": {
+    "noManagedSpawnsWithinBlocksOfPlayer": 64,
+    "requireSafeLoadedSpawnChunks": true,
+    "minTicksBetweenHostilePlayerIncidents": 24000,
+    "maxHostilePlayerIncidentsPerDay": 1,
+    "denySpawnsNearVanillaWorldSpawnBlocks": 96,
+    "doNotDamageProtectedSpawn": true,
+    "respectPeacefulDifficulty": true,
+    "stopEscalationWhenReputationRecovered": true,
+    "doNotAssignOwnershipFromEntityClassAlone": true
+  },
+  "integrations": {
+    "rdpCore": "event-client",
+    "rdpChunkRewriter": "read-only-regional-effects",
+    "scpController": "incident-request",
+    "rdpStructureOverhaul": "placement-observer",
+    "techguns": "optional-entity-bridge",
+    "hbm": "optional-machine-site-bridge",
+    "wartech": "optional-asset-bridge",
+    "mcheli": "optional-vehicle-bridge",
+    "customnpcs": "optional-dialog-and-npc-bridge",
+    "gameStages": "progression-bridge"
+  },
+  "featureFlags": {
+    "territoryClaims": true,
+    "siteOwnership": true,
+    "diplomacy": true,
+    "civilianServices": true,
+    "anomalyResponseEvents": true,
+    "missions": true,
+    "physicalVehicleSpawns": false,
+    "externalNpcSpawns": false,
+    "nativeEquipmentControl": false
+  },
+  "recovery": {
+    "onUnknownWorldDataVersion": "refuse-to-mutate-and-log",
+    "onMissingIntegration": "disable-dependent-assets-and-continue",
+    "onDuplicateOperation": "return-existing-id",
+    "onFailedSpawn": "rollback-reservation",
+    "onWorldUnload": "flush-and-release-runtime-caches"
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "policies": [
+    {
+      "id": "rpuc_site_warning",
+      "faction": "rpuc",
+      "trigger": "site_claim_violation",
+      "minEvidence": 25,
+      "actions": [
+        "record_report",
+        "warn_player",
+        "request_dialogue"
+      ],
+      "cooldownTicks": 1200
+    },
+    {
+      "id": "rpuc_site_investigation",
+      "faction": "rpuc",
+      "trigger": "site_damage",
+      "minEvidence": 50,
+      "actions": [
+        "lock_site_maintenance",
+        "dispatch_investigation",
+        "offer_restitution_contract"
+      ],
+      "cooldownTicks": 6000
+    },
+    {
+      "id": "rpuc_site_emergency",
+      "faction": "rpuc",
+      "trigger": "site_disabled",
+      "minEvidence": 70,
+      "actions": [
+        "set_site_contested",
+        "evacuate_noncombatants",
+        "dispatch_recovery_team",
+        "schedule_repair"
+      ],
+      "cooldownTicks": 24000
+    },
+    {
+      "id": "rpuc_anomaly_containment",
+      "faction": "rpuc",
+      "trigger": "rdp_anomaly_incident",
+      "minEvidence": 0,
+      "actions": [
+        "issue_regional_warning",
+        "deploy_observation_team",
+        "secure_refuge",
+        "request_scp_controller_if_relevant"
+      ],
+      "cooldownTicks": 8000
+    },
+    {
+      "id": "rpuc_low_reputation_contact",
+      "faction": "rpuc",
+      "trigger": "player_notoriety_review",
+      "minEvidence": 70,
+      "actions": [
+        "mark_area_alert",
+        "offer_dialogue_or_exit",
+        "issue_reputation_review"
+      ],
+      "cooldownTicks": 24000
+    }
+  ],
+  "escalation": {
+    "mustPassFactionTargetPredicate": true,
+    "mustRespectPlayerSafeAreas": true,
+    "cannotScheduleSecondIncidentInsideCooldown": true,
+    "deescalateWhenEvidenceExpires": true,
+    "reportActionsAuditLogOnlyUntilAdaptersVerified": true
+  }
+}

@@ -1,27 +1,40 @@
 package com.rdp.militarycore.command;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.config.ConfigSnapshot;
+import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.world.EscalationTracker;
+import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
+import com.rdp.militarycore.simulation.SiteBounds;
 import net.darkhax.gamestages.GameStageHelper;
 import net.minecraft.command.CommandBase;
+import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.command.WrongUsageException;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.world.WorldServer;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
 public final class FactionCommand extends CommandBase {
+    private static final Logger LOGGER = LogManager.getLogger("rdp_military_commands");
     private final FactionCore core;
 
     public FactionCommand(FactionCore core) {
@@ -35,7 +48,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events>";
+        return "/faction <status|events|mission|config|site|adapter status>";
     }
 
     @Override
@@ -45,7 +58,24 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public void execute(MinecraftServer server, ICommandSender sender, String[] args)
-            throws WrongUsageException {
+            throws CommandException {
+        if (args.length == 2 && "config".equalsIgnoreCase(args[0])) {
+            config(sender, args[1]);
+            return;
+        }
+        if (args.length >= 2 && "site".equalsIgnoreCase(args[0])) {
+            site(server, sender, args);
+            return;
+        }
+        if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {
+            mission(sender, args[1]);
+            return;
+        }
+        if (args.length == 2 && "adapter".equalsIgnoreCase(args[0]) && "status".equalsIgnoreCase(args[1])) {
+            requirePermission(sender, 2);
+            send(sender, "Structure placement " + simulation().placementHealth());
+            return;
+        }
         if (args.length != 1) {
             throw new WrongUsageException(getUsage(sender));
         }
@@ -61,9 +91,157 @@ public final class FactionCommand extends CommandBase {
     @Override
     public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender,
                                           String[] args, BlockPos targetPosition) {
-        return args.length == 1
-                ? getListOfStringsMatchingLastWord(args, "status", "events")
-                : Collections.<String>emptyList();
+        if (args.length == 1) {
+            return sender.canUseCommand(2, getName())
+                    ? getListOfStringsMatchingLastWord(args, "status", "events", "mission", "config", "site", "adapter")
+                    : getListOfStringsMatchingLastWord(args, "status", "events", "mission");
+        }
+        if (args.length == 2 && "config".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
+            return sender.canUseCommand(4, getName())
+                    ? getListOfStringsMatchingLastWord(args, "validate", "reload")
+                    : getListOfStringsMatchingLastWord(args, "validate");
+        }
+        if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {
+            return getListOfStringsMatchingLastWord(args, "status", "survey");
+        }
+        return Collections.emptyList();
+    }
+
+    private void config(ICommandSender sender, String action) throws CommandException {
+        boolean reload = "reload".equalsIgnoreCase(action);
+        if (!reload && !"validate".equalsIgnoreCase(action)) {
+            throw new WrongUsageException(getUsage(sender));
+        }
+        requirePermission(sender, reload ? 4 : 2);
+        try {
+            ConfigSnapshot snapshot = reload ? core.getV2Config().reload() : core.getV2Config().validate();
+            sender.sendMessage(new TextComponentString((reload ? "Loaded" : "Validated")
+                    + " v2 configuration " + snapshot.revision + " with " + snapshot.factions.size() + " factions."));
+        } catch (IOException error) {
+            throw new CommandException("V2 configuration rejected. " + error.getMessage());
+        }
+    }
+
+    private void mission(ICommandSender sender, String action) throws CommandException {
+        if (!(sender.getCommandSenderEntity() instanceof EntityPlayerMP)) {
+            throw new CommandException("Missions require a server player");
+        }
+        if (!"survey".equals(action) && !"status".equals(action)) {
+            throw new WrongUsageException("/faction mission <status|survey>");
+        }
+        EntityPlayerMP player = (EntityPlayerMP) sender.getCommandSenderEntity();
+        WorldServer world = player.getServerWorld();
+        SimulationData data = simulation().data();
+        SimulationData.Site site = data.findSite(world.provider.getDimension(), player.getPosition());
+        if (site == null) {
+            throw new CommandException("Visit a registered faction site to perform a survey");
+        }
+        if ("status".equals(action)) {
+            SimulationData.Standing standing = data.getStanding(player.getUniqueID(), site.owner);
+            send(sender, "Site survey available at " + site.id + ". Standing with " + site.owner
+                    + " is reputation " + standing.reputation + " and trust " + standing.trust + ".");
+            return;
+        }
+        if (player.isSpectator() || !player.isEntityAlive() || !world.isBlockLoaded(player.getPosition())) {
+            throw new CommandException("Survey requires a living, present player");
+        }
+        UUID receipt = UUID.nameUUIDFromBytes(("public-survey/" + player.getUniqueID() + "/" + site.id
+                + "/" + site.owner).getBytes(StandardCharsets.UTF_8));
+        try {
+            SimulationData.Completion result = data.completeContract(receipt, player.getUniqueID(), site.id,
+                    site.owner, 0, 15, 4, 0);
+            send(sender, result == SimulationData.Completion.APPLIED
+                    ? "Survey recorded. Reputation +15 and trust +4."
+                    : "This site survey has already been credited.");
+        } catch (IOException error) {
+            throw new CommandException("Could not record site survey. " + error.getMessage());
+        }
+    }
+
+    private void site(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
+        String action = args[1];
+        requirePermission(sender, "inspect".equals(action) || "list".equals(action) ? 2 : 4);
+        SimulationData data = simulation().data();
+        try {
+            if ("list".equals(action) && args.length == 2) {
+                List<SimulationData.Site> sites = data.getSites();
+                send(sender, sites.size() + " registered sites (showing up to 50)");
+                for (SimulationData.Site site : sites.subList(0, Math.min(50, sites.size()))) {
+                    send(sender, site.id + " " + site.archetype + " " + site.owner + " dimension "
+                            + site.bounds.dimension);
+                }
+                return;
+            }
+            if ("inspect".equals(action) && args.length == 3) {
+                SimulationData.Site site = data.getSite(UUID.fromString(args[2]));
+                if (site == null) throw new CommandException("Unknown site");
+                send(sender, "Site " + site.id + " owner " + site.owner + " archetype " + site.archetype
+                        + " dimension " + site.bounds.dimension + " bounds " + site.bounds.min + " to " + site.bounds.max);
+                return;
+            }
+            ConfigSnapshot config = core.getV2Config().current();
+            if (config == null) throw new CommandException("Load a valid v2 configuration first");
+            if ("register".equals(action) && args.length == 10) {
+                String owner = config.siteOwners.get(args[2]);
+                if (owner == null) throw new CommandException("Unknown site archetype");
+                int dimension = Integer.parseInt(args[3]);
+                WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dimension);
+                if (world == null || world.getMinecraftServer() != server) {
+                    throw new CommandException("Site dimension must be loaded");
+                }
+                SiteBounds bounds = new SiteBounds(dimension, coordinates(args, 4), coordinates(args, 7));
+                if (bounds.min.getY() < 0 || bounds.max.getY() >= world.provider.getActualHeight()
+                        || !world.getWorldBorder().contains(bounds.min) || !world.getWorldBorder().contains(bounds.max)
+                        || ClaimRegistry.get(world).intersects(bounds)) {
+                    throw new CommandException("Site intersects a legacy claim or extends outside the world border");
+                }
+                UUID id = UUID.nameUUIDFromBytes(("admin/" + dimension + "/" + bounds.min + "/" + bounds.max)
+                        .getBytes(StandardCharsets.UTF_8));
+                SimulationData.Registration result = data.registerSite(new SimulationData.Site(id, bounds,
+                        args[2], "rdp:" + owner, 0));
+                LOGGER.info("Site registration by {} for {} in dimension {} returned {}", sender.getName(),
+                        id, dimension, result);
+                send(sender, "Site " + id + " " + result);
+                return;
+            }
+            if ("transfer".equals(action) && args.length == 5) {
+                UUID id = UUID.fromString(args[2]);
+                String owner = config.normalizeFactionId(args[4]);
+                if (data.getSite(id) == null || !config.factions.containsKey(owner)) {
+                    throw new CommandException("Unknown site or new owner");
+                }
+                boolean transferred = data.transferSite(id, args[3], "rdp:" + owner);
+                LOGGER.info("Site transfer by {} for {} from {} to {} accepted={}", sender.getName(),
+                        id, args[3], owner, transferred);
+                send(sender, transferred ? "Transferred site " + id : "Site owner changed before transfer");
+                return;
+            }
+        } catch (IOException | IllegalArgumentException error) {
+            throw new CommandException("Site action rejected. " + error.getMessage());
+        }
+        throw new WrongUsageException("/faction site list | inspect <uuid> | register <archetype> <dimension> "
+                + "<minX> <minY> <minZ> <maxX> <maxY> <maxZ> | transfer <uuid> <expected-owner> <new-faction>");
+    }
+
+    private SimulationRuntime simulation() throws CommandException {
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime == null) throw new CommandException("Military simulation is unavailable");
+        return runtime;
+    }
+
+    private void requirePermission(ICommandSender sender, int level) throws CommandException {
+        if (!sender.canUseCommand(level, getName())) {
+            throw new CommandException("commands.generic.permission");
+        }
+    }
+
+    private static BlockPos coordinates(String[] args, int offset) {
+        return new BlockPos(Integer.parseInt(args[offset]), Integer.parseInt(args[offset + 1]),
+                Integer.parseInt(args[offset + 2]));
+    }
+
+    private static void send(ICommandSender sender, String message) {
+        sender.sendMessage(new TextComponentString(message));
     }
 
     private void showStatus(MinecraftServer server, ICommandSender sender) {

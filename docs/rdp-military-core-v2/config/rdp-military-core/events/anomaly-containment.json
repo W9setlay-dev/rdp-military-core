@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "id": "rdp_anomaly_containment",
+  "enabled": true,
+  "trigger": {
+    "type": "rdp.anomaly.reported",
+    "minimumIntensity": 0.3
+  },
+  "conditions": {
+    "faction": "rpuc",
+    "maxActiveInstances": 2,
+    "requireEligibleSite": true
+  },
+  "operationTemplate": "rpuc_containment_response",
+  "priority": 60,
+  "cooldownTicks": 24000,
+  "eligibility": {
+    "safeSiteCategories": [
+      "base",
+      "civilian"
+    ],
+    "denyPlayerSpawnProximity": true
+  },
+  "failure": "record_and_defer_no_force_load"
+}

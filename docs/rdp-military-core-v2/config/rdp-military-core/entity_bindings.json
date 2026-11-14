@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 2,
+  "$comment": "No external registry IDs are guessed. Activate entries after inspection of installed API/JAR.",
+  "spawnGroups": [
+    {
+      "id": "rpuc_garrison",
+      "faction": "rpuc",
+      "roles": [
+        "guard",
+        "engineer"
+      ],
+      "maxCount": 6,
+      "bindingId": "customnpc_rpuc_staff"
+    },
+    {
+      "id": "rpuc_aircrew",
+      "faction": "rpuc",
+      "roles": [
+        "operator",
+        "engineer"
+      ],
+      "maxCount": 4,
+      "bindingId": "customnpc_rpuc_staff"
+    },
+    {
+      "id": "rpuc_maintenance",
+      "faction": "rpuc",
+      "roles": [
+        "engineer"
+      ],
+      "maxCount": 3,
+      "bindingId": "customnpc_rpuc_staff"
+    },
+    {
+      "id": "rpuc_relief_team",
+      "faction": "rpuc",
+      "roles": [
+        "medic",
+        "engineer"
+      ],
+      "maxCount": 4,
+      "bindingId": "customnpc_rpuc_staff"
+    },
+    {
+      "id": "chaos_observers",
+      "faction": "chaos_insurgency",
+      "roles": [
+        "scout"
+      ],
+      "maxCount": 3,
+      "bindingId": "customnpc_chaos_staff"
+    }
+  ],
+  "bindings": [
+    {
+      "id": "customnpc_rpuc_staff",
+      "enabled": false,
+      "modId": "customnpcs",
+      "registryEntityId": null,
+      "strategy": "native-npc-template",
+      "templateName": null,
+      "ownershipAttach": "spawn-context",
+      "requiresRuntimeVerification": true
+    },
+    {
+      "id": "customnpc_chaos_staff",
+      "enabled": false,
+      "modId": "customnpcs",
+      "registryEntityId": null,
+      "strategy": "native-npc-template",
+      "templateName": null,
+      "ownershipAttach": "spawn-context",
+      "requiresRuntimeVerification": true
+    },
+    {
+      "id": "techguns_legacy_units",
+      "enabled": false,
+      "modId": "techguns",
+      "registryEntityId": null,
+      "strategy": "whitelisted-entity-ownership-only",
+      "templateName": null,
+      "ownershipAttach": "registered-spawn-or-explicit-site",
+      "requiresRuntimeVerification": true
+    }
+  ],
+  "nativeAIPolicy": {
+    "neverReplaceAllTasksByClassName": true,
+    "allowTargetFilterBridgeAfterInspection": true,
+    "nativeAiStillOwnsMovementAndCombat": true,
+    "reconcileOnEntityJoinWorld": true,
+    "noGlobalOwnershipOfNaturalSpawns": true
+  }
+}

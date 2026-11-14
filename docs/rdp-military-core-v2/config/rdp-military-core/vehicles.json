@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "assetProfiles": [
+    {
+      "id": "rpuc_transport",
+      "provider": "mcheli",
+      "enabled": false,
+      "nativeEntityId": null,
+      "role": "personnel_transport",
+      "spawnAtSites": [
+        "rpuc_airfield",
+        "rpuc_logistics_hub"
+      ],
+      "maxPerSite": 2,
+      "operatorPermission": "operator"
+    },
+    {
+      "id": "rpuc_recon",
+      "provider": "mcheli",
+      "enabled": false,
+      "nativeEntityId": null,
+      "role": "reconnaissance",
+      "spawnAtSites": [
+        "rpuc_airfield"
+      ],
+      "maxPerSite": 1,
+      "operatorPermission": "operator"
+    },
+    {
+      "id": "rpuc_support_vehicle",
+      "provider": "wartech",
+      "enabled": false,
+      "nativeEntityId": null,
+      "role": "mobile_support",
+      "spawnAtSites": [
+        "rpuc_forward_base"
+      ],
+      "maxPerSite": 1,
+      "operatorPermission": "operator"
+    },
+    {
+      "id": "rpuc_service_vehicle",
+      "provider": "wartech",
+      "enabled": false,
+      "nativeEntityId": null,
+      "role": "logistics",
+      "spawnAtSites": [
+        "rpuc_logistics_hub"
+      ],
+      "maxPerSite": 2,
+      "operatorPermission": "operator"
+    }
+  ],
+  "lifecycle": [
+    "proposed",
+    "reserved",
+    "spawned",
+    "assigned",
+    "occupied",
+    "active",
+    "returning",
+    "parked",
+    "repairing",
+    "disabled",
+    "retired"
+  ],
+  "policy": {
+    "noDefaultNativeVehicleIdAssumptions": true,
+    "authoritativeOperatorValidation": true,
+    "requirePhysicalSpawnPoint": true,
+    "safeUnloadedTransition": "park-or-defer",
+    "idempotentSpawnTicket": true,
+    "maxActiveNpcPilotsPerDimension": 6,
+    "doNotOverrideNativeControlWithServerTeleport": true,
+    "transferRechecksRemoteControlPermissions": true,
+    "neverDuplicateAssetOnChunkReload": true
+  }
+}

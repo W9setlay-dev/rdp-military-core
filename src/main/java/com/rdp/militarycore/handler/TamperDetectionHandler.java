@@ -1,9 +1,11 @@
 package com.rdp.militarycore.handler;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.events.TamperDetonationEvent;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
+import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.DamageSource;
@@ -77,6 +79,18 @@ public final class TamperDetectionHandler {
         }
         EntityPlayer player = event.getEntityPlayer();
         WorldServer world = (WorldServer) event.getWorld();
+        if (core.getSimulation() != null && ClaimRegistry.get(world)
+                .getBlockOwner(world.provider.getDimension(), position) == null) {
+            SimulationData.Site site = core.getSimulation().data().findSite(world.provider.getDimension(), position);
+            if (site != null) {
+                String faction = FactionPlayerCapability.get(player).getFactionId();
+                if (!player.canUseCommand(4, "faction") && !site.owner.equals(faction)) {
+                    event.setCanceled(true);
+                    player.sendStatusMessage(new TextComponentString("Site access denied by " + site.owner), true);
+                }
+                return;
+            }
+        }
         String ownerFactionId = factionId(core.getFactionAt(world, position));
         if (ownerFactionId == null) {
             return;

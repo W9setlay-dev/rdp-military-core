@@ -33,6 +33,16 @@ dependencies {
     testCompile 'junit:junit:4.13.2'
     compileOnly 'io.github.llamalad7:mixinextras-common:0.5.5'
 
+    // Campaign compatibility sources use the V3 owner API and legacy UI adapters.
+    ['rdpCoreJar', 'customNpcsJar', 'betterQuestingJar'].each { property ->
+        def path = findProperty(property)
+        if (path == null || !file(path).isFile()) {
+            throw new GradleException("Set -P${property}=<verified campaign API JAR>.")
+        }
+        compileOnly files(path)
+    }
+    testCompile files(findProperty('rdpCoreJar'))
+
     def mixinbooter = "zone.rong:mixinbooter:${findProperty('mixinbooterVersion')}"
     implementation(mixinbooter) {
         transitive = false
@@ -88,6 +98,9 @@ processResources {
     }
     from('config') {
         into 'config'
+    }
+    from('docs/rdp-military-core-v2/config/rdp-military-core') {
+        into 'military-v2'
     }
 }
 

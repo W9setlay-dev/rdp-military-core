@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 2,
+  "abstractResources": [
+    "energy",
+    "fuel",
+    "spares",
+    "supplies"
+  ],
+  "siteResourceCaps": {
+    "energy": 1000,
+    "fuel": 1000,
+    "spares": 500,
+    "supplies": 500
+  },
+  "siteConsumptionPerStrategicTick": {
+    "rpuc_forward_base": {
+      "energy": 1,
+      "supplies": 2
+    },
+    "rpuc_airfield": {
+      "energy": 3,
+      "fuel": 2,
+      "spares": 1
+    },
+    "rpuc_power_facility": {
+      "spares": 1
+    },
+    "rpuc_manufacturing": {
+      "energy": 4,
+      "supplies": 2
+    },
+    "rpuc_logistics_hub": {
+      "fuel": 1,
+      "supplies": 1
+    },
+    "civilian_shelter": {
+      "supplies": 2
+    }
+  },
+  "resourceRules": {
+    "noNegativeStock": true,
+    "noFreeManufacturing": true,
+    "onlyCreditNativeHBMManufacturingAfterConfirmedServerTransaction": true,
+    "noInventedHBMMachineAPIs": true,
+    "neverConsumeOnRolledBackOperation": true,
+    "offlineProductionRequiresExplicitRule": true
+  },
+  "employeeAccess": {
+    "technicianReputation": 25,
+    "operatorReputation": 60,
+    "managerReputation": 75,
+    "requiresSiteContract": true,
+    "canRevokeAfterPolicyViolation": true
+  }
+}

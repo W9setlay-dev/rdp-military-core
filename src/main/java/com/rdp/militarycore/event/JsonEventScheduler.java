@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
+import com.rdp.militarycore.config.StrictJson;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.FactionEventBus;
 import com.rdp.militarycore.events.ArtilleryStrikeEvent;
@@ -27,12 +27,9 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -113,13 +110,12 @@ public final class JsonEventScheduler {
         Map<String, ScheduledEventDefinition> loaded =
                 new LinkedHashMap<String, ScheduledEventDefinition>();
         for (File file : files) {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    new FileInputStream(file), StandardCharsets.UTF_8))) {
-                JsonElement root = new JsonParser().parse(reader);
-                if (!root.isJsonObject()) {
-                    throw new IllegalArgumentException("Root value must be a JSON object.");
-                }
-                ScheduledEventDefinition definition = parseDefinition(root.getAsJsonObject());
+            try {
+                JsonObject root = StrictJson.parseObject(StrictJson.readBytes(file.toPath()), file.getName());
+                JsonElement version = root.get("schemaVersion");
+                ScheduledEventDefinition definition = version != null && version.isJsonPrimitive()
+                        && "2".equals(version.getAsString())
+                        ? LegacyEventMigration.restore(root) : parseDefinition(root);
                 if (loaded.put(definition.getId(), definition) != null) {
                     throw new IllegalArgumentException("Duplicate event id: " + definition.getId());
                 }
@@ -408,7 +404,7 @@ public final class JsonEventScheduler {
                 && worldCount < MAX_ACTIVE_DURATION_EVENTS_PER_WORLD;
     }
 
-    private static ScheduledEventDefinition parseDefinition(JsonObject object) {
+    static ScheduledEventDefinition parseDefinition(JsonObject object) {
         requireOnlyKeys(object, "schemaVersion", "id", "enabled", "triggerPhase", "dimension",
                 "delayTicks", "durationTicks", "spawnType", "spawnOrigin", "faction",
                 "module", "variant", "target", "networkNodes", "networkLinks");

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "logging": {
+    "operationStateTransitions": true,
+    "ownershipTransfers": true,
+    "permissionDenials": true,
+    "adapterFailures": true,
+    "siteStateTransitions": true,
+    "deduplicateRepeatedErrors": true
+  },
+  "metrics": [
+    "active_operations",
+    "queued_operations",
+    "managed_npcs",
+    "managed_vehicles",
+    "unresolved_spawn_tickets",
+    "site_count",
+    "orphan_claims",
+    "adapter_disabled_count",
+    "event_deduplications",
+    "perception_checks_per_tick"
+  ],
+  "adminCommands": [
+    "/faction status",
+    "/faction events",
+    "/faction relations",
+    "/faction site list",
+    "/faction site inspect",
+    "/faction site register",
+    "/faction incident inspect",
+    "/faction adapter status",
+    "/faction config validate",
+    "/faction config reload",
+    "/faction debug budget"
+  ],
+  "commandsRequirePermissionLevel": {
+    "read": 2,
+    "mutation": 4
+  },
+  "atomicReload": {
+    "validateWholeSnapshot": true,
+    "rejectOnAnyError": true,
+    "keepOldConfigIfRejected": true,
+    "doNotRestartActiveInstancesOnReload": true
+  },
+  "healthCheck": {
+    "reportWorldCorruptionAsError": true,
+    "reportFeatureDisabledAsWarning": true,
+    "notAllMixinsAppliedImpliesSuccess": true
+  }
+}

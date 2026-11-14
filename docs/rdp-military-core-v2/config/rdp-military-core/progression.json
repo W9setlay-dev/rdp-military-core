@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "stageRules": [
+    {
+      "id": "rpuc_contractor",
+      "gameStages": [],
+      "minReputation": 25,
+      "minTrust": 10,
+      "grants": [
+        "facility_entry",
+        "basic_work_orders"
+      ]
+    },
+    {
+      "id": "rpuc_technician",
+      "gameStages": [
+        "scp_early"
+      ],
+      "minReputation": 40,
+      "minTrust": 25,
+      "grants": [
+        "industrial_maintenance",
+        "manufacturing_operator"
+      ]
+    },
+    {
+      "id": "rpuc_operator",
+      "gameStages": [
+        "scp_mid"
+      ],
+      "minReputation": 60,
+      "minTrust": 45,
+      "grants": [
+        "vehicle_operator",
+        "advanced_contracts"
+      ]
+    },
+    {
+      "id": "rpuc_site_manager",
+      "gameStages": [
+        "scp_late"
+      ],
+      "minReputation": 75,
+      "minTrust": 60,
+      "grants": [
+        "facility_management",
+        "asset_transfer_requests"
+      ]
+    }
+  ],
+  "revokePrivilegesWhenThresholdLost": true,
+  "stageMissingPolicy": "deny-dependent-grant",
+  "prohibitGrantingGlobalStagesForFactionReputationAlone": true
+}

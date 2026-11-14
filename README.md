@@ -1,5 +1,10 @@
 # RDP Military Core
 
+The v2 implementation branch adds save-scoped simulation data, configuration
+validation, campaign compatibility sources and staged Lab integration. See
+[v2 implementation evidence](docs/rdp-military-core-v2/evidence/IMPLEMENTATION_STATUS.md)
+for current build inputs, runtime status, and outstanding acceptance.
+
 RDP Military Core (`rdp-military-core`, Java package `com.rdp.militarycore`) is a
 Minecraft 1.12.2 Forge mod providing server-authoritative faction ownership,
 relationships, event scheduling, vehicle access rules, and integrations with the
@@ -115,6 +120,10 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 ```
 
 Forge, mappings, and MixinBooter versions are pinned in `gradle.properties`.
+On the v2 branch, also supply `-PcustomNpcsJar` for the Lab's CustomNPCs 4.431
+binary, `-PbetterQuestingJar` for the legacy Better Questing Unofficial 4.3.2
+compile-only API, and `-PrdpCoreJar` for the V3 Core development JAR containing
+`IncidentCompletedEvent` and `PhenomenonAPI`.
 Forge 14.23.5.2847 is the configured development target. The expected output artifact is
 `build/libs/rdp-military-core-1.0.0.jar` after a successful build.
 
