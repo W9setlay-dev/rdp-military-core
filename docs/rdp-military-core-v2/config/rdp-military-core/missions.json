@@ -2,6 +2,20 @@
   "schemaVersion": 2,
   "missionDefinitions": [
     {
+      "id": "rpuc_site_inspection",
+      "owner": "rpuc",
+      "type": "site_inspection",
+      "minReputation": 0,
+      "siteCategories": ["base"],
+      "objectives": ["accept_contract", "inspect_site", "report_result"],
+      "rewards": {
+        "reputation": 4,
+        "trust": 2,
+        "resourceCredits": 3
+      },
+      "cooldownTicks": 12000
+    },
+    {
       "id": "rpuc_facility_repair",
       "owner": "rpuc",
       "type": "work_order",

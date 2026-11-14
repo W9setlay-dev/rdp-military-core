@@ -3,6 +3,8 @@ package com.rdp.militarycore.simulation;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
 import com.rdp.militarycore.faction.FactionRelation;
+import com.rdp.militarycore.config.ConfigSnapshot;
+import com.rdp.militarycore.config.V2ConfigLoader;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -227,6 +229,57 @@ public class SimulationDataTest {
 
     private SimulationData open() {
         return new SimulationData(file());
+    }
+
+    @Test
+    public void inspectionResumesAndSettlesPinnedRewardsOnce() throws IOException {
+        Path profile = world.newFolder("profile").toPath();
+        V2ConfigLoader loader = new V2ConfigLoader(profile);
+        ConfigSnapshot config = loader.reload();
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        MissionContract accepted = data.acceptMission(player, site, config, "rpuc_site_inspection", 10);
+        assertEquals(config.revision, accepted.revision);
+        assertFalse(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 11));
+        try {
+            data.progressMission(player, asset, 12, MissionContract.Phase.INSPECTED);
+            fail("Expected inspection at another site to be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertEquals(MissionContract.Phase.ACCEPTED, data.currentMission(player).phase);
+        }
+        data.progressMission(player, site, 13, MissionContract.Phase.INSPECTED);
+        String source = new String(Files.readAllBytes(java.nio.file.Paths.get(
+                "docs/rdp-military-core-v2/config/rdp-military-core/missions.json")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(profile.resolve("missions.json"), source.replace("\"resourceCredits\": 3", "\"resourceCredits\": 77")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(77, loader.reload().missions.get("rpuc_site_inspection").creditReward);
+        data = open();
+        assertEquals(accepted.id, data.currentMission(player).id);
+        assertEquals(MissionContract.Phase.INSPECTED, data.currentMission(player).phase);
+        assertEquals(MissionContract.Phase.COMPLETED,
+                data.progressMission(player, site, 14, MissionContract.Phase.COMPLETED).phase);
+        data = open();
+        assertNull(data.currentMission(player));
+        assertEquals(3, data.getStanding(player, "rdp:rpuc").credits);
+        assertFalse(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 15));
+        assertTrue(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 12_014));
+    }
+
+    @Test
+    public void inspectionExpiresOrFailsWhenIssuerLosesAuthority() throws IOException {
+        ConfigSnapshot config = new V2ConfigLoader(world.newFolder("profile").toPath()).reload();
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.acceptMission(player, site, config, "rpuc_site_inspection", 10);
+        assertEquals(MissionContract.Phase.EXPIRED,
+                data.progressMission(player, site, 12_010, MissionContract.Phase.INSPECTED).phase);
+        data.acceptMission(player, site, config, "rpuc_site_inspection", 12_011);
+        data.changeFactionStatus("rdp:rpuc", SimulationData.FactionStatus.ACTIVE,
+                SimulationData.FactionStatus.EXTINCT);
+        assertEquals(MissionContract.Phase.FAILED,
+                data.progressMission(player, site, 12_012, MissionContract.Phase.INSPECTED).phase);
+        assertEquals(0, open().getStanding(player, "rdp:rpuc").credits);
     }
 
     private DurableSimulationFile file() {

@@ -8,6 +8,7 @@ import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.world.EscalationTracker;
 import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.MissionContract;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
 import net.darkhax.gamestages.GameStageHelper;
@@ -106,7 +107,15 @@ public final class FactionCommand extends CommandBase {
             return;
         }
         if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {
-            mission(sender, args[1]);
+            if ("status".equals(args[1]) || "survey".equals(args[1])) {
+                mission(sender, args[1]);
+            } else {
+                missionBoard(sender, args);
+            }
+            return;
+        }
+        if (args.length == 3 && "mission".equalsIgnoreCase(args[0])) {
+            missionBoard(sender, args);
             return;
         }
         if (args.length == 2 && "adapter".equalsIgnoreCase(args[0]) && "status".equalsIgnoreCase(args[1])) {
@@ -153,9 +162,77 @@ public final class FactionCommand extends CommandBase {
                     : getListOfStringsMatchingLastWord(args, "validate");
         }
         if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {
-            return getListOfStringsMatchingLastWord(args, "status", "survey");
+            return getListOfStringsMatchingLastWord(args, "status", "survey", "list", "accept",
+                    "inspect", "report", "abandon");
         }
         return Collections.emptyList();
+    }
+
+    private void missionBoard(ICommandSender sender, String[] args) throws CommandException {
+        EntityPlayerMP player = getCommandSenderAsPlayer(sender);
+        WorldServer world = player.getServerWorld();
+        if (player.isSpectator() || !player.isEntityAlive() || !world.isBlockLoaded(player.getPosition())) {
+            throw new CommandException("Mission actions require a living, present player");
+        }
+        SimulationData data = simulation().data();
+        if (data.getReadError() != null) {
+            throw new CommandException(data.getReadError());
+        }
+        SimulationData.Site site = data.findSite(world.provider.getDimension(), player.getPosition());
+        long now = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
+        UUID id = player.getUniqueID();
+        ConfigSnapshot config = core.getV2Config().current();
+        try {
+            if (args.length == 2 && "list".equals(args[1])) {
+                MissionContract active = data.currentMission(id);
+                if (active != null && now < active.deadline) {
+                    send(sender, active.definition + " " + active.phase + " at " + active.site
+                            + " (" + (active.deadline - now) + " ticks remaining)");
+                } else if (site != null && config != null) {
+                    List<String> offers = new ArrayList<>();
+                    for (String definition : config.missions.keySet()) {
+                        if (data.offersMission(id, site, config, definition, now)) {
+                            offers.add(definition);
+                        }
+                    }
+                    send(sender, offers.isEmpty() ? "No available missions at this site." : String.join(", ", offers));
+                } else {
+                    send(sender, "Visit a registered site to find local contracts.");
+                }
+                return;
+            }
+            if (args.length == 3 && "accept".equals(args[1])) {
+                if (site == null || config == null) {
+                    throw new CommandException("Visit a registered site with a valid configuration");
+                }
+                MissionContract mission = data.acceptMission(id, site.id, config, args[2], now);
+                send(sender, "Accepted " + mission.definition + ". Use /faction mission inspect at the site.");
+                return;
+            }
+            if (args.length == 2) {
+                MissionContract.Phase action;
+                switch (args[1]) {
+                    case "inspect":
+                        action = MissionContract.Phase.INSPECTED;
+                        break;
+                    case "report":
+                        action = MissionContract.Phase.COMPLETED;
+                        break;
+                    case "abandon":
+                        action = MissionContract.Phase.ABANDONED;
+                        break;
+                    default:
+                        throw new WrongUsageException("/faction mission <list|accept|inspect|report|abandon>");
+                }
+                MissionContract mission = data.progressMission(id, site == null ? null : site.id, now, action);
+                send(sender, mission.definition + " " + mission.phase
+                        + (mission.phase == MissionContract.Phase.INSPECTED ? ". Use /faction mission report." : "."));
+                return;
+            }
+        } catch (IOException | IllegalArgumentException error) {
+            throw new CommandException("Mission action rejected. " + error.getMessage());
+        }
+        throw new WrongUsageException("/faction mission accept <definition>");
     }
 
     private void lifecycle(ICommandSender sender, String[] args) throws CommandException {

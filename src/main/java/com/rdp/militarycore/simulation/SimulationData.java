@@ -1,6 +1,7 @@
 package com.rdp.militarycore.simulation;
 
 import com.rdp.militarycore.faction.FactionIds;
+import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.faction.FactionRelation;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -345,11 +346,83 @@ public final class SimulationData {
         commit(next, false);
     }
 
+    public MissionContract currentMission(UUID player) {
+        return state.missions.values().stream()
+                .filter(mission -> mission.player.equals(player) && mission.isOpen())
+                .findFirst().orElse(null);
+    }
+
+    public boolean offersMission(UUID player, Site site, ConfigSnapshot config, String definition, long now) {
+        ConfigSnapshot.Mission rules = config.missions.get(definition);
+        ConfigSnapshot.Facility facility = config.facilities.get(site.archetype);
+        if (rules == null || facility == null || !MissionContract.supports(rules) || !canOperate(site)
+                || !site.owner.equals("rdp:" + rules.owner) || !rules.siteCategories.contains(facility.category)
+                || getStanding(player, site.owner).reputation < rules.minimumReputation) {
+            return false;
+        }
+        return state.missions.values().stream().noneMatch(mission -> mission.player.equals(player)
+                && ((mission.isOpen() && now < mission.deadline)
+                || (mission.phase == MissionContract.Phase.COMPLETED && mission.site.equals(site.id)
+                && mission.definition.equals(definition) && now - mission.changedAt < mission.cooldown)));
+    }
+
+    public MissionContract acceptMission(UUID player, UUID siteId, ConfigSnapshot config, String definition, long now)
+            throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        if (!offersMission(player, site, config, definition, now)) {
+            throw new IllegalArgumentException("Mission is unavailable at this site");
+        }
+        State next = new State(state);
+        MissionContract expired = currentMission(player);
+        if (expired != null) {
+            next.missions.put(expired.id, expired.advance(MissionContract.Phase.EXPIRED, now));
+        }
+        MissionContract mission = new MissionContract(player, site, definition, config.revision,
+                config.missions.get(definition), now);
+        next.missions.put(mission.id, mission);
+        commit(next, false);
+        return mission;
+    }
+
+    public MissionContract progressMission(UUID player, UUID presentSite, long now, MissionContract.Phase action)
+            throws IOException {
+        requireWritable();
+        MissionContract mission = currentMission(player);
+        if (mission == null) {
+            throw new IllegalArgumentException("No active mission");
+        }
+        Site site = requireSite(mission.site);
+        MissionContract.Phase nextPhase;
+        if (now >= mission.deadline) {
+            nextPhase = MissionContract.Phase.EXPIRED;
+        } else if (action == MissionContract.Phase.ABANDONED) {
+            nextPhase = action;
+        } else if (!mission.faction.equals(site.owner) || !canOperate(site)) {
+            nextPhase = MissionContract.Phase.FAILED;
+        } else if (mission.site.equals(presentSite)
+                && ((action == MissionContract.Phase.INSPECTED && mission.phase == MissionContract.Phase.ACCEPTED)
+                || (action == MissionContract.Phase.COMPLETED && mission.phase == MissionContract.Phase.INSPECTED))) {
+            nextPhase = action;
+        } else {
+            throw new IllegalArgumentException("Visit the assigned site and complete the current objective");
+        }
+        State next = new State(state);
+        MissionContract moved = mission.advance(nextPhase, now);
+        next.missions.put(mission.id, moved);
+        if (nextPhase == MissionContract.Phase.COMPLETED) {
+            applySettlement(next, site, new Receipt(mission.id, player, site.id, site.owner, 0,
+                    mission.reputation, mission.trust, mission.credits));
+        }
+        commit(next, false);
+        LOGGER.info("Military mission {} at site {} moved from {} to {}", mission.id, site.id, mission.phase, nextPhase);
+        return moved;
+    }
+
     /** Completes one server-validated contract. The supplied UUID identifies its instance. */
     public Completion completeContract(UUID contract, UUID player, UUID siteId, String faction,
                                        int stockDebit, int reputation, int trust, int credits) throws IOException {
         requireWritable();
-        String key = standingKey(player, faction);
         Receipt receipt = new Receipt(contract, player, siteId, faction, stockDebit, reputation, trust, credits);
         Receipt prior = state.receipts.get(contract);
         if (prior != null) {
@@ -365,17 +438,26 @@ public final class SimulationData {
         if (site.stock < stockDebit) {
             return Completion.INSUFFICIENT_STOCK;
         }
-        Standing old = getStanding(player, faction);
         State next = new State(state);
-        next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, site.owner,
-                site.stock - stockDebit, site.condition));
-        next.standings.put(key, new Standing(clamp(old.reputation + reputation), clamp(old.trust + trust),
-                Math.addExact(old.credits, credits)));
-        next.receipts.put(contract, receipt);
-        commit(next, true);
+        applySettlement(next, site, receipt);
+        commit(next, stockDebit > 0);
         LOGGER.info("Settled contract {} for player {} at site {} in dimension {}", contract, player,
                 siteId, site.bounds.dimension);
         return Completion.APPLIED;
+    }
+
+    private void applySettlement(State next, Site site, Receipt receipt) {
+        Standing old = getStanding(receipt.player, receipt.faction);
+        if (receipt.debit > 0) {
+            next.sites.put(site.id, new Site(site.id, site.bounds, site.archetype, site.owner,
+                    site.stock - receipt.debit, site.condition));
+        }
+        next.standings.put(standingKey(receipt.player, receipt.faction),
+                new Standing(clamp(old.reputation + receipt.reputation), clamp(old.trust + receipt.trust),
+                        Math.addExact(old.credits, receipt.credits)));
+        if (next.receipts.putIfAbsent(receipt.id, receipt) != null) {
+            throw new IllegalArgumentException("Mission reward receipt already exists");
+        }
     }
 
     private void requireWritable() throws IOException {
@@ -610,6 +692,7 @@ public final class SimulationData {
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
         final Map<String, FactionStatus> factionStatuses = new TreeMap<>();
         final Map<UUID, SiteIncident> siteIncidents = new TreeMap<>();
+        final Map<UUID, MissionContract> missions = new TreeMap<>();
         final Map<String, String> civilizationPhases = new TreeMap<>();
         long harvestTick;
         long floodRevision;
@@ -626,6 +709,7 @@ public final class SimulationData {
             operations.putAll(old.operations);
             factionStatuses.putAll(old.factionStatuses);
             siteIncidents.putAll(old.siteIncidents);
+            missions.putAll(old.missions);
             civilizationPhases.putAll(old.civilizationPhases);
             harvestTick = old.harvestTick;
             floodRevision = old.floodRevision;
@@ -671,7 +755,8 @@ public final class SimulationData {
             if (sites.size() > MAX_RECORDS || assets.size() > MAX_RECORDS
                     || standings.size() > MAX_RECORDS || receipts.size() > MAX_RECORDS
                     || relations.size() > MAX_RECORDS || operations.size() > MAX_RECORDS
-                    || factionStatuses.size() > MAX_RECORDS || siteIncidents.size() > MAX_RECORDS) {
+                    || factionStatuses.size() > MAX_RECORDS || siteIncidents.size() > MAX_RECORDS
+                    || missions.size() > MAX_RECORDS) {
                 throw new IOException("Military simulation record limit reached");
             }
             NBTTagCompound root = new NBTTagCompound();
@@ -717,6 +802,9 @@ public final class SimulationData {
             NBTTagList incidentRows = new NBTTagList();
             siteIncidents.values().forEach(incident -> incidentRows.appendTag(incident.write()));
             root.setTag("SiteIncidents", incidentRows);
+            NBTTagList missionRows = new NBTTagList();
+            missions.values().forEach(mission -> missionRows.appendTag(mission.write()));
+            root.setTag("MissionContracts", missionRows);
             if (!civilizationPhases.isEmpty()) {
                 NBTTagCompound phases = new NBTTagCompound();
                 phases.setString("Harvest", civilizationPhases.get("harvest"));
@@ -811,6 +899,23 @@ public final class SimulationData {
                         throw new IllegalArgumentException("Site incident references a missing site " + incident.id);
                     }
                     putUnique(loaded.siteIncidents, incident.id, incident);
+                }
+                if (root.hasKey("MissionContracts")) {
+                    NBTTagList missionRows = requireList(root, "MissionContracts");
+                    java.util.Set<UUID> activePlayers = new java.util.HashSet<>();
+                    for (int i = 0; i < missionRows.tagCount(); i++) {
+                        MissionContract mission = MissionContract.read(missionRows.getCompoundTagAt(i));
+                        Receipt receipt = loaded.receipts.get(mission.id);
+                        if (!loaded.sites.containsKey(mission.site)
+                                || (mission.isOpen() && !activePlayers.add(mission.player))
+                                || (mission.phase == MissionContract.Phase.COMPLETED) != (receipt != null)
+                                || (receipt != null && !receipt.write().equals(new Receipt(mission.id,
+                                mission.player, mission.site, mission.faction, 0, mission.reputation,
+                                mission.trust, mission.credits).write()))) {
+                            throw new IllegalArgumentException("Invalid mission and receipt relationship " + mission.id);
+                        }
+                        putUnique(loaded.missions, mission.id, mission);
+                    }
                 }
                 if (root.hasKey("CivilizationPhases")) {
                     NBTTagCompound phases = root.getCompoundTag("CivilizationPhases");
