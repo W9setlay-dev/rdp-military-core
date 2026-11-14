@@ -133,15 +133,67 @@ public final class V2ConfigLoader {
         JsonObject simulation = core.getAsJsonObject("simulation");
         int dimensions = integer(simulation, "maxActiveOperationsPerDimension", 1, 512);
         int global = integer(simulation, "maxActiveOperationsGlobal", dimensions, 2048);
-        validateReferences(docs, factionRows);
-        Map<String, String> siteOwners = new TreeMap<>();
-        for (Map.Entry<String, JsonObject> site : index(docs.get("facilities.json"), "siteArchetypes").entrySet()) {
-            siteOwners.put(site.getKey(), requiredString(site.getValue(), "faction"));
-        }
-        return new ConfigSnapshot(revision, factions, aliases, siteOwners, initialRelations(docs.get("relationships.json")),
+        Map<String, ConfigSnapshot.Facility> facilities = facilities(docs, factionRows);
+        Set<String> categories = facilities.values().stream().map(facility -> facility.category)
+                .collect(Collectors.toSet());
+        Map<String, ConfigSnapshot.Mission> missions = missions(docs, factionRows, categories);
+        validateReferences(docs, factionRows, facilities, categories);
+        return new ConfigSnapshot(revision, factions, aliases, facilities, missions,
+                initialRelations(docs.get("relationships.json")),
                 integer(simulation, "ticksPerStrategicUpdate", 1, 144_000),
                 integer(simulation, "ticksPerTacticalUpdate", 1, 144_000),
                 global, dimensions, integer(simulation, "maxEventQueueEntries", global, 16_384));
+    }
+
+    private static Map<String, ConfigSnapshot.Facility> facilities(Map<String, JsonObject> docs,
+            Map<String, JsonObject> factions) throws IOException {
+        Set<String> resources = uniqueStrings(docs.get("economy.json"), "abstractResources");
+        Map<String, ConfigSnapshot.Facility> result = new TreeMap<>();
+        for (Map.Entry<String, JsonObject> entry : index(docs.get("facilities.json"), "siteArchetypes").entrySet()) {
+            JsonObject row = entry.getValue();
+            List<String> required = orderedStrings(row, "requiredResources");
+            if (!resources.containsAll(required)) {
+                throw new IOException("Unknown required resource for facility " + entry.getKey());
+            }
+            result.put(entry.getKey(), new ConfigSnapshot.Facility(reference(row, "faction", factions),
+                    id(requiredString(row, "category")), orderedStrings(row, "services"), required,
+                    integer(row, "personnelSlots", 0, 256), integer(row, "assetSlots", 0, 64),
+                    row.get("supportsCapture").getAsBoolean()));
+        }
+        return result;
+    }
+
+    private static Map<String, ConfigSnapshot.Mission> missions(Map<String, JsonObject> docs,
+            Map<String, JsonObject> factions, Set<String> categories) throws IOException {
+        Map<String, ConfigSnapshot.Mission> result = new TreeMap<>();
+        for (Map.Entry<String, JsonObject> entry : index(docs.get("missions.json"), "missionDefinitions").entrySet()) {
+            JsonObject row = entry.getValue();
+            List<String> allowed = orderedStrings(row, "siteCategories");
+            List<String> objectives = orderedStrings(row, "objectives");
+            if (objectives.isEmpty() || allowed.isEmpty() || !categories.containsAll(allowed)) {
+                throw new IOException("Invalid objectives or site categories for mission " + entry.getKey());
+            }
+            JsonObject rewards = row.getAsJsonObject("rewards");
+            result.put(entry.getKey(), new ConfigSnapshot.Mission(reference(row, "owner", factions),
+                    id(requiredString(row, "type")), integer(row, "minReputation", -100, 100), allowed, objectives,
+                    integer(rewards, "reputation", -100, 100), integer(rewards, "trust", -100, 100),
+                    integer(rewards, "resourceCredits", 0, Integer.MAX_VALUE),
+                    integer(row, "cooldownTicks", 0, 144_000)));
+        }
+        return result;
+    }
+
+    private static List<String> orderedStrings(JsonObject row, String field) throws IOException {
+        List<String> ordered = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (JsonElement value : row.getAsJsonArray(field)) {
+            String member = id(value.getAsString());
+            if (!seen.add(member)) {
+                throw new IOException("Duplicate " + field + " entry " + member);
+            }
+            ordered.add(member);
+        }
+        return ordered;
     }
 
     private static Map<String, FactionRelation> initialRelations(JsonObject relationships) {
@@ -165,20 +217,12 @@ public final class V2ConfigLoader {
         return result;
     }
 
-    private static void validateReferences(Map<String, JsonObject> docs, Map<String, JsonObject> factions)
-            throws IOException {
-        Map<String, JsonObject> facilities = index(docs.get("facilities.json"), "siteArchetypes");
+    private static void validateReferences(Map<String, JsonObject> docs, Map<String, JsonObject> factions,
+            Map<String, ConfigSnapshot.Facility> facilities, Set<String> categories) throws IOException {
         Map<String, JsonObject> groups = index(docs.get("entity_bindings.json"), "spawnGroups");
         Map<String, JsonObject> entities = index(docs.get("entity_bindings.json"), "bindings");
         Map<String, JsonObject> operations = index(docs.get("operations.json"), "operationTemplates");
         Map<String, JsonObject> adapters = index(docs.get("integrations.json"), "adapters");
-        Set<String> categories = new HashSet<>();
-        for (JsonObject row : facilities.values()) {
-            reference(row, "faction", factions);
-            categories.add(requiredString(row, "category"));
-            integer(row, "personnelSlots", 0, 256);
-            integer(row, "assetSlots", 0, 64);
-        }
         for (JsonObject row : groups.values()) {
             reference(row, "faction", factions);
             reference(row, "bindingId", entities);
@@ -241,14 +285,6 @@ public final class V2ConfigLoader {
             }
             integer(row, "maxDurationTicks", 1, 144_000);
             integer(row, "cooldownTicks", 0, 144_000);
-        }
-        for (JsonObject row : index(docs.get("missions.json"), "missionDefinitions").values()) {
-            reference(row, "owner", factions);
-            if (uniqueStrings(row, "objectives").isEmpty()
-                    || !categories.containsAll(uniqueStrings(row, "siteCategories"))) {
-                throw new IOException("Invalid objectives or site categories for mission " + row.get("id"));
-            }
-            integer(row, "minReputation", -100, 100);
         }
         for (JsonObject row : index(docs.get("responses.json"), "policies").values()) {
             reference(row, "faction", factions);

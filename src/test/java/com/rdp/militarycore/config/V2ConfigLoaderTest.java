@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 
 import static org.junit.Assert.*;
 
@@ -54,6 +55,46 @@ public class V2ConfigLoaderTest {
                 .replace("\"maxPerSite\": 2", "\"maxPerSite\": 2, \"unknown\":2")
                 .getBytes(StandardCharsets.UTF_8));
         assertRejected(loader, original, "unknown");
+    }
+
+    @Test
+    public void facilityAndMissionSnapshotsPreserveResolvedInputsAcrossReload() throws IOException {
+        Path root = profile.getRoot().toPath();
+        V2ConfigLoader loader = new V2ConfigLoader(root);
+        ConfigSnapshot original = loader.reload();
+        ConfigSnapshot.Facility facility = original.facilities.get("rpuc_forward_base");
+        assertEquals("rpuc", facility.owner);
+        assertEquals("base", facility.category);
+        assertEquals(Arrays.asList("rest", "repair", "mission_board"), facility.services);
+        assertEquals(4, facility.assetSlots);
+
+        ConfigSnapshot.Mission repair = original.missions.get("rpuc_facility_repair");
+        assertEquals(Arrays.asList("accept_contract", "visit_facility", "complete_repair_checks", "report_result"),
+                repair.objectives);
+        assertEquals(15, repair.minimumReputation);
+        assertEquals(8, repair.reputationReward);
+        assertEquals(24_000, repair.cooldownTicks);
+        Files.write(root.resolve("missions.json"), bundledSource("missions.json")
+                .replace("\"reputation\": 8", "\"reputation\": 9").getBytes(StandardCharsets.UTF_8));
+        ConfigSnapshot replacement = loader.reload();
+        assertNotEquals(original.revision, replacement.revision);
+        assertEquals(9, replacement.missions.get("rpuc_facility_repair").reputationReward);
+        assertEquals(8, repair.reputationReward);
+    }
+
+    @Test
+    public void rejectsUnresolvedFacilityResourcesAndInvalidMissionRewards() throws IOException {
+        Path root = profile.getRoot().toPath();
+        V2ConfigLoader loader = new V2ConfigLoader(root);
+        ConfigSnapshot original = loader.reload();
+        Path facilities = root.resolve("facilities.json");
+        Files.write(facilities, bundledSource("facilities.json")
+                .replace("\"energy\"", "\"unknown_resource\"").getBytes(StandardCharsets.UTF_8));
+        assertRejected(loader, original, "Unknown required resource");
+        Files.delete(facilities);
+        Files.write(root.resolve("missions.json"), bundledSource("missions.json")
+                .replace("\"resourceCredits\": 12", "\"resourceCredits\": -1").getBytes(StandardCharsets.UTF_8));
+        assertRejected(loader, original, "resourceCredits");
     }
 
     private static void assertRejected(V2ConfigLoader loader, ConfigSnapshot original, String diagnostic)

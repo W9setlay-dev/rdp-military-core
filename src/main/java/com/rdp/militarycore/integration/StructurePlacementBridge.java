@@ -99,12 +99,15 @@ public final class StructurePlacementBridge {
                 || !tag.hasKey("dimension", 3) || tag.getInteger("dimension") != dimension) {
             throw new IllegalArgumentException("Invalid farmstead receipt identity");
         }
+        ConfigSnapshot.Facility facility = config.facilities.get("civilian_shelter");
+        if (facility == null || !"civilian_settlements".equals(facility.owner)) {
+            return null;
+        }
         SiteBounds bounds = new SiteBounds(dimension, position(tag, "min"), position(tag, "max"));
         NBTTagList markers = tag.getTagList("markers", 10);
         for (int i = 0; i < markers.tagCount(); i++) {
             NBTTagCompound marker = markers.getCompoundTagAt(i);
-            if ("minecraft:bookshelf".equals(marker.getString("id")) && bounds.contains(position(marker, "pos"))
-                    && "civilian_settlements".equals(config.siteOwners.get("civilian_shelter"))) {
+            if ("minecraft:bookshelf".equals(marker.getString("id")) && bounds.contains(position(marker, "pos"))) {
                 UUID id = tag.getUniqueId("structure");
                 return new SimulationData.Site(id, bounds, "civilian_shelter", "rdp:civilian_settlements", 0);
             }

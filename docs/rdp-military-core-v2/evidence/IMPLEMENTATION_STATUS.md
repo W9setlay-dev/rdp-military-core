@@ -74,6 +74,25 @@ Observed rows come from the November 13 crash report and match by filename.
   See `asset-reconcile-stdout.log` and `asset-reconcile-threads.txt` in the disposable
   profile. The rebuilt artifact includes the subsequent vanilla dimension-transfer check.
 
+### Slice 2 facility and mission configuration
+
+- `config/ConfigSnapshot.java` and `config/V2ConfigLoader.java` now publish immutable
+  facility and mission definitions with ordered objectives. Facility records expose
+  services, resource requirements, capacity and capture policy. Mission records expose
+  eligibility, rewards and cooldowns. Facility resources and mission categories must
+  resolve before either definition set is published. Admin site registration and the
+  farmstead receipt consumer now read the typed facility definition.
+- **PASS (development build)** `gradlew.bat test build --offline --no-daemon --max-workers=1
+  '-Dorg.gradle.jvmargs=-Xmx512m'` with the eight pinned JAR inputs passed 90 tests in 32
+  suites on Temurin 8u502. `V2ConfigLoaderTest` checks ordered objectives, snapshot
+  retention and the rejection of bad resource references and negative credit rewards.
+  Workspace build SHA-256 `0037FD10BCD7E63FC79579AB65DAB35B0F8525F1F7E3BF1D7035CD54D1506227`.
+  That workspace build also contains two preexisting cosmetic changes in the tamper and
+  helicopter classes, which are outside the configuration commit.
+- Existing JSON and save schemas are unchanged. This change has no external API bindings,
+  durable contract state or live performance measurements. A started contract still needs
+  to carry the resolved inputs and configuration revision across a save restart.
+
 ## Staging and rollback
 
 Build with the exact JAR inputs above, plus the compatible campaign Core development API,

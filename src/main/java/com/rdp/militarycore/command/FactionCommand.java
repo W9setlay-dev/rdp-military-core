@@ -192,8 +192,8 @@ public final class FactionCommand extends CommandBase {
             ConfigSnapshot config = core.getV2Config().current();
             if (config == null) throw new CommandException("Load a valid v2 configuration first");
             if ("register".equals(action) && args.length == 10) {
-                String owner = config.siteOwners.get(args[2]);
-                if (owner == null) throw new CommandException("Unknown site archetype");
+                ConfigSnapshot.Facility facility = config.facilities.get(args[2]);
+                if (facility == null) throw new CommandException("Unknown site archetype");
                 int dimension = Integer.parseInt(args[3]);
                 WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dimension);
                 if (world == null || world.getMinecraftServer() != server) {
@@ -208,7 +208,7 @@ public final class FactionCommand extends CommandBase {
                 UUID id = UUID.nameUUIDFromBytes(("admin/" + dimension + "/" + bounds.min + "/" + bounds.max)
                         .getBytes(StandardCharsets.UTF_8));
                 SimulationData.Registration result = data.registerSite(new SimulationData.Site(id, bounds,
-                        args[2], "rdp:" + owner, 0));
+                        args[2], "rdp:" + facility.owner, 0));
                 LOGGER.info("Site registration by {} for {} in dimension {} returned {}", sender.getName(),
                         id, dimension, result);
                 send(sender, "Site " + id + " " + result);
