@@ -1,0 +1,12 @@
+# Military Core V3 overhaul candidate
+
+This is a partial implementation for a disposable instance. The exact Lab runtime and compile dependency paths are recorded in the runtime audit.
+
+1. Build with Java 8 and the ForgeGradle wrapper. Run `test reobfJar --offline --no-daemon --max-workers=1` with the existing pinned input properties from the repository README. Add `-I` and the military-campaign local cache init script if required.
+2. Use `Preflight-RDPMilitaryV3.ps1` to fingerprint the live source read-only. Copy the physically resolved instance into a new ordinary directory named `RDP-V3-Military-Staging-<suffix>`, omitting live saves and logs. Use a test world.
+3. Place the reobfuscated Military JAR and `profiles/*.json` beside `artifacts.json`. Populate the manifest arrays `jars` and `profiles` with each exact filename or profile name and its SHA-256. Include the installed Core and Rewriter only if replacing the pinned pair.
+4. Run `Stage-RDPMilitaryV3.ps1 -StageInstance <clone> -PackageDir <package> -BackupDir <new-backup>` to preview. Add `-Apply` on a save-free clone. The default profile is balanced post-Harvest. These profiles configure local access notices. The wider reference event catalog still needs executors.
+5. Run `/faction config validate`, `/faction doctor` and `/faction native capabilities`. For a legacy fixture, use `/faction config migrate-save dry-run` followed by `apply` against a disposable copy. Wait for the command acknowledgment before issuing another mutation.
+6. Inspect a site with `/faction site describe <uuid>`. Define a disjoint subzone with `/faction site zone <site> <kind> <minX> <minY> <minZ> <maxX> <maxY> <maxZ>`. Inspect an action with `/faction access explain <action> <x> <y> <z>`. Grant or revoke an action with `/faction access <grant|revoke> <site> <player> <action> [zone]`.
+7. Bind an exact live native UUID using `/faction entity preview <entity> <site> <role>`, then `/faction entity bind <entity> <site> <role>`. Use `/faction entity explain <entity>` to reproduce the stored attribution. A native actor without a receipt or bind remains outside this registry.
+8. Shut down the clone before rollback. Keep an independent copy of the test save. The current rollback script restores JAR and profile hashes and refuses a populated saves directory. Pair the restored binaries with a matching original fixture before reopening. Full transactional save rollback and a dedicated-server package remain open.

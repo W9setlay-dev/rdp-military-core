@@ -4,9 +4,10 @@ import com.norwood.mcheli.aircraft.MCH_EntityAircraft;
 import com.norwood.mcheli.aircraft.MCH_EntityHitBox;
 import com.norwood.mcheli.aircraft.MCH_EntitySeat;
 import com.rdp.militarycore.FactionCore;
-import com.rdp.militarycore.faction.FactionRelation;
-import com.rdp.militarycore.player.FactionPlayerCapability;
-import com.rdp.militarycore.integration.GameStagesBridge;
+import com.rdp.militarycore.claims.SiteAction;
+import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
@@ -24,12 +25,10 @@ public final class VehicleAccessHandler {
     public static final String REQUIRED_STAGE = "vehicle_access";
 
     private final FactionCore core;
-    private final TamperDetectionHandler tamperDetection;
     private String mcheliHealth = "MISSING";
 
-    public VehicleAccessHandler(FactionCore core, TamperDetectionHandler tamperDetection) {
+    public VehicleAccessHandler(FactionCore core) {
         this.core = Objects.requireNonNull(core, "core");
-        this.tamperDetection = Objects.requireNonNull(tamperDetection, "tamperDetection");
     }
 
     public void resolveOptionalVehicles() {
@@ -68,17 +67,17 @@ public final class VehicleAccessHandler {
         if (player.world != vehicle.world) {
             return;
         }
-        String actorFactionId = FactionPlayerCapability.get(player).getFactionId();
-        boolean hasStage = GameStagesBridge.hasStage(player, REQUIRED_STAGE);
-        FactionRelation relation = actorFactionId == null ? null
-                : core.getRelation(actorFactionId, ownerId.toString());
-        if (VehicleAccessPolicy.isAuthorized(actorFactionId, ownerId.toString(),
-                relation, hasStage)) {
+        SimulationRuntime runtime = core.getSimulation();
+        SimulationData.Asset asset = runtime == null ? null : runtime.activeAsset(vehicle);
+        if (asset != null && !(player instanceof FakePlayer)
+                && runtime.data().hasSiteGrant(asset.siteId, player.getUniqueID(), SiteAction.USE_VEHICLE)
+                && ownerId.toString().equals(runtime.data().getSite(asset.siteId).owner)) {
             return;
         }
 
         event.setCanceled(true);
-        tamperDetection.detonateForVehicle(player, vehicle, ownerId.toString());
+        core.getSiteAuthorization().report(player, (WorldServer) player.world, vehicle.getPosition(),
+                SiteAction.USE_VEHICLE, "Faction vehicle " + ownerId + " requires USE_VEHICLE permission");
     }
 
     private static final class McHeliVehicles {

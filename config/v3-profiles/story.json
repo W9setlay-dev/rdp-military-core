@@ -1,0 +1,6 @@
+{
+  "schema_version": 3,
+  "profile": "story",
+  "notice_cooldown_ticks": 1800,
+  "notice_lifetime_ticks": 200
+}

@@ -1,0 +1,6 @@
+{
+  "schema_version": 3,
+  "profile": "balanced-post-harvest",
+  "notice_cooldown_ticks": 1200,
+  "notice_lifetime_ticks": 200
+}

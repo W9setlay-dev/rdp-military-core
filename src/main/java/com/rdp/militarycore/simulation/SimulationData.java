@@ -2,7 +2,9 @@ package com.rdp.militarycore.simulation;
 
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.config.ConfigSnapshot;
+import com.rdp.militarycore.config.V3Profile;
 import com.rdp.militarycore.faction.FactionRelation;
+import com.rdp.militarycore.claims.SiteAction;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.math.BlockPos;
@@ -18,6 +20,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 
 /**
  * Save-scoped ownership and transaction records. Access is confined to the owning server
@@ -32,6 +36,7 @@ public final class SimulationData {
     public enum Registration { CREATED, REPLAYED, CONFLICT }
     public enum Completion { APPLIED, REPLAYED, INSUFFICIENT_STOCK }
     public enum SiteCondition { PLACED, DAMAGED, CONTESTED, EVACUATED, ABANDONED, CAPTURED, RESTORED, DESTROYED }
+    public enum ZoneKind { PERIMETER, PUBLIC, STAFF, COMMAND, POWER, WAREHOUSE, HANGAR, HAZARD }
     public enum FactionStatus { ACTIVE, DEGRADED, FRAGMENTED, REMNANT, EXTINCT }
 
     public boolean canUseSite(UUID siteId) {
@@ -39,11 +44,19 @@ public final class SimulationData {
         return site != null && canOperate(site);
     }
 
+    public boolean serviceAvailable(UUID siteId) {
+        Site site = state.sites.get(siteId);
+        return site != null && canOperate(site) && site.condition != SiteCondition.DAMAGED;
+    }
+
     private final DurableSimulationFile file;
     private final Thread owner = Thread.currentThread();
     private State state = new State();
     private String readError;
     private boolean migrationRequired;
+    private boolean preparing;
+    private State prepared;
+    private boolean writePending;
 
     SimulationData(DurableSimulationFile file) {
         this.file = file;
@@ -68,6 +81,101 @@ public final class SimulationData {
 
     public boolean requiresMigration() {
         return migrationRequired;
+    }
+
+    @FunctionalInterface
+    public interface Mutation<T> {
+        T apply() throws IOException;
+    }
+
+    /** Prepares one immutable snapshot on the server, then publishes it after the writer acknowledges it. */
+    <T> CompletableFuture<T> submit(Mutation<T> mutation, Executor writer, Executor publisher) {
+        return submit(mutation, writer, publisher, false);
+    }
+
+    private <T> CompletableFuture<T> submit(Mutation<T> mutation, Executor writer, Executor publisher,
+                                            boolean allowMigration) {
+        CompletableFuture<T> result = new CompletableFuture<>();
+        if (writePending || preparing) {
+            result.completeExceptionally(new IOException("Military snapshot write is pending; retry after acknowledgment"));
+            return result;
+        }
+        try {
+            requireOwner();
+            if (migrationRequired && !allowMigration) {
+                throw new IOException("Apply the V2 migration before submitting transactions");
+            }
+            preparing = true;
+            T value;
+            try {
+                value = mutation.apply();
+            } finally {
+                preparing = false;
+            }
+            State next = prepared;
+            prepared = null;
+            if (next == null) {
+                result.complete(value);
+            } else {
+                writePending = true;
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        file.replace(next.write());
+                    } catch (IOException error) {
+                        throw new java.util.concurrent.CompletionException(error);
+                    }
+                }, writer).whenCompleteAsync((ignored, failure) -> {
+                    writePending = false;
+                    if (failure == null) {
+                        state = next;
+                        result.complete(value);
+                    } else {
+                        LOGGER.error("Military transaction failed before publishing {}", file, failure);
+                        result.completeExceptionally(failure);
+                    }
+                }, publisher);
+            }
+        } catch (IOException | RuntimeException failure) {
+            prepared = null;
+            writePending = false;
+            result.completeExceptionally(failure);
+        }
+        return result;
+    }
+
+    boolean isWritePending() {
+        return writePending;
+    }
+
+    int reconcileAssets(Map<UUID, Integer> active, Map<UUID, Integer> absent, Map<UUID, Integer> retired)
+            throws IOException {
+        requireWritable();
+        State next = new State(state);
+        int changes = 0;
+        for (Map.Entry<UUID, Integer> row : retired.entrySet()) {
+            changes += reconcileAsset(next, row.getKey(), row.getValue(), AssetState.RETIRED);
+        }
+        for (Map.Entry<UUID, Integer> row : active.entrySet()) {
+            changes += reconcileAsset(next, row.getKey(), row.getValue(), AssetState.ACTIVE);
+        }
+        for (Map.Entry<UUID, Integer> row : absent.entrySet()) {
+            if (!active.containsKey(row.getKey())) {
+                changes += reconcileAsset(next, row.getKey(), row.getValue(), AssetState.UNLOADED);
+            }
+        }
+        if (changes != 0) commit(next, false);
+        return changes;
+    }
+
+    private static int reconcileAsset(State next, UUID id, int dimension, AssetState status) {
+        Asset prior = next.assets.get(id);
+        if (prior == null || prior.status == AssetState.RETIRED
+                || (prior.status == status && prior.dimension == dimension)
+                || (status == AssetState.UNLOADED
+                && (prior.status != AssetState.ACTIVE || prior.dimension != dimension))) return 0;
+        next.assets.put(id, new Asset(id, prior.siteId, dimension, status, prior.registryId,
+                prior.owner, prior.role, prior.operator));
+        return 1;
     }
 
     public String civilizationPhase(String phenomenon) {
@@ -116,6 +224,17 @@ public final class SimulationData {
         return true;
     }
 
+    CompletableFuture<Boolean> submitMigration(Executor writer, Executor publisher) {
+        if (!migrationRequired) return CompletableFuture.completedFuture(false);
+        return submit(() -> {
+            commit(new State(state), false);
+            return true;
+        }, writer, publisher, true).thenApply(applied -> {
+            migrationRequired = false;
+            return applied;
+        });
+    }
+
     public List<Site> getSites() {
         return Collections.unmodifiableList(new ArrayList<>(state.sites.values()));
     }
@@ -159,6 +278,99 @@ public final class SimulationData {
         return state.assets.get(entityId);
     }
 
+    public List<Asset> getAssets() {
+        return Collections.unmodifiableList(new ArrayList<>(state.assets.values()));
+    }
+
+    public boolean bindAsset(UUID entityId, UUID siteId, int dimension, String registryId,
+                             String role, UUID operator) throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        if (site.bounds.dimension != dimension || !canOperate(site)) {
+            throw new IllegalArgumentException("Binding requires an operating site in the entity's dimension");
+        }
+        Asset prior = state.assets.get(entityId);
+        if (prior != null) {
+            throw new IllegalArgumentException("Entity UUID already has a Military record");
+        }
+        State next = new State(state);
+        next.assets.put(entityId, new Asset(entityId, siteId, dimension, AssetState.ACTIVE,
+                registryId, site.owner, role, operator));
+        commit(next, false);
+        return true;
+    }
+
+    public boolean hasSiteGrant(UUID siteId, UUID playerId, SiteAction action) {
+        return hasSiteGrant(siteId, playerId, action, null);
+    }
+
+    public boolean hasSiteGrant(UUID siteId, UUID playerId, SiteAction action, UUID zone) {
+        Site site = state.sites.get(siteId);
+        return site != null && state.siteGrants.containsKey(grantKey(site, playerId, action, zone));
+    }
+
+    public boolean setSiteGrant(UUID siteId, UUID playerId, SiteAction action, boolean allowed)
+            throws IOException {
+        return setSiteGrant(siteId, playerId, action, null, allowed);
+    }
+
+    public boolean setSiteGrant(UUID siteId, UUID playerId, SiteAction action, UUID zone, boolean allowed)
+            throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        if (zone != null && !site.id.equals(getZone(zone).site)) {
+            throw new IllegalArgumentException("Zone belongs to another site");
+        }
+        String key = grantKey(site, playerId, action, zone);
+        if (state.siteGrants.containsKey(key) == allowed) {
+            return false;
+        }
+        State next = new State(state);
+        if (allowed) {
+            next.siteGrants.put(key, new SiteGrant(siteId, playerId, site.owner, action, zone));
+        } else {
+            next.siteGrants.remove(key);
+        }
+        commit(next, false);
+        return true;
+    }
+
+    private static String grantKey(Site site, UUID player, SiteAction action, UUID zone) {
+        return site.id + "/" + site.owner + "/" + player + "/" + action.name() + "/" + zone;
+    }
+
+    public Zone findZone(UUID site, BlockPos position) {
+        for (Zone zone : state.zones.getOrDefault(site, Collections.emptyList())) {
+            if (zone.bounds.contains(position)) return zone;
+        }
+        return null;
+    }
+
+    public Zone getZone(UUID id) {
+        for (List<Zone> zones : state.zones.values()) {
+            for (Zone zone : zones) {
+                if (zone.id.equals(id)) return zone;
+            }
+        }
+        throw new IllegalArgumentException("Unknown zone " + id);
+    }
+
+    public List<Zone> getZones(UUID site) {
+        return state.zones.getOrDefault(site, Collections.emptyList());
+    }
+
+    public UUID registerZone(UUID siteId, ZoneKind kind, SiteBounds bounds) throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        Zone zone = new Zone(siteId, kind, bounds);
+        List<Zone> previous = getZones(siteId);
+        if (previous.stream().anyMatch(existing -> existing.id.equals(zone.id))) return zone.id;
+        State next = new State(state);
+        next.addZone(site, zone);
+        commit(next, false);
+        return zone.id;
+    }
+
     public boolean reserveAsset(UUID entityId, UUID siteId, int dimension) throws IOException {
         requireWritable();
         Asset prior = state.assets.get(entityId);
@@ -186,15 +398,8 @@ public final class SimulationData {
         if (observation == AssetState.RESERVED) {
             throw new IllegalArgumentException("Reservation requires reserveAsset");
         }
-        Asset prior = state.assets.get(id);
-        if (prior == null || (prior.status == observation && prior.dimension == dimension)
-                || prior.status == AssetState.RETIRED
-                || (observation == AssetState.UNLOADED && (prior.status != AssetState.ACTIVE
-                || prior.dimension != dimension))) {
-            return false;
-        }
         State next = new State(state);
-        next.assets.put(id, new Asset(id, prior.siteId, dimension, observation));
+        if (reconcileAsset(next, id, dimension, observation) == 0) return false;
         commit(next, false);
         return true;
     }
@@ -211,6 +416,7 @@ public final class SimulationData {
         }
         State next = new State(state);
         next.sites.put(siteId, new Site(site.id, site.bounds, site.archetype, nextOwner, site.stock, site.condition));
+        next.siteGrants.values().removeIf(grant -> grant.site.equals(siteId));
         invalidateSiteWork(next, changed -> changed.id.equals(siteId), now, "ownership_changed");
         commit(next, true);
         LOGGER.info("Transferred site {} in dimension {} from {} to {}", site.id, site.bounds.dimension,
@@ -238,6 +444,45 @@ public final class SimulationData {
         return state.operations.get(operationId);
     }
 
+    public List<OperationRecord> getOperations() {
+        return Collections.unmodifiableList(new ArrayList<>(state.operations.values()));
+    }
+
+    /**
+     * One durable local notice per site and cooldown window. Since a notice has
+     * no external effect, it can settle atomically with its operation receipt.
+     */
+    public OperationRecord recordAccessNotice(UUID siteId, UUID actor, SiteAction action, V3Profile profile, long now)
+            throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        if (!canOperate(site)) return null;
+        long window = now / profile.noticeCooldown;
+        UUID source = UUID.nameUUIDFromBytes((siteId + "/" + profile.revision + "/" + window)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        OperationRecord proposed = new OperationRecord(source, "military_access", siteId, "restricted_access_notice",
+                profile.revision, site.bounds.dimension, now, now + profile.noticeLifetime);
+        if (getOperation(proposed.id) != null) return null;
+        State next = new State(state);
+        OperationRecord settled = proposed
+                .advance(OperationRecord.Phase.VALIDATED, now, "denial_verified")
+                .advance(OperationRecord.Phase.RESERVED, now, "no_native_cost")
+                .advance(OperationRecord.Phase.MATERIALIZING, now, "local_notice")
+                .advance(OperationRecord.Phase.ACTIVE, now, "local_notice")
+                .advance(OperationRecord.Phase.RESOLVING, now, "local_notice")
+                .advance(OperationRecord.Phase.COMPLETED, now, action.name().toLowerCase(java.util.Locale.ROOT));
+        next.operations.put(settled.id, settled);
+        next.noticeActors.put(settled.id, actor);
+        if (next.noticeActors.size() > 256) {
+            UUID oldest = next.noticeActors.keySet().stream()
+                    .min(java.util.Comparator.comparingLong(id -> next.operations.get(id).createdAt)).get();
+            next.noticeActors.remove(oldest);
+            next.operations.remove(oldest);
+        }
+        commit(next, false);
+        return settled;
+    }
+
     public FactionStatus getFactionStatus(String faction) {
         return state.factionStatuses.getOrDefault(FactionIds.requireValid(faction), FactionStatus.ACTIVE);
     }
@@ -263,6 +508,7 @@ public final class SimulationData {
         next.factionStatuses.put(faction, status);
         if (status == FactionStatus.EXTINCT) {
             invalidateSiteWork(next, site -> faction.equals(site.owner), now, "faction_extinct");
+            next.siteGrants.values().removeIf(grant -> faction.equals(grant.owner));
         }
         commit(next, false);
         LOGGER.info("Military faction {} transitioned from {} to {}", faction, expected, status);
@@ -518,6 +764,9 @@ public final class SimulationData {
         if (readError != null) {
             throw new IOException(readError);
         }
+        if (writePending) {
+            throw new IOException("Military snapshot write is pending; retry after acknowledgment");
+        }
     }
 
     private Site requireSite(UUID id) {
@@ -529,6 +778,11 @@ public final class SimulationData {
             next.rebuildIndex();
         } else {
             next.siteIndex = state.siteIndex;
+        }
+        if (preparing) {
+            if (prepared != null) throw new IllegalStateException("One snapshot per Military transaction");
+            prepared = next;
+            return;
         }
         try {
             file.replace(next.write());
@@ -655,12 +909,29 @@ public final class SimulationData {
         public final UUID siteId;
         public final int dimension;
         public final AssetState status;
+        public final String registryId;
+        public final String owner;
+        public final String role;
+        public final UUID operator;
 
         private Asset(UUID id, UUID siteId, int dimension, AssetState status) {
+            this(id, siteId, dimension, status, null, null, null, null);
+        }
+
+        private Asset(UUID id, UUID siteId, int dimension, AssetState status, String registryId,
+                      String owner, String role, UUID operator) {
             this.id = Objects.requireNonNull(id, "id");
             this.siteId = siteId;
             this.dimension = dimension;
             this.status = status;
+            if (operator != null && (!registryId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
+                    || registryId.length() > 192 || !role.matches("[a-z][a-z0-9_]{0,31}"))) {
+                throw new IllegalArgumentException("Invalid entity registry ID or role");
+            }
+            this.registryId = registryId;
+            this.owner = owner == null ? null : FactionIds.requireValid(owner);
+            this.role = role;
+            this.operator = operator;
         }
 
         private NBTTagCompound write() {
@@ -669,7 +940,62 @@ public final class SimulationData {
             tag.setUniqueId("Site", siteId);
             tag.setInteger("Dimension", dimension);
             tag.setString("Status", status.name());
+            if (operator != null) {
+                tag.setString("RegistryId", registryId);
+                tag.setString("Owner", owner);
+                tag.setString("Role", role);
+                tag.setUniqueId("Operator", operator);
+            }
             return tag;
+        }
+    }
+
+    private static final class SiteGrant {
+        final UUID site;
+        final UUID player;
+        final String owner;
+        final SiteAction action;
+        final UUID zone;
+
+        SiteGrant(UUID site, UUID player, String owner, SiteAction action, UUID zone) {
+            this.site = site;
+            this.player = player;
+            this.owner = owner;
+            this.action = action;
+            this.zone = zone;
+        }
+
+        NBTTagCompound write() {
+            NBTTagCompound row = new NBTTagCompound();
+            row.setUniqueId("Site", site);
+            row.setUniqueId("Player", player);
+            row.setString("Owner", owner);
+            row.setString("Action", action.name());
+            if (zone != null) row.setUniqueId("Zone", zone);
+            return row;
+        }
+    }
+
+    public static final class Zone {
+        public final UUID id;
+        public final UUID site;
+        public final ZoneKind kind;
+        public final SiteBounds bounds;
+
+        private Zone(UUID site, ZoneKind kind, SiteBounds bounds) {
+            this.site = site;
+            this.kind = kind;
+            this.bounds = bounds;
+            id = UUID.nameUUIDFromBytes((site + "/" + kind + "/" + bounds.min + "/" + bounds.max)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
+        NBTTagCompound write() {
+            NBTTagCompound row = new NBTTagCompound();
+            row.setUniqueId("Site", site);
+            row.setString("Kind", kind.name());
+            bounds.write(row);
+            return row;
         }
     }
 
@@ -734,9 +1060,12 @@ public final class SimulationData {
         final Map<String, FactionRelation> relations = new TreeMap<>();
         final Map<UUID, Receipt> receipts = new TreeMap<>();
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
+        final Map<UUID, UUID> noticeActors = new TreeMap<>();
         final Map<String, FactionStatus> factionStatuses = new TreeMap<>();
         final Map<UUID, SiteIncident> siteIncidents = new TreeMap<>();
         final Map<UUID, MissionContract> missions = new TreeMap<>();
+        final Map<String, SiteGrant> siteGrants = new TreeMap<>();
+        final Map<UUID, List<Zone>> zones = new TreeMap<>();
         final Map<String, String> civilizationPhases = new TreeMap<>();
         long harvestTick;
         long floodRevision;
@@ -751,9 +1080,12 @@ public final class SimulationData {
             relations.putAll(old.relations);
             receipts.putAll(old.receipts);
             operations.putAll(old.operations);
+            noticeActors.putAll(old.noticeActors);
             factionStatuses.putAll(old.factionStatuses);
             siteIncidents.putAll(old.siteIncidents);
             missions.putAll(old.missions);
+            siteGrants.putAll(old.siteGrants);
+            zones.putAll(old.zones);
             civilizationPhases.putAll(old.civilizationPhases);
             harvestTick = old.harvestTick;
             floodRevision = old.floodRevision;
@@ -774,6 +1106,18 @@ public final class SimulationData {
                 }
             }
             return false;
+        }
+
+        void addZone(Site site, Zone zone) {
+            List<Zone> previous = zones.getOrDefault(site.id, Collections.emptyList());
+            if (zone.bounds.dimension != site.bounds.dimension || !site.bounds.contains(zone.bounds.min)
+                    || !site.bounds.contains(zone.bounds.max) || previous.size() >= 16
+                    || previous.stream().anyMatch(existing -> existing.bounds.overlaps(zone.bounds))) {
+                throw new IllegalArgumentException("Subzone must be inside its site and disjoint from existing subzones");
+            }
+            List<Zone> updated = new ArrayList<>(previous);
+            updated.add(zone);
+            zones.put(site.id, Collections.unmodifiableList(updated));
         }
 
         void rebuildIndex() {
@@ -800,7 +1144,7 @@ public final class SimulationData {
                     || standings.size() > MAX_RECORDS || receipts.size() > MAX_RECORDS
                     || relations.size() > MAX_RECORDS || operations.size() > MAX_RECORDS
                     || factionStatuses.size() > MAX_RECORDS || siteIncidents.size() > MAX_RECORDS
-                    || missions.size() > MAX_RECORDS) {
+                    || missions.size() > MAX_RECORDS || siteGrants.size() > MAX_RECORDS) {
                 throw new IOException("Military simulation record limit reached");
             }
             NBTTagCompound root = new NBTTagCompound();
@@ -811,6 +1155,12 @@ public final class SimulationData {
             NBTTagList assetRows = new NBTTagList();
             assets.values().forEach(asset -> assetRows.appendTag(asset.write()));
             root.setTag("Assets", assetRows);
+            NBTTagList zoneRows = new NBTTagList();
+            zones.values().forEach(items -> items.forEach(zone -> zoneRows.appendTag(zone.write())));
+            root.setTag("SiteZones", zoneRows);
+            NBTTagList grants = new NBTTagList();
+            siteGrants.values().forEach(grant -> grants.appendTag(grant.write()));
+            root.setTag("SiteGrants", grants);
             NBTTagList standingRows = new NBTTagList();
             standings.forEach((key, standing) -> {
                 NBTTagCompound row = new NBTTagCompound();
@@ -835,6 +1185,14 @@ public final class SimulationData {
             NBTTagList operationRows = new NBTTagList();
             operations.values().forEach(operation -> operationRows.appendTag(operation.write()));
             root.setTag("Operations", operationRows);
+            NBTTagList notices = new NBTTagList();
+            noticeActors.forEach((operation, actor) -> {
+                NBTTagCompound row = new NBTTagCompound();
+                row.setUniqueId("Operation", operation);
+                row.setUniqueId("Actor", actor);
+                notices.appendTag(row);
+            });
+            root.setTag("NoticeActors", notices);
             NBTTagList statusRows = new NBTTagList();
             factionStatuses.forEach((faction, status) -> {
                 NBTTagCompound row = new NBTTagCompound();
@@ -876,12 +1234,52 @@ public final class SimulationData {
             NBTTagList assetRows = requireList(root, "Assets");
             for (int i = 0; i < assetRows.tagCount(); i++) {
                 NBTTagCompound row = assetRows.getCompoundTagAt(i);
-                Asset asset = new Asset(requireUuid(row, "Id"), requireUuid(row, "Site"),
-                        requireInt(row, "Dimension"), AssetState.valueOf(row.getString("Status")));
+                UUID id = requireUuid(row, "Id");
+                UUID siteId = requireUuid(row, "Site");
+                int dimension = requireInt(row, "Dimension");
+                AssetState status = AssetState.valueOf(row.getString("Status"));
+                Asset asset = row.hasKey("RegistryId") || row.hasKey("Owner") || row.hasKey("Role")
+                        || row.hasKey("OperatorMost") || row.hasKey("OperatorLeast")
+                        ? new Asset(id, siteId, dimension, status, row.getString("RegistryId"),
+                        row.getString("Owner"), row.getString("Role"), requireUuid(row, "Operator"))
+                        : new Asset(id, siteId, dimension, status);
                 if (!loaded.sites.containsKey(asset.siteId)) {
                     throw new IllegalArgumentException("Asset references a missing site " + asset.id);
                 }
                 putUnique(loaded.assets, asset.id, asset);
+            }
+            Map<UUID, Zone> knownZones = new HashMap<>();
+            if (root.hasKey("SiteZones")) {
+                NBTTagList rows = requireList(root, "SiteZones");
+                for (int i = 0; i < rows.tagCount(); i++) {
+                    NBTTagCompound row = rows.getCompoundTagAt(i);
+                    UUID siteId = requireUuid(row, "Site");
+                    Site site = loaded.sites.get(siteId);
+                    if (site == null) throw new IllegalArgumentException("Subzone references missing site");
+                    Zone zone = new Zone(siteId, ZoneKind.valueOf(row.getString("Kind")), SiteBounds.read(row));
+                    loaded.addZone(site, zone);
+                    putUnique(knownZones, zone.id, zone);
+                }
+            }
+            if (root.hasKey("SiteGrants")) {
+                NBTTagList grants = requireList(root, "SiteGrants");
+                for (int i = 0; i < grants.tagCount(); i++) {
+                    NBTTagCompound row = grants.getCompoundTagAt(i);
+                    UUID siteId = requireUuid(row, "Site");
+                    UUID player = requireUuid(row, "Player");
+                    SiteAction action = SiteAction.valueOf(row.getString("Action"));
+                    Site site = loaded.sites.get(siteId);
+                    UUID zoneId = row.hasKey("ZoneMost") || row.hasKey("ZoneLeast") ? requireUuid(row, "Zone") : null;
+                    if (site == null || !site.owner.equals(row.getString("Owner"))) {
+                        throw new IllegalArgumentException("Grant references missing site or stale owner " + siteId);
+                    }
+                    if (zoneId != null && (!knownZones.containsKey(zoneId)
+                            || !knownZones.get(zoneId).site.equals(siteId))) {
+                        throw new IllegalArgumentException("Grant references an invalid subzone");
+                    }
+                    putUnique(loaded.siteGrants, grantKey(site, player, action, zoneId),
+                            new SiteGrant(siteId, player, site.owner, action, zoneId));
+                }
             }
             NBTTagList standingRows = requireList(root, "Standings");
             for (int i = 0; i < standingRows.tagCount(); i++) {
@@ -926,6 +1324,19 @@ public final class SimulationData {
                     throw new IllegalArgumentException("Operation references an invalid site " + operation.id);
                 }
                 putUnique(loaded.operations, operation.id, operation);
+            }
+            if (root.hasKey("NoticeActors")) {
+                NBTTagList noticeRows = requireList(root, "NoticeActors");
+                if (noticeRows.tagCount() > 256) throw new IllegalArgumentException("Too many access notices");
+                for (int i = 0; i < noticeRows.tagCount(); i++) {
+                    NBTTagCompound row = noticeRows.getCompoundTagAt(i);
+                    UUID operation = requireUuid(row, "Operation");
+                    OperationRecord notice = loaded.operations.get(operation);
+                    if (notice == null || !"military_access".equals(notice.sourceOwner)) {
+                        throw new IllegalArgumentException("Notice references missing access operation");
+                    }
+                    putUnique(loaded.noticeActors, operation, requireUuid(row, "Actor"));
+                }
             }
             if (version == VERSION) {
                 NBTTagList statusRows = requireList(root, "FactionStatuses");

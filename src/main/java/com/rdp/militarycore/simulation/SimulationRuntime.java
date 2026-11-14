@@ -15,11 +15,17 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.io.IOException;
 import java.util.HashMap;
-import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.Queue;
+import net.minecraft.entity.EntityList;
+import net.minecraft.util.ResourceLocation;
 
 /** Owns one simulation store for a server session, including all dimensions. */
 public final class SimulationRuntime {
@@ -30,7 +36,15 @@ public final class SimulationRuntime {
     private final StructurePlacementBridge placement;
     private final CivilizationPhaseBridge civilization = new CivilizationPhaseBridge();
     private final Map<UUID, Entity> loadedAssets = new HashMap<>();
-    private final Map<UUID, Entity> pendingJoins = new HashMap<>();
+    private final Map<UUID, Entity> pendingJoins = new LinkedHashMap<>();
+    private final Map<UUID, Integer> absences = new LinkedHashMap<>();
+    private final Map<UUID, Integer> deaths = new LinkedHashMap<>();
+    private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Military snapshot writer");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Queue<Runnable> acknowledgments = new ConcurrentLinkedQueue<>();
 
     public SimulationRuntime(MinecraftServer server, V2ConfigLoader config) {
         this.server = server;
@@ -45,6 +59,68 @@ public final class SimulationRuntime {
 
     public boolean isLoaded() {
         return data != null;
+    }
+
+    public boolean isWritePending() {
+        return data != null && data.isWritePending();
+    }
+
+    public <T> CompletableFuture<T> submit(SimulationData.Mutation<T> mutation) {
+        requireServerThread();
+        return data.submit(mutation, writer, acknowledgments::add);
+    }
+
+    public CompletableFuture<Boolean> applyMigration() {
+        requireServerThread();
+        return data.submitMigration(writer, acknowledgments::add);
+    }
+
+    public void stop() {
+        writer.shutdown();
+        try {
+            if (!writer.awaitTermination(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                LOGGER.error("Military snapshot writer did not finish within shutdown budget");
+                return;
+            }
+            publishAcknowledgments();
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void publishAcknowledgments() {
+        Runnable command;
+        while ((command = acknowledgments.poll()) != null) command.run();
+    }
+
+    public CompletableFuture<Boolean> bindLoadedAsset(Entity entity, UUID site, String role, UUID operator) {
+        requireServerThread();
+        ResourceLocation type = EntityList.getKey(entity);
+        if (!belongsToServer(entity.world) || !isPresent(entity) || entity.isDead || type == null) {
+            throw new IllegalArgumentException("Entity must be a live registered instance in the server UUID map");
+        }
+        UUID id = entity.getUniqueID();
+        int dimension = entity.dimension;
+        CompletableFuture<Boolean> receipt = submit(
+                () -> data.bindAsset(id, site, dimension, type.toString(), role, operator));
+        receipt.thenAccept(bound -> {
+            if (!bound) return;
+            if (entity.isDead) {
+                deaths.put(id, dimension);
+            } else if (isPresent(entity)) {
+                pendingJoins.putIfAbsent(id, entity);
+            } else {
+                absences.put(id, dimension);
+            }
+        });
+        return receipt;
+    }
+
+    public SimulationData.Asset activeAsset(Entity entity) {
+        requireServerThread();
+        if (data == null || !isPresent(entity) || loadedAssets.get(entity.getUniqueID()) != entity) return null;
+        SimulationData.Asset asset = data.getAsset(entity.getUniqueID());
+        return asset != null && asset.status == SimulationData.AssetState.ACTIVE ? asset : null;
     }
 
     public String placementHealth() {
@@ -69,9 +145,10 @@ public final class SimulationRuntime {
 
     @SubscribeEvent
     public void onWorldTick(TickEvent.WorldTickEvent event) {
-        if (data != null && event.phase == TickEvent.Phase.END && belongsToServer(event.world)) {
-            placement.tick((WorldServer) event.world, data, config.current());
-            civilization.tick((WorldServer) event.world, data);
+        if (data != null && !data.isWritePending()
+                && event.phase == TickEvent.Phase.END && belongsToServer(event.world)) {
+            placement.tick((WorldServer) event.world, this, config.current());
+            if (!data.isWritePending()) civilization.tick((WorldServer) event.world, this);
         }
     }
 
@@ -80,24 +157,38 @@ public final class SimulationRuntime {
         if (data == null || event.phase != TickEvent.Phase.END || !server.isCallingFromMinecraftThread()) {
             return;
         }
-        Iterator<Map.Entry<UUID, Entity>> joins = pendingJoins.entrySet().iterator();
-        while (joins.hasNext()) {
-            Map.Entry<UUID, Entity> join = joins.next();
-            Entity entity = join.getValue();
-            if (!isPresent(entity)) {
-                joins.remove();
-            } else if (observe(entity, SimulationData.AssetState.ACTIVE)) {
-                loadedAssets.put(join.getKey(), entity);
-                joins.remove();
+        publishAcknowledgments();
+        if (data.isWritePending()) return;
+        if (data.requiresMigration() || data.getReadError() != null) return;
+        Map<UUID, Entity> joins = new LinkedHashMap<>();
+        Map<UUID, Integer> active = new LinkedHashMap<>();
+        pendingJoins.entrySet().stream().limit(32).forEach(row -> {
+            joins.put(row.getKey(), row.getValue());
+            if (isPresent(row.getValue()) && !row.getValue().isDead) {
+                active.put(row.getKey(), row.getValue().dimension);
             }
-        }
-        Iterator<Map.Entry<UUID, Entity>> loaded = loadedAssets.entrySet().iterator();
-        while (loaded.hasNext()) {
-            Entity entity = loaded.next().getValue();
-            if (!isPresent(entity) && observe(entity, SimulationData.AssetState.UNLOADED)) {
-                loaded.remove();
-            }
-        }
+        });
+        Map<UUID, Integer> unloaded = takeObservations(absences);
+        Map<UUID, Integer> retired = takeObservations(deaths);
+        if (joins.isEmpty() && unloaded.isEmpty() && retired.isEmpty()) return;
+        submit(() -> data.reconcileAssets(active, unloaded, retired)).thenAccept(changes -> {
+            joins.forEach((id, entity) -> {
+                pendingJoins.remove(id, entity);
+                if (active.containsKey(id) && !retired.containsKey(id) && isPresent(entity) && !entity.isDead) {
+                    loadedAssets.put(id, entity);
+                } else if (active.containsKey(id) && !retired.containsKey(id)) {
+                    absences.put(id, active.get(id));
+                }
+            });
+            unloaded.forEach((id, dimension) -> absences.remove(id, dimension));
+            retired.forEach((id, dimension) -> deaths.remove(id, dimension));
+        });
+    }
+
+    private static Map<UUID, Integer> takeObservations(Map<UUID, Integer> source) {
+        Map<UUID, Integer> batch = new LinkedHashMap<>();
+        source.entrySet().stream().limit(32).forEach(row -> batch.put(row.getKey(), row.getValue()));
+        return batch;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -110,7 +201,9 @@ public final class SimulationRuntime {
             }
             Entity prior = loadedAssets.get(asset.id);
             Entity pending = pendingJoins.get(asset.id);
+            ResourceLocation type = EntityList.getKey(entity);
             if (asset.status == SimulationData.AssetState.RETIRED
+                    || (asset.registryId != null && !asset.registryId.equals(String.valueOf(type)))
                     || conflictsWithLoadedEntity(entity, prior)
                     || conflictsWithLoadedEntity(entity, pending)) {
                 event.setCanceled(true);
@@ -127,9 +220,24 @@ public final class SimulationRuntime {
         Entity entity = event.getEntity();
         if (data != null && belongsToServer(entity.world) && isPresent(entity)
                 && data.getAsset(entity.getUniqueID()) != null) {
-            if (observe(entity, SimulationData.AssetState.RETIRED)) {
-                loadedAssets.remove(entity.getUniqueID(), entity);
-                pendingJoins.remove(entity.getUniqueID(), entity);
+            deaths.put(entity.getUniqueID(), entity.dimension);
+            loadedAssets.remove(entity.getUniqueID(), entity);
+            pendingJoins.remove(entity.getUniqueID(), entity);
+        }
+    }
+
+    @SubscribeEvent
+    public void onChunkUnload(net.minecraftforge.event.world.ChunkEvent.Unload event) {
+        if (data != null && belongsToServer(event.getWorld())) {
+            int dimension = event.getWorld().provider.getDimension();
+            for (net.minecraft.util.ClassInheritanceMultiMap<Entity> section : event.getChunk().getEntityLists()) {
+                for (Entity entity : section) {
+                    boolean wasLoaded = loadedAssets.remove(entity.getUniqueID(), entity);
+                    boolean wasPending = pendingJoins.remove(entity.getUniqueID(), entity);
+                    if (wasLoaded || wasPending) {
+                        absences.put(entity.getUniqueID(), dimension);
+                    }
+                }
             }
         }
     }
@@ -138,8 +246,11 @@ public final class SimulationRuntime {
     public void onWorldUnload(WorldEvent.Unload event) {
         if (data != null && belongsToServer(event.getWorld())) {
             pendingJoins.values().removeIf(entity -> entity.world == event.getWorld());
-            loadedAssets.values().removeIf(entity -> entity.world == event.getWorld()
-                    && observe(entity, SimulationData.AssetState.UNLOADED));
+            loadedAssets.values().removeIf(entity -> {
+                if (entity.world != event.getWorld()) return false;
+                absences.put(entity.getUniqueID(), event.getWorld().provider.getDimension());
+                return true;
+            });
         }
     }
 
@@ -166,19 +277,4 @@ public final class SimulationRuntime {
         }
     }
 
-    private boolean observe(Entity entity, SimulationData.AssetState status) {
-        return observe(entity.getUniqueID(), entity.world.provider.getDimension(), status);
-    }
-
-    private boolean observe(UUID id, int dimension, SimulationData.AssetState status) {
-        if (data.getAsset(id) != null) {
-            try {
-                data.observeAsset(id, dimension, status);
-            } catch (IOException error) {
-                LOGGER.error("Could not persist military asset {} in dimension {} as {}", id, dimension, status, error);
-                return false;
-            }
-        }
-        return true;
-    }
 }

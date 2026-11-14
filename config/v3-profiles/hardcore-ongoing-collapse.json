@@ -1,0 +1,6 @@
+{
+  "schema_version": 3,
+  "profile": "hardcore-ongoing-collapse",
+  "notice_cooldown_ticks": 600,
+  "notice_lifetime_ticks": 200
+}

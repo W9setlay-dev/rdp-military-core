@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)][string]$StageInstance,
     [Parameter(Mandatory)][string]$PackageDir,
     [Parameter(Mandatory)][string]$BackupDir,
+    [ValidateSet('balanced-post-harvest','hardcore-ongoing-collapse','story','debug-fixture','minimal-safe')]
+    [string]$Profile = 'balanced-post-harvest',
     [switch]$Apply,
     [switch]$Rollback
 )
@@ -78,6 +80,21 @@ function Restore-Jars($Entries) {
 }
 
 $receipt = Join-Path $backup 'staging-receipt.json'
+$profileDirectory = Join-Path $game 'config/rdp-military-core/v3'
+$profileDestination = Join-Path $profileDirectory 'profile.json'
+
+function Restore-Profile($Entry) {
+    if (!$Entry) { return }
+    if ($Entry.previous) {
+        Install-CheckedFile (Join-Path $backup 'profile.json') $profileDestination $Entry.previous
+    } elseif (Test-Path -LiteralPath $profileDestination) {
+        if ((Get-FileHash -LiteralPath $profileDestination).Hash -ne $Entry.candidate) {
+            throw 'Profile changed after installation.'
+        }
+        Remove-Item -LiteralPath $profileDestination
+    }
+}
+
 if ($Rollback) {
     Assert-OrdinaryPath $backup
     $saved = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
@@ -87,12 +104,39 @@ if ($Rollback) {
         throw 'Preserve disposable test saves outside the instance before JAR rollback.'
     }
     Restore-Jars $saved.entries
-    Write-Output "Restored previous staged JAR hashes using $receipt"
+    Restore-Profile $saved.profile
+    Write-Output "Restored previous staged JAR and profile hashes using $receipt"
     return
 }
 
 $package = (Get-Item -LiteralPath $PackageDir).FullName
 $manifest = Get-Content -LiteralPath (Join-Path $package 'artifacts.json') -Raw | ConvertFrom-Json
+$profileEntry = $null
+if ($manifest.profiles) {
+    $match = @($manifest.profiles | Where-Object name -CEQ $Profile)
+    if ($match.Count -ne 1 -or $match[0].sha256 -notmatch '^[A-Fa-f0-9]{64}$') {
+        throw "Missing or ambiguous package profile $Profile"
+    }
+    $profileSource = Join-Path $package "profiles/$Profile.json"
+    $profileHash = (Get-FileHash -LiteralPath $profileSource).Hash
+    if ($profileHash -ne $match[0].sha256) { throw "Invalid profile hash: $profileSource" }
+    $document = Get-Content -LiteralPath $profileSource -Raw | ConvertFrom-Json
+    $expectedFields = @('schema_version','profile','notice_cooldown_ticks','notice_lifetime_ticks')
+    if (@($document.PSObject.Properties.Name).Count -ne $expectedFields.Count -or
+        @($document.PSObject.Properties.Name | Where-Object { $_ -cnotin $expectedFields }).Count -or
+        $document.schema_version -ne 3 -or $document.profile -cne $Profile -or
+        ($document.notice_cooldown_ticks -isnot [int] -and $document.notice_cooldown_ticks -isnot [long]) -or
+        ($document.notice_lifetime_ticks -isnot [int] -and $document.notice_lifetime_ticks -isnot [long]) -or
+        $document.notice_cooldown_ticks -lt 20 -or $document.notice_cooldown_ticks -gt 72000 -or
+        $document.notice_lifetime_ticks -lt 10 -or $document.notice_lifetime_ticks -gt $document.notice_cooldown_ticks) {
+        throw "Invalid V3 profile $Profile"
+    }
+    $previousProfile = if (Test-Path -LiteralPath $profileDestination) {
+        (Get-FileHash -LiteralPath $profileDestination).Hash
+    }
+    $profileEntry = [ordered]@{ name = $Profile; previous = $previousProfile; candidate = $profileHash }
+    Write-Output "Profile $Profile $previousProfile -> $profileHash"
+}
 $names = @($manifest.jars | ForEach-Object { $_.name })
 if (!$names.Count -or 'rdp-military-core-1.0.0.jar' -cnotin $names -or
         @($names | Sort-Object -Unique).Count -ne $names.Count) {
@@ -124,14 +168,22 @@ foreach ($entry in $entries) {
         Install-CheckedFile (Join-Path $mods $entry.name) (Join-Path $backup $entry.name) $entry.previous
     }
 }
-[ordered]@{ schemaVersion = 1; stage = $stage; entries = $entries } | ConvertTo-Json -Depth 5 |
+if ($profileEntry.previous) {
+    Install-CheckedFile $profileDestination (Join-Path $backup 'profile.json') $profileEntry.previous
+}
+[ordered]@{ schemaVersion = 2; stage = $stage; entries = $entries; profile = $profileEntry } | ConvertTo-Json -Depth 5 |
     Set-Content -LiteralPath $receipt -Encoding UTF8
 try {
     foreach ($entry in $entries) {
         Install-CheckedFile (Join-Path $package $entry.name) (Join-Path $mods $entry.name) $entry.candidate
     }
+    if ($profileEntry) {
+        $null = New-Item -Path $profileDirectory -ItemType Directory -Force
+        Install-CheckedFile $profileSource $profileDestination $profileEntry.candidate
+    }
 } catch {
     Restore-Jars $entries
+    Restore-Profile $profileEntry
     throw
 }
 Write-Output "Staged candidate with receipt $receipt"

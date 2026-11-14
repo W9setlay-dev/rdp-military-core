@@ -14,8 +14,9 @@ import com.rdp.militarycore.campaign.OldFactory;
 import com.rdp.militarycore.campaign.RducRelay;
 import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.config.ConfigSnapshot;
+import com.rdp.militarycore.config.V3Profile;
 import com.rdp.militarycore.event.JsonEventScheduler;
-import com.rdp.militarycore.handler.TamperDetectionHandler;
+import com.rdp.militarycore.handler.SiteAuthorization;
 import com.rdp.militarycore.handler.VehicleAccessHandler;
 import com.rdp.militarycore.integration.TechgunsBridge;
 import com.rdp.militarycore.network.FactionNetworkRegistry;
@@ -74,7 +75,7 @@ public final class FactionCore {
     public static CommonProxy PROXY;
 
     private final FactionEventBus eventBus = new FactionEventBus();
-    private final TamperDetectionHandler tamperDetectionHandler;
+    private final SiteAuthorization siteAuthorization = new SiteAuthorization(this);
     private final VehicleAccessHandler vehicleAccessHandler;
     private final TechgunsBridge techgunsBridge = new TechgunsBridge(this);
     private JsonEventScheduler eventScheduler;
@@ -88,10 +89,11 @@ public final class FactionCore {
     private LivingPerimeter livingPerimeter;
     private SimulationRuntime simulation;
     private V2ConfigLoader v2Config;
+    private java.nio.file.Path v3ProfilePath;
+    private V3Profile v3Profile;
 
     public FactionCore() {
-        tamperDetectionHandler = new TamperDetectionHandler(this);
-        vehicleAccessHandler = new VehicleAccessHandler(this, tamperDetectionHandler);
+        vehicleAccessHandler = new VehicleAccessHandler(this);
     }
 
     @Mod.EventHandler
@@ -103,6 +105,7 @@ public final class FactionCore {
         File eventDirectory = JsonEventScheduler.getEventsDirectory(
                 event.getModConfigurationDirectory());
         v2Config = new V2ConfigLoader(eventDirectory.getParentFile().toPath().resolve("v2"));
+        v3ProfilePath = eventDirectory.getParentFile().toPath().resolve("v3").resolve("profile.json");
         try {
             JsonEventScheduler.installDefaultFiles(eventDirectory);
             eventScheduler = new JsonEventScheduler(eventDirectory);
@@ -131,18 +134,23 @@ public final class FactionCore {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        v3Profile = null;
+        try {
+            publishV3Profile(readV3Profile());
+        } catch (IOException error) {
+            LOGGER.error("Military V3 profile rejected", error);
+        }
         try {
             LOGGER.info("Loaded military v2 config revision {}", v2Config.reload().revision);
         } catch (IOException error) {
             LOGGER.error("Military v2 configuration rejected. Review {} before reloading.",
                     "config/rdp-military-core/v2", error);
         }
-        eventScheduler.start(eventBus);
         escalationEventHandler.start(eventBus);
         FMLCommonHandler.instance().bus().register(escalationEventHandler);
         factionReconEventHandler.start(eventBus);
         FMLCommonHandler.instance().bus().register(factionReconEventHandler);
-        MinecraftForge.EVENT_BUS.register(tamperDetectionHandler);
+        MinecraftForge.EVENT_BUS.register(siteAuthorization);
         vehicleAccessHandler.resolveOptionalVehicles();
         MinecraftForge.EVENT_BUS.register(vehicleAccessHandler);
         MinecraftForge.EVENT_BUS.register(techgunsBridge);
@@ -181,6 +189,7 @@ public final class FactionCore {
     public void serverStopping(FMLServerStoppingEvent event) {
         if (simulation != null) {
             MinecraftForge.EVENT_BUS.unregister(simulation);
+            simulation.stop();
             simulation = null;
         }
         if (livingPerimeter != null) {
@@ -220,8 +229,8 @@ public final class FactionCore {
         }
         MinecraftForge.EVENT_BUS.unregister(vehicleAccessHandler);
         MinecraftForge.EVENT_BUS.unregister(techgunsBridge);
-        MinecraftForge.EVENT_BUS.unregister(tamperDetectionHandler);
-        tamperDetectionHandler.clearCooldowns();
+        MinecraftForge.EVENT_BUS.unregister(siteAuthorization);
+        siteAuthorization.clear();
     }
 
     public FactionEventBus getEventBus() {
@@ -230,6 +239,23 @@ public final class FactionCore {
 
     public SimulationRuntime getSimulation() {
         return simulation != null && simulation.isLoaded() ? simulation : null;
+    }
+
+    public SiteAuthorization getSiteAuthorization() {
+        return siteAuthorization;
+    }
+
+    public V3Profile getV3Profile() {
+        return v3Profile;
+    }
+
+    public V3Profile readV3Profile() throws IOException {
+        return V3Profile.load(v3ProfilePath);
+    }
+
+    public void publishV3Profile(V3Profile profile) {
+        v3Profile = profile;
+        if (profile != null) LOGGER.info("Loaded Military V3 profile {} revision {}", profile.name, profile.revision);
     }
 
     public V2ConfigLoader getV2Config() {
@@ -317,6 +343,10 @@ public final class FactionCore {
     public ResourceLocation getEntityFaction(Entity entity) {
         Objects.requireNonNull(entity, "entity");
         WorldServer serverWorld = requireServerWorld(entity.world);
+        if (simulation != null && simulation.isLoaded() && serverWorld.getMinecraftServer().isCallingFromMinecraftThread()) {
+            SimulationData.Asset asset = simulation.activeAsset(entity);
+            if (asset != null && asset.owner != null) return new ResourceLocation(asset.owner);
+        }
         String factionId = ClaimRegistry.get(serverWorld).getEntityOwner(
                 serverWorld.provider.getDimension(), entity.getUniqueID());
         return factionId == null ? null : new ResourceLocation(factionId);

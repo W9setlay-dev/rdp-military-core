@@ -1,0 +1,6 @@
+{
+  "schema_version": 3,
+  "profile": "debug-fixture",
+  "notice_cooldown_ticks": 100,
+  "notice_lifetime_ticks": 50
+}

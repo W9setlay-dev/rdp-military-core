@@ -1,13 +1,13 @@
 package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.io.IOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
@@ -39,7 +39,8 @@ public final class CivilizationPhaseBridge {
         return health;
     }
 
-    public void tick(WorldServer world, SimulationData data) {
+    public void tick(WorldServer world, SimulationRuntime runtime) {
+        SimulationData data = runtime.data();
         if (phases == null || data.getReadError() != null || data.requiresMigration()
                 || world.provider.getDimension() != 0 || world.getTotalWorldTime() % 200 != 0) {
             return;
@@ -56,10 +57,12 @@ public final class CivilizationPhaseBridge {
             if (!phase.hasKey("harvestPhaseStartedAt", 4) || !phase.hasKey("floodRevision", 4)) {
                 throw new IllegalArgumentException("Core civilization phase is missing its revision");
             }
-            data.recordCivilizationPhases(phase.getString("harvest"), phase.getLong("harvestPhaseStartedAt"),
-                    phase.getString("flood"), phase.getLong("floodRevision"));
-            health = "LIMITED: phase view recorded; physical consequences require owner receipts";
-        } catch (ReflectiveOperationException | IOException | RuntimeException | LinkageError failure) {
+            runtime.submit(() -> {
+                data.recordCivilizationPhases(phase.getString("harvest"), phase.getLong("harvestPhaseStartedAt"),
+                        phase.getString("flood"), phase.getLong("floodRevision"));
+                return null;
+            }).thenRun(() -> health = "LIMITED: phase view recorded; physical consequences require owner receipts");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             String nextHealth = "INCOMPATIBLE: Core phase replay failed (" + failure.getClass().getSimpleName() + ")";
             if (!nextHealth.equals(health)) {
                 LOGGER.warn("Could not reconcile Core civilization phases", failure);

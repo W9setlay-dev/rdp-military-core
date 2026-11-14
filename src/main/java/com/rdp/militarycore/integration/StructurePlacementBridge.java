@@ -3,6 +3,7 @@ package com.rdp.militarycore.integration;
 import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -12,7 +13,6 @@ import net.minecraft.world.WorldServer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
@@ -22,6 +22,7 @@ import java.util.UUID;
 public final class StructurePlacementBridge {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_placement");
     private static final String FARMSTEAD = "rdp.site.nearby_farmstead";
+    private static final String OLD_FACTORY = "rdp.site.old_factory";
     private static final int PAGE_SIZE = 2;
     private final Map<Integer, Integer> offsets = new HashMap<>();
     private Method replay;
@@ -48,7 +49,8 @@ public final class StructurePlacementBridge {
         return health;
     }
 
-    public void tick(WorldServer world, SimulationData data, ConfigSnapshot config) {
+    public void tick(WorldServer world, SimulationRuntime runtime, ConfigSnapshot config) {
+        SimulationData data = runtime.data();
         if (replay == null || config == null || data.getReadError() != null || data.requiresMigration()) {
             return;
         }
@@ -70,20 +72,22 @@ public final class StructurePlacementBridge {
                 throw new IllegalArgumentException("Invalid committed placement replay bounds");
             }
             for (int i = 0; i < rows.tagCount(); i++) {
-                SimulationData.Site site = farmstead(rows.getCompoundTagAt(i), dimension, config);
+                NBTTagCompound receipt = rows.getCompoundTagAt(i);
+                SimulationData.Site site = OLD_FACTORY.equals(receipt.getString("template"))
+                        ? oldFactory(receipt, dimension, config) : farmstead(receipt, dimension, config);
                 if (site == null || data.getSite(site.id) != null
                         || ClaimRegistry.get(world).intersects(site.bounds)) {
                     continue;
                 }
-                SimulationData.Registration result = data.registerSite(site);
-                LOGGER.info("Placement {} template {} dimension {} claim result {}", site.id, FARMSTEAD,
-                        dimension, result);
+                runtime.submit(() -> data.registerSite(site)).thenAccept(result -> {
+                    LOGGER.info("Placement {} template {} dimension {} claim result {}", site.id,
+                            receipt.getString("template"),
+                            dimension, result);
+                    if (result == SimulationData.Registration.CONFLICT) offsets.put(dimension, next);
+                });
+                return;
             }
             offsets.put(dimension, next);
-        } catch (IOException failure) {
-            LOGGER.error("Could not persist placement claims for dimension {} at offset {}", dimension,
-                    offset, failure);
-            offsets.remove(dimension);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             replay = null;
             health = "disabled: committed placement replay failed";
@@ -113,6 +117,17 @@ public final class StructurePlacementBridge {
             }
         }
         return null;
+    }
+
+    private static SimulationData.Site oldFactory(NBTTagCompound tag, int dimension, ConfigSnapshot config) {
+        if (tag.getInteger("version") != 1 || !tag.hasUniqueId("structure") || !tag.hasKey("dimension", 3)
+                || tag.getInteger("dimension") != dimension) {
+            throw new IllegalArgumentException("Invalid old factory receipt identity");
+        }
+        ConfigSnapshot.Facility facility = config.facilities.get("rpuc_manufacturing");
+        if (facility == null || !"rpuc".equals(facility.owner)) return null;
+        SiteBounds bounds = new SiteBounds(dimension, position(tag, "min"), position(tag, "max"));
+        return new SimulationData.Site(tag.getUniqueId("structure"), bounds, "rpuc_manufacturing", "rdp:rpuc", 0);
     }
 
     private static BlockPos position(NBTTagCompound tag, String key) {

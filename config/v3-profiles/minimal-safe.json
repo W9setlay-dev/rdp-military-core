@@ -1,0 +1,6 @@
+{
+  "schema_version": 3,
+  "profile": "minimal-safe",
+  "notice_cooldown_ticks": 2400,
+  "notice_lifetime_ticks": 200
+}

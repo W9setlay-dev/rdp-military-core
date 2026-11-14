@@ -5,6 +5,8 @@ import net.minecraft.util.math.BlockPos;
 import com.rdp.militarycore.faction.FactionRelation;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.config.V2ConfigLoader;
+import com.rdp.militarycore.claims.SiteAction;
+import com.rdp.militarycore.config.V3Profile;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -22,6 +24,89 @@ public class SimulationDataTest {
     private final UUID asset = new UUID(0, 2);
     private final UUID player = new UUID(0, 3);
     private final UUID contract = new UUID(0, 4);
+
+    @Test
+    public void publishesGrantsOnlyAfterTheWriterAcknowledgesAndRevokesOnTransfer() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        java.util.Queue<Runnable> writer = new java.util.ArrayDeque<>();
+        java.util.Queue<Runnable> server = new java.util.ArrayDeque<>();
+        java.util.concurrent.CompletableFuture<Boolean> granted = data.submit(
+                () -> data.setSiteGrant(site, player, SiteAction.BREAK_BLOCK, true), writer::add, server::add);
+        assertFalse(data.hasSiteGrant(site, player, SiteAction.BREAK_BLOCK));
+        assertTrue(data.submit(() -> true, writer::add, server::add).isCompletedExceptionally());
+        writer.remove().run();
+        assertFalse(granted.isDone());
+        server.remove().run();
+        assertTrue(granted.get());
+        assertFalse(data.hasSiteGrant(site, player, SiteAction.PLACE_BLOCK));
+        SimulationData reopened = open();
+        assertTrue(reopened.hasSiteGrant(site, player, SiteAction.BREAK_BLOCK));
+        assertTrue(reopened.transferSite(site, "rdp:rpuc", "rdp:civilian_settlements", 1));
+        assertTrue(reopened.transferSite(site, "rdp:civilian_settlements", "rdp:rpuc", 2));
+        assertFalse(open().hasSiteGrant(site, player, SiteAction.BREAK_BLOCK));
+    }
+
+    @Test
+    public void writerFailureLeavesThePublishedSnapshotIntact() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        Path snapshot = world.getRoot().toPath().resolve("data").resolve("rdp_military_core_v3.dat");
+        Path original = snapshot.resolveSibling("original.dat");
+        Files.move(snapshot, original);
+        Files.createDirectory(snapshot);
+        Files.createFile(snapshot.resolve("block-replacement"));
+        assertTrue(data.submit(() -> data.setSiteGrant(site, player, SiteAction.BREAK_BLOCK, true),
+                Runnable::run, Runnable::run).isCompletedExceptionally());
+        assertFalse(data.isWritePending());
+        assertFalse(data.hasSiteGrant(site, player, SiteAction.BREAK_BLOCK));
+        Files.delete(snapshot.resolve("block-replacement"));
+        Files.delete(snapshot);
+        Files.move(original, snapshot);
+        assertFalse(open().hasSiteGrant(site, player, SiteAction.BREAK_BLOCK));
+    }
+
+    @Test
+    public void subzoneGrantIsIndependentAndBoundsSurviveReopen() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        SiteBounds room = new SiteBounds(0, new BlockPos(-1, 64, 0), new BlockPos(0, 65, 0));
+        UUID zone = data.registerZone(site, SimulationData.ZoneKind.POWER, room);
+        assertTrue(data.setSiteGrant(site, player, SiteAction.USE_TILE, true));
+        assertFalse(data.hasSiteGrant(site, player, SiteAction.USE_TILE, zone));
+        assertTrue(data.setSiteGrant(site, player, SiteAction.USE_TILE, zone, true));
+        SimulationData reopened = open();
+        assertEquals(zone, reopened.findZone(site, BlockPos.ORIGIN.add(0, 64, 0)).id);
+        assertTrue(reopened.hasSiteGrant(site, player, SiteAction.USE_TILE, zone));
+        assertNull(reopened.findZone(site, new BlockPos(-1, 64, -1)));
+        try {
+            reopened.registerZone(site, SimulationData.ZoneKind.STAFF, room);
+            fail("Expected conflicting subzone to be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("disjoint"));
+        }
+    }
+
+    @Test
+    public void operatorBindingAndNoticeSurviveReopenWithoutClassAssignmentOrDuplicateNotice() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        assertTrue(data.bindAsset(asset, site, 0, "techguns:attackhelicopter", "guard", player));
+        Path profileFile = world.newFile("profile.json").toPath();
+        Files.write(profileFile, ("{\"schema_version\":3,\"profile\":\"balanced-post-harvest\","
+                + "\"notice_cooldown_ticks\":1200,\"notice_lifetime_ticks\":200}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        V3Profile profile = V3Profile.load(profileFile);
+        OperationRecord notice = data.recordAccessNotice(site, player, SiteAction.USE_TILE, profile, 123L);
+        assertNotNull(notice);
+        data = open();
+        assertEquals("techguns:attackhelicopter", data.getAsset(asset).registryId);
+        assertEquals("rdp:rpuc", data.getAsset(asset).owner);
+        assertEquals(player, data.getAsset(asset).operator);
+        assertNull(data.getAsset(contract));
+        assertNull(data.recordAccessNotice(site, player, SiteAction.USE_TILE, profile, 124L));
+        assertEquals(OperationRecord.Phase.COMPLETED, data.getOperation(notice.id).phase);
+    }
 
     @Test
     public void siteReplayAndOverlapAreDimensionAware() throws IOException {
