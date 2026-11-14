@@ -63,6 +63,16 @@ public final class FactionCommand extends CommandBase {
             config(sender, args[1]);
             return;
         }
+        if (args.length == 3 && "config".equalsIgnoreCase(args[0]) && "stage-legacy".equals(args[1])) {
+            requirePermission(sender, 4);
+            try {
+                send(sender, "Staged legacy event and SHA-256 receipt at "
+                        + core.getEventScheduler().stageLegacyMigration(args[2]));
+            } catch (IOException | IllegalArgumentException error) {
+                throw new CommandException("Legacy event staging rejected. " + error.getMessage());
+            }
+            return;
+        }
         if (args.length >= 2 && "site".equalsIgnoreCase(args[0])) {
             site(server, sender, args);
             return;
@@ -98,7 +108,7 @@ public final class FactionCommand extends CommandBase {
         }
         if (args.length == 2 && "config".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
             return sender.canUseCommand(4, getName())
-                    ? getListOfStringsMatchingLastWord(args, "validate", "reload")
+                    ? getListOfStringsMatchingLastWord(args, "validate", "reload", "stage-legacy")
                     : getListOfStringsMatchingLastWord(args, "validate");
         }
         if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {

@@ -30,6 +30,8 @@ Observed rows come from the November 13 crash report and match by filename.
 - **PASS (Rewriter build)** Online `gradlew.bat test build --no-daemon --max-workers=1` on Temurin 25.0.4 passed 51 tests. The offline attempt lacked the Foojay plugin in cache. Reobfuscated artifact SHA-256 `9FD9D9174DEEB17BAD45A64F0AE5C2F5DD679F8C9C8E3959E6306C7185413523`. The new signature is `committedPlacements(World,int,int): NBTTagCompound`, descriptor `(Lnet/minecraft/world/World;II)Lnet/minecraft/nbt/NBTTagCompound;`. The existing 51 tests cover the Rewriter baseline. The Military farmstead test checks the consumer contract.
 - **PASS (Rewriter receipt test)** A subsequent cached `test build --offline` passed 52 tests in 16 suites, including an initial-placement-only receipt test with the verified marker coordinates. Rewriter changes remain in the isolated `codex/military-v2-placement` worktree at `D:/Forge Modding/RDP-V3/artifacts/military-v2-rewriter`, which carries the original uncommitted V3 source snapshot. The implementation changes only `AuthoredStructureAPI.java`, `AuthoredStructureJob.java`, and the new `AuthoredPlacementReceiptTest.java` relative to that snapshot.
 - **PASS (Military development build)** `gradlew.bat test build --no-daemon --max-workers=1 '-Dorg.gradle.jvmargs=-Xmx512m'` exited 0 with the eight API JAR inputs above. 86 tests in 32 suites passed. Reobfuscated artifact SHA-256 `FA7F4607E5D7469AC41A7E8F950F840EF5F07288B44BE1A242089B389E29B8FE`.
+- **PASS (integrated start, login and save)** The paired smoke used Military `C8ECD3F73CB7699A6CAD43CA0A378C85A59C43127BA2288105A844CC9FA0307C` and the Rewriter candidate above. In `paired-stdout.log`, the integrated server accepted v2 config revision `8f894c6acc3aab8fc13a273ccdca24dbb2e13578edb75c28b03222073f08f390`, detected the committed-placement API, admitted the fixture player, then saved multiple dimensions after a shutdown request. The installed Core reported its missing incident event. The shutdown preceded the scripted station interaction. No farmstead claim or native controls were demonstrated.
+- **PASS (legacy staging build)** The same Military Gradle command passed 87 tests in 32 suites after adding idempotent staging of original, converted and hashed receipt files. Reobfuscated artifact SHA-256 `F2B681A9C3B8377EA099BFCFF4682A11E1D6E188E8645E8E6C65EE827FB8D579`. The build contains the staging command. The preceding runtime smoke used an earlier artifact.
 
 ## Slice progress
 
@@ -39,8 +41,9 @@ Observed rows come from the November 13 crash report and match by filename.
 | 2 | Packaged v2 defaults, strict JSON, shape/reference validation and atomic server-side config publication. The legacy event envelope preserves the original fields and runs through the v1 interpreter. Original files are kept. Tests cover malformed JSON, duplicate properties, rejected reload and all three event conversions. A world migration journal and complete typed gameplay DTOs remain pending. |
 | 3 | Chunk Rewriter receipt producer in an isolated worktree, bounded replay consumer, farmstead template and bookshelf marker validation, and audited admin commands. Native receipt replay and exact-profile claim assignment remain pending. |
 | 4 | Initial site access enforcement at player block interactions and a one-time public site survey. Site condition, evidence, restitution and full role policies remain pending. |
-| 5 | Techguns custom launcher mixin removed from the active config, with the projectile registration retained for old saves. Native targeting guards and CustomNPCs v2 behavior remain pending. |
-| 6–9 | NOT_RUN for native vehicle control, industry, owner incident lifecycle integration, full missions, multiplayer, performance and release. |
+| 5 | Techguns custom launcher mixin removed from the active config, with the projectile registration retained for old saves. Server target-change and attack events guard claimed helicopters. Native firing-path and CustomNPCs v2 behavior remain pending. |
+| 6 | Server-side GameStages lookup and confirmed grants are routed through the bridge. Native vehicle control and industry transactions remain pending. |
+| 7–9 | NOT_RUN for owner incident lifecycle integration, full missions, multiplayer, performance and release. |
 
 ## Staging and rollback
 
@@ -51,6 +54,10 @@ testing placement receipts. Preserve the disabled historical artifact in the evi
 
 Override v2 configuration in `config/rdp-military-core/v2`. Existing v1 event files remain
 under `config/rdp-military-core/events`. Use `/faction config validate` and
-`/faction config reload` to check and activate the snapshot. Successful loading does not
+`/faction config reload` to check and activate the snapshot. Use
+`/faction config stage-legacy early-artillery.json` (operator level 4) to stage an
+original, converted definition and SHA-256 receipt under `config/rdp-military-core/migration`.
+After review, install the converted definition in the disposable profile under the original
+filename before launching. Successful loading does not
 validate any native spawn or packet boundary. Restore the paired save, config, and JAR set
 from the pre-migration copy when rolling back a staged run.

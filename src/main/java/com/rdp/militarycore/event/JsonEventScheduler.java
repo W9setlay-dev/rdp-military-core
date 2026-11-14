@@ -97,6 +97,14 @@ public final class JsonEventScheduler {
         }
     }
 
+    public String stageLegacyMigration(String filename) throws IOException {
+        if (!filename.matches("[a-z0-9][a-z0-9_-]{0,95}\\.json")) {
+            throw new IllegalArgumentException("Expected a legacy event filename");
+        }
+        return LegacyEventMigration.stage(eventsDirectory.toPath().resolve(filename),
+                eventsDirectory.getParentFile().toPath().resolve("migration"));
+    }
+
     public synchronized List<String> load() throws IOException {
         if (!eventsDirectory.isDirectory()) {
             throw new IOException("Event configuration directory does not exist: " + eventsDirectory);
