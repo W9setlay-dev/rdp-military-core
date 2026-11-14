@@ -12,7 +12,8 @@
     "MixinCustomUavFactionCapture",
     "MixinCustomUavMissionComplete",
     "MixinHbmSatelliteInterface",
-    "MixinHbmSatelliteDesignator"
+    "MixinHbmSatelliteDesignator",
+    "MixinWarTechPlanningTerminal"
   ],
   "client": [],
   "server": [],

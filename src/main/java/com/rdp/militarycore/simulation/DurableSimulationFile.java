@@ -12,6 +12,7 @@ import java.io.DataOutputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -69,7 +70,22 @@ final class DurableSimulationFile {
             try (DataInputStream input = new DataInputStream(Files.newInputStream(temporary))) {
                 CompressedStreamTools.read(input, new NBTSizeTracker(MAX_NBT_BYTES));
             }
-            Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            // A Windows scanner can briefly hold a newly written snapshot open.
+            // Keep the atomic move and retry only from the I/O caller.
+            for (int attempt = 0; ; attempt++) {
+                try {
+                    Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    break;
+                } catch (AccessDeniedException locked) {
+                    if (attempt >= 3 || Files.isDirectory(path)) throw locked;
+                    try {
+                        Thread.sleep(25L << attempt);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Interrupted while replacing Military snapshot", interrupted);
+                    }
+                }
+            }
         } finally {
             try {
                 Files.deleteIfExists(temporary);
