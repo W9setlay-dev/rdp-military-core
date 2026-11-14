@@ -1,0 +1,16 @@
+{
+  "schema": "rdp.military.ai.v3.reference",
+  "schemaVersion": 1,
+  "referenceOnly": true,
+  "profiles": [
+    "balanced_post_harvest",
+    "hardcore_collapse",
+    "story"
+  ],
+  "defaultProfile": "balanced_post_harvest",
+  "nativeCapabilitiesRequiredToInstall": false,
+  "warnings": [
+    "This config is REFERENCE DATA. It is not accepted by existing Military V2 parsers until the local agent implements V3 AI schema.",
+    "Native integrations disabled pending exact installed JAR audit."
+  ]
+}

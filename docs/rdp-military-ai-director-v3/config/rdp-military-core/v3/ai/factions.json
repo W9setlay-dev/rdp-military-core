@@ -1,0 +1,80 @@
+{
+  "schema": "factions",
+  "factions": [
+    {
+      "id": "rpuc",
+      "aliases": [
+        "rduc"
+      ],
+      "displayName": "RPUC / RDUC (name pending source confirmation)",
+      "kind": "organized_remnant",
+      "resourcesFinite": true,
+      "canExpire": true,
+      "playerStandingInitial": "neutral",
+      "aiProfile": "organized_survivor",
+      "rosterProfile": "rpuc_site_staff"
+    },
+    {
+      "id": "chaos_insurgency",
+      "aliases": [],
+      "displayName": "Chaos Insurgency",
+      "kind": "fictional_hostile_organization",
+      "resourcesFinite": true,
+      "canExpire": true,
+      "playerStandingInitial": "neutral",
+      "aiProfile": "fragmented_group",
+      "rosterProfile": "chaos_field_group"
+    },
+    {
+      "id": "local_splinter",
+      "aliases": [],
+      "displayName": "Local Splinter Groups",
+      "kind": "regional_splinter",
+      "resourcesFinite": true,
+      "canExpire": true,
+      "playerStandingInitial": "neutral",
+      "aiProfile": "fragmented_group",
+      "rosterProfile": "chaos_field_group"
+    },
+    {
+      "id": "survivor_enclave",
+      "aliases": [],
+      "displayName": "Survivor Enclaves",
+      "kind": "civilian_enclave",
+      "resourcesFinite": true,
+      "canExpire": true,
+      "playerStandingInitial": "neutral",
+      "aiProfile": "civilian_enclave",
+      "rosterProfile": "survivor_relief"
+    },
+    {
+      "id": "scp_foundation",
+      "aliases": [],
+      "displayName": "SCP Containment Remnants",
+      "kind": "containment_remnant",
+      "resourcesFinite": true,
+      "canExpire": true,
+      "playerStandingInitial": "neutral",
+      "aiProfile": "organized_survivor",
+      "rosterProfile": "rpuc_site_staff"
+    }
+  ],
+  "startingDiplomacy": [
+    {
+      "a": "rpuc",
+      "b": "chaos_insurgency",
+      "relation": "hostile"
+    },
+    {
+      "a": "rpuc",
+      "b": "survivor_enclave",
+      "relation": "cautious_cooperation"
+    },
+    {
+      "a": "scp_foundation",
+      "b": "rpuc",
+      "relation": "uneasy_cooperation"
+    }
+  ],
+  "defaultUnknownFaction": "unaffiliated"
+}

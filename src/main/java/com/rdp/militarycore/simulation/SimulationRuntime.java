@@ -1,5 +1,11 @@
 package com.rdp.militarycore.simulation;
 
+import com.rdp.militarycore.ai.actor.ActorTaskArbiter;
+import com.rdp.militarycore.ai.actor.FactionActorRecord;
+import com.rdp.militarycore.ai.config.AiDirectorConfig;
+import net.minecraft.entity.EntityLiving;
+import com.rdp.militarycore.ai.actor.SpawnProvenance;
+import com.rdp.militarycore.ai.adapters.NativeActorProviders;
 import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.integration.StructurePlacementBridge;
 import com.rdp.militarycore.integration.CivilizationPhaseBridge;
@@ -33,6 +39,9 @@ public final class SimulationRuntime {
     private final MinecraftServer server;
     private SimulationData data;
     private final V2ConfigLoader config;
+    private final java.nio.file.Path aiConfigPath;
+    private final ActorTaskArbiter actorTasks = new ActorTaskArbiter();
+    private AiDirectorConfig aiConfig;
     private final StructurePlacementBridge placement;
     private final CivilizationPhaseBridge civilization = new CivilizationPhaseBridge();
     private final Map<UUID, Entity> loadedAssets = new HashMap<>();
@@ -44,12 +53,44 @@ public final class SimulationRuntime {
         thread.setDaemon(true);
         return thread;
     });
+    private final NativeActorProviders actorProviders = new NativeActorProviders(writer);
     private final Queue<Runnable> acknowledgments = new ConcurrentLinkedQueue<>();
 
-    public SimulationRuntime(MinecraftServer server, V2ConfigLoader config) {
+    public SimulationRuntime(MinecraftServer server, V2ConfigLoader config, java.nio.file.Path aiConfigPath) {
         this.server = server;
         this.config = config;
+        this.aiConfigPath = aiConfigPath;
         placement = new StructurePlacementBridge();
+        reloadAiConfig(true).whenComplete((loaded, failure) -> {
+            if (failure == null) LOGGER.info("Loaded military AI config revision {}", loaded.revision);
+            else LOGGER.error("Failed to load military AI config. Routines disabled until valid reload.", failure);
+        });
+    }
+
+    public CompletableFuture<AiDirectorConfig> reloadAiConfig(boolean publish) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return AiDirectorConfig.load(aiConfigPath);
+            } catch (java.io.IOException failure) {
+                throw new java.util.concurrent.CompletionException(failure);
+            }
+        }, writer).handleAsync((candidate, failure) -> {
+            if (failure != null) throw new java.util.concurrent.CompletionException(failure);
+            if (publish) aiConfig = candidate;
+            return candidate;
+        }, acknowledgments::add);
+    }
+
+    public boolean hasRoutineRole(String role) {
+        return aiConfig != null && aiConfig.roles.containsKey(role);
+    }
+
+    public String aiConfigStatus() {
+        return aiConfig == null ? "AI config unavailable" : "AI config revision " + aiConfig.revision;
+    }
+
+    public String actorTaskStatus(UUID id) {
+        return actorTasks.status(id);
     }
 
     public SimulationData data() {
@@ -116,6 +157,40 @@ public final class SimulationRuntime {
         return receipt;
     }
 
+    public String actorProviderStatus() {
+        return actorProviders.describe();
+    }
+
+    public CompletableFuture<UUID> enrollLoadedActor(Entity entity, UUID siteId, String faction,
+                                                    String role, UUID operator) {
+        requireServerThread();
+        SimulationData.Site site = data.getSite(siteId);
+        ResourceLocation type = EntityList.getKey(entity);
+        if (!belongsToServer(entity.world) || !isPresent(entity) || entity.isDead || type == null
+                || site == null || !site.bounds.contains(entity.getPosition())) {
+            throw new IllegalArgumentException("Choose a live registered native actor inside the site");
+        }
+        String hash = actorProviders.verifiedHash(entity);
+        if (hash == null) throw new IllegalArgumentException("Native actor provider is unavailable or unverified");
+        UUID id = entity.getUniqueID();
+        int dimension = entity.dimension;
+        SpawnProvenance provenance = new SpawnProvenance(UUID.randomUUID(), operator,
+                entity.getClass().getName(), hash);
+        CompletableFuture<UUID> receipt = submit(
+                () -> data.enrollActor(id, siteId, dimension, type.toString(), faction, role, provenance));
+        receipt.thenAccept(ignored -> {
+            if (entity.isDead) deaths.put(id, dimension);
+            else if (isPresent(entity)) pendingJoins.putIfAbsent(id, entity);
+            else absences.put(id, dimension);
+        });
+        return receipt;
+    }
+
+    public boolean isActorLoaded(UUID id) {
+        Entity entity = loadedAssets.get(id);
+        return entity != null && isPresent(entity) && !entity.isDead;
+    }
+
     public SimulationData.Asset activeAsset(Entity entity) {
         requireServerThread();
         if (data == null || !isPresent(entity) || loadedAssets.get(entity.getUniqueID()) != entity) return null;
@@ -158,8 +233,9 @@ public final class SimulationRuntime {
             return;
         }
         publishAcknowledgments();
-        if (data.isWritePending()) return;
         if (data.requiresMigration() || data.getReadError() != null) return;
+        actorTasks.tick(data, aiConfig, server.getWorld(0).getTotalWorldTime());
+        if (data.isWritePending() || !actorProviders.isReady()) return;
         Map<UUID, Entity> joins = new LinkedHashMap<>();
         Map<UUID, Integer> active = new LinkedHashMap<>();
         pendingJoins.entrySet().stream().limit(32).forEach(row -> {
@@ -176,6 +252,11 @@ public final class SimulationRuntime {
                 pendingJoins.remove(id, entity);
                 if (active.containsKey(id) && !retired.containsKey(id) && isPresent(entity) && !entity.isDead) {
                     loadedAssets.put(id, entity);
+                    FactionActorRecord actor = data.getActor(id);
+                    if (actor != null && entity instanceof EntityLiving
+                            && actor.provenance.providerSha256.equals(actorProviders.verifiedHash(entity))) {
+                        actorTasks.track((EntityLiving) entity, actorProviders.nativeBusy(entity));
+                    }
                 } else if (active.containsKey(id) && !retired.containsKey(id)) {
                     absences.put(id, active.get(id));
                 }
@@ -204,6 +285,7 @@ public final class SimulationRuntime {
             ResourceLocation type = EntityList.getKey(entity);
             if (asset.status == SimulationData.AssetState.RETIRED
                     || (asset.registryId != null && !asset.registryId.equals(String.valueOf(type)))
+                    || actorClassMismatch(asset.id, entity)
                     || conflictsWithLoadedEntity(entity, prior)
                     || conflictsWithLoadedEntity(entity, pending)) {
                 event.setCanceled(true);
@@ -219,9 +301,12 @@ public final class SimulationRuntime {
     public void onLivingDeath(LivingDeathEvent event) {
         Entity entity = event.getEntity();
         if (data != null && belongsToServer(entity.world) && isPresent(entity)
-                && data.getAsset(entity.getUniqueID()) != null) {
+                && data.getAsset(entity.getUniqueID()) != null
+                && !actorClassMismatch(entity.getUniqueID(), entity)
+                && !conflictsWithLoadedEntity(entity, loadedAssets.get(entity.getUniqueID()))) {
             deaths.put(entity.getUniqueID(), entity.dimension);
             loadedAssets.remove(entity.getUniqueID(), entity);
+            actorTasks.remove(entity);
             pendingJoins.remove(entity.getUniqueID(), entity);
         }
     }
@@ -235,6 +320,7 @@ public final class SimulationRuntime {
                     boolean wasLoaded = loadedAssets.remove(entity.getUniqueID(), entity);
                     boolean wasPending = pendingJoins.remove(entity.getUniqueID(), entity);
                     if (wasLoaded || wasPending) {
+                        actorTasks.remove(entity);
                         absences.put(entity.getUniqueID(), dimension);
                     }
                 }
@@ -248,10 +334,16 @@ public final class SimulationRuntime {
             pendingJoins.values().removeIf(entity -> entity.world == event.getWorld());
             loadedAssets.values().removeIf(entity -> {
                 if (entity.world != event.getWorld()) return false;
+                actorTasks.remove(entity);
                 absences.put(entity.getUniqueID(), event.getWorld().provider.getDimension());
                 return true;
             });
         }
+    }
+
+    private boolean actorClassMismatch(UUID id, Entity entity) {
+        FactionActorRecord actor = data.getActor(id);
+        return actor != null && !actor.provenance.providerClass.equals(entity.getClass().getName());
     }
 
     private static boolean isPresent(Entity entity) {

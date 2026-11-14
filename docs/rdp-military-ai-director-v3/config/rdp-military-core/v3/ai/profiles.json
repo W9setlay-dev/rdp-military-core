@@ -1,0 +1,29 @@
+{
+  "schema": "profiles",
+  "profiles": [
+    {
+      "id": "balanced_post_harvest",
+      "eventFrequency": "NORMAL",
+      "factionResourceMultiplier": 1.0,
+      "siteRecovery": "FINITE",
+      "allowedOfflineProgress": true,
+      "playerResponse": "EVIDENCE_SCOPED"
+    },
+    {
+      "id": "hardcore_collapse",
+      "eventFrequency": "HIGH_BUT_CAPPED",
+      "factionResourceMultiplier": 0.75,
+      "siteRecovery": "SCARCE",
+      "allowedOfflineProgress": true,
+      "playerResponse": "EVIDENCE_SCOPED"
+    },
+    {
+      "id": "story",
+      "eventFrequency": "LOW",
+      "factionResourceMultiplier": 1.0,
+      "siteRecovery": "FINITE",
+      "allowedOfflineProgress": false,
+      "playerResponse": "STORY_RESTRICTED"
+    }
+  ]
+}

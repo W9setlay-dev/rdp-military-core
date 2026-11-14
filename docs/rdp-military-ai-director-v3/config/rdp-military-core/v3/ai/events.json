@@ -1,0 +1,70 @@
+{
+  "schema": "events",
+  "events": [
+    {
+      "id": "site_security_review",
+      "source": "SITE_TAMPER",
+      "operationId": "routine_site_presence",
+      "scope": "SITE",
+      "enabled": true,
+      "cooldownTicks": 12000,
+      "noUnlimitedRespawn": true
+    },
+    {
+      "id": "faction_refugee_aid",
+      "source": "CIVILIAN_REQUEST",
+      "operationId": "medical_resupply",
+      "scope": "REGION",
+      "enabled": true,
+      "cooldownTicks": 24000,
+      "noUnlimitedRespawn": true
+    },
+    {
+      "id": "srp_containment_support",
+      "source": "SRP_NATIVE_SIGNAL",
+      "operationId": "isolate_risk_area",
+      "scope": "REGION",
+      "enabled": true,
+      "cooldownTicks": 24000,
+      "noUnlimitedRespawn": true
+    },
+    {
+      "id": "post_flood_restoration",
+      "source": "RDP_CORE_INCIDENT",
+      "operationId": "repair_flooded_site",
+      "scope": "SITE",
+      "enabled": true,
+      "cooldownTicks": 48000,
+      "noUnlimitedRespawn": true
+    },
+    {
+      "id": "power_repair_job",
+      "source": "POWER_SERVICE_LOST",
+      "operationId": "repair_power_service",
+      "scope": "SITE",
+      "enabled": true,
+      "cooldownTicks": 12000,
+      "noUnlimitedRespawn": true
+    },
+    {
+      "id": "native_aviation_support",
+      "source": "AUTHORIZED_OPERATION",
+      "operationId": "native_mcheli_support",
+      "scope": "SITE",
+      "enabled": false,
+      "cooldownTicks": 24000,
+      "noUnlimitedRespawn": true
+    },
+    {
+      "id": "native_wartech_scenario",
+      "source": "AUTHORIZED_OPERATION",
+      "operationId": "native_wartech_event",
+      "scope": "SITE",
+      "enabled": false,
+      "cooldownTicks": 48000,
+      "noUnlimitedRespawn": true
+    }
+  ],
+  "incidentDeduplication": "UUID_AND_PHASE",
+  "fallbackWhenNativeUnavailable": "ABSTRACT_NONCOMBAT_TASK_OR_REJECT"
+}

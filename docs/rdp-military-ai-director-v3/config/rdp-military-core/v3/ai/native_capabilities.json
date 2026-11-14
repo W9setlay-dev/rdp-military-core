@@ -1,0 +1,60 @@
+{
+  "schema": "native_capabilities",
+  "defaultNativeStatus": "DISABLED",
+  "capabilities": [
+    {
+      "id": "techguns_actor_bridge",
+      "ownerMod": "techguns",
+      "enabled": false,
+      "proofRequired": "IN_WORLD_ACTOR_LIFECYCLE"
+    },
+    {
+      "id": "customnpcs_role_bridge",
+      "ownerMod": "customnpcs",
+      "enabled": false,
+      "proofRequired": "IN_WORLD_DIALOGUE_AND_ROLE"
+    },
+    {
+      "id": "mcheli_vehicle_instance",
+      "ownerMod": "mcheli",
+      "enabled": false,
+      "proofRequired": "IN_WORLD_VEHICLE_ID_AND_SEAT"
+    },
+    {
+      "id": "mcheli_bot_task",
+      "ownerMod": "mcheli",
+      "enabled": false,
+      "proofRequired": "IN_WORLD_TASK_COMPLETION"
+    },
+    {
+      "id": "wartech_native_scenario",
+      "ownerMod": "wartech",
+      "enabled": false,
+      "proofRequired": "IN_WORLD_NATIVE_ACK_AND_CLEANUP"
+    },
+    {
+      "id": "hbm_tile_access",
+      "ownerMod": "hbm",
+      "enabled": false,
+      "proofRequired": "SERVER_MUTATION_DENY_AND_ALLOW"
+    },
+    {
+      "id": "rewriter_receipts",
+      "ownerMod": "rdpchunkrewriter",
+      "enabled": false,
+      "proofRequired": "AFTER_COMMIT_REPLAY"
+    },
+    {
+      "id": "rdp_anomaly_event",
+      "ownerMod": "rdpcore",
+      "enabled": false,
+      "proofRequired": "ORIGIN_INCIDENT_RECEIPT"
+    },
+    {
+      "id": "srp_infection_observation",
+      "ownerMod": "srparasites",
+      "enabled": false,
+      "proofRequired": "NATIVE_INFECTION_CALLBACK"
+    }
+  ]
+}

@@ -52,7 +52,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|mission|config|site|lifecycle|diagnostics|adapter status>";
+        return "/faction <status|events|mission|config|site|ai|lifecycle|diagnostics|adapter status>";
     }
 
     @Override
@@ -64,6 +64,11 @@ public final class FactionCommand extends CommandBase {
     public void execute(MinecraftServer server, ICommandSender sender, String[] args)
             throws CommandException {
         if (args.length == 0) throw new WrongUsageException(getUsage(sender));
+        if ("ai".equals(args[0])) {
+            requirePermission(sender, 2);
+            FactionAiCommand.execute(simulation(), sender, args);
+            return;
+        }
         if (args.length == 2 && "config".equalsIgnoreCase(args[0])) {
             config(sender, args[1]);
             return;

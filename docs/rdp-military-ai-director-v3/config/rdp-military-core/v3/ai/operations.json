@@ -1,0 +1,148 @@
+{
+  "schema": "operations",
+  "definitions": [
+    {
+      "id": "routine_site_presence",
+      "kind": "SITE_ROUTINE",
+      "capabilityId": null,
+      "enabled": true,
+      "maxConcurrent": 3,
+      "durationTicks": 12000,
+      "materialization": "LOADED_ONLY",
+      "stages": [
+        "PROPOSED",
+        "ASSIGNED",
+        "ACTIVE",
+        "SUSPENDED_UNLOADED",
+        "RESOLVED",
+        "ARCHIVED"
+      ],
+      "resourceCosts": {
+        "rations": 1
+      }
+    },
+    {
+      "id": "medical_resupply",
+      "kind": "AID_DELIVERY",
+      "capabilityId": null,
+      "enabled": true,
+      "maxConcurrent": 2,
+      "durationTicks": 18000,
+      "materialization": "ABSTRACT_OR_LOADED",
+      "stages": [
+        "PROPOSED",
+        "RESERVED",
+        "ACTIVE",
+        "RESOLVED",
+        "ARCHIVED"
+      ],
+      "resourceCosts": {
+        "medical": 3,
+        "rations": 2
+      }
+    },
+    {
+      "id": "isolate_risk_area",
+      "kind": "SRP_QUARANTINE",
+      "capabilityId": null,
+      "enabled": true,
+      "maxConcurrent": 2,
+      "durationTicks": 24000,
+      "materialization": "ABSTRACT_OR_LOADED",
+      "stages": [
+        "PROPOSED",
+        "RESERVED",
+        "ACTIVE",
+        "RESOLVED",
+        "ARCHIVED"
+      ],
+      "resourceCosts": {
+        "medical": 1,
+        "rations": 2
+      }
+    },
+    {
+      "id": "repair_flooded_site",
+      "kind": "FLOOD_RESPONSE",
+      "capabilityId": null,
+      "enabled": true,
+      "maxConcurrent": 1,
+      "durationTicks": 24000,
+      "materialization": "ABSTRACT_OR_LOADED",
+      "stages": [
+        "PROPOSED",
+        "RESERVED",
+        "ACTIVE",
+        "RESOLVED",
+        "ARCHIVED"
+      ],
+      "resourceCosts": {
+        "materials": 8,
+        "rations": 2
+      }
+    },
+    {
+      "id": "repair_power_service",
+      "kind": "MAINTENANCE",
+      "capabilityId": null,
+      "enabled": true,
+      "maxConcurrent": 2,
+      "durationTicks": 12000,
+      "materialization": "ABSTRACT_OR_LOADED",
+      "stages": [
+        "PROPOSED",
+        "RESERVED",
+        "ACTIVE",
+        "RESOLVED",
+        "ARCHIVED"
+      ],
+      "resourceCosts": {
+        "materials": 3
+      }
+    },
+    {
+      "id": "native_mcheli_support",
+      "kind": "NATIVE_MCHELI_VEHICLE_TASK",
+      "capabilityId": "mcheli_bot_task",
+      "enabled": false,
+      "maxConcurrent": 1,
+      "durationTicks": 24000,
+      "materialization": "LOADED_ONLY",
+      "stages": [
+        "PROPOSED",
+        "RESERVED",
+        "MATERIALIZING",
+        "ACTIVE",
+        "RESOLVED",
+        "ARCHIVED"
+      ],
+      "resourceCosts": {
+        "rations": 2
+      }
+    },
+    {
+      "id": "native_wartech_event",
+      "kind": "NATIVE_WARTECH_SCENARIO",
+      "capabilityId": "wartech_native_scenario",
+      "enabled": false,
+      "maxConcurrent": 1,
+      "durationTicks": 12000,
+      "materialization": "LOADED_ONLY",
+      "stages": [
+        "PROPOSED",
+        "RESERVED",
+        "MATERIALIZING",
+        "ACTIVE",
+        "COOLDOWN",
+        "RESOLVED",
+        "ARCHIVED"
+      ],
+      "resourceCosts": {
+        "materials": 2
+      }
+    }
+  ],
+  "maxRetryAttempts": 2,
+  "noOfflinePlayerPursuit": true,
+  "noAutomaticNativeSuccess": true
+}

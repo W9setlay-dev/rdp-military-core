@@ -1,0 +1,47 @@
+{
+  "schema": "entity_enrollment",
+  "defaultPolicy": "UNAFFILIATED",
+  "allowedProvenance": [
+    "NATIVE_RECEIPT",
+    "AUTHORED_ROSTER",
+    "ADMIN_BIND",
+    "VERIFIED_EXTERNAL_CALLBACK"
+  ],
+  "admissionRequiresServerWorldConfirmation": true,
+  "noAutoEnrollByClass": true,
+  "rules": [
+    {
+      "id": "techguns_armysoldier_named",
+      "registryId": "techguns:armysoldier",
+      "factionId": "rpuc",
+      "aiProfile": "rpuc_guard",
+      "enable": false,
+      "provenance": "AUTHORED_ROSTER",
+      "requiresTemplateId": true,
+      "templateId": null,
+      "explanation": "Enable only for reviewed authored template roster. Registry class alone never enrolls."
+    },
+    {
+      "id": "techguns_armysoldier_external",
+      "registryId": "techguns:armysoldier",
+      "factionId": "chaos_insurgency",
+      "aiProfile": "chaos_observer",
+      "enable": false,
+      "provenance": "VERIFIED_EXTERNAL_CALLBACK",
+      "requiresTemplateId": false,
+      "templateId": null,
+      "explanation": "Requires exact native integration callback; no global class mutation."
+    },
+    {
+      "id": "customnpcs_named_actor",
+      "registryId": null,
+      "factionId": "survivor_enclave",
+      "aiProfile": "enclave_worker",
+      "enable": false,
+      "provenance": "ADMIN_BIND",
+      "requiresTemplateId": false,
+      "templateId": null,
+      "explanation": "Bind specific UUID via audited admin command, never from all CustomNPCs entities."
+    }
+  ]
+}

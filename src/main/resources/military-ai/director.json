@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "profile": "balanced_post_harvest",
+  "evaluationIntervalTicks": 20,
+  "maxNativeActorsPerDimension": 32,
+  "tickBudgetMicros": 1500,
+  "roles": {
+    "guard": {"dutyStart": 12000, "dutyDuration": 12000},
+    "engineer": {"dutyStart": 1000, "dutyDuration": 10000},
+    "medic": {"dutyStart": 0, "dutyDuration": 12000},
+    "researcher": {"dutyStart": 2000, "dutyDuration": 8000},
+    "logistics": {"dutyStart": 0, "dutyDuration": 10000},
+    "civilian": {"dutyStart": 2000, "dutyDuration": 9000},
+    "pilot": {"dutyStart": 1000, "dutyDuration": 11000},
+    "admin": {"dutyStart": 3000, "dutyDuration": 8000}
+  }
+}

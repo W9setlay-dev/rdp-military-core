@@ -1,0 +1,60 @@
+{
+  "schema": "squads",
+  "profiles": [
+    {
+      "id": "rpuc_site_staff",
+      "memberRoles": {
+        "SITE_SECURITY": 4,
+        "MEDICAL": 1,
+        "MAINTENANCE": 2
+      },
+      "softCapacity": 7,
+      "hardCapacity": 10,
+      "autonomy": "SITE_LOCAL",
+      "withdrawOnCollapse": true,
+      "supplyBudget": {
+        "rations": 30,
+        "medical": 6,
+        "materials": 12
+      },
+      "fallback": "REASSIGN_OR_RETIRE"
+    },
+    {
+      "id": "chaos_field_group",
+      "memberRoles": {
+        "SCOUT": 2,
+        "SITE_SECURITY": 2
+      },
+      "softCapacity": 4,
+      "hardCapacity": 6,
+      "autonomy": "LOCAL",
+      "withdrawOnCollapse": true,
+      "supplyBudget": {
+        "rations": 16,
+        "medical": 1,
+        "materials": 2
+      },
+      "fallback": "REMNANT"
+    },
+    {
+      "id": "survivor_relief",
+      "memberRoles": {
+        "CIVILIAN": 3,
+        "MEDICAL": 1
+      },
+      "softCapacity": 4,
+      "hardCapacity": 7,
+      "autonomy": "SETTLEMENT",
+      "withdrawOnCollapse": true,
+      "supplyBudget": {
+        "rations": 18,
+        "medical": 5,
+        "materials": 4
+      },
+      "fallback": "EVACUATE"
+    }
+  ],
+  "replenishmentPolicy": "FINITE_FACTION_ROSTER",
+  "respawnOnChunkLoad": false,
+  "maxMaterializedSquadsPerDimension": 6
+}

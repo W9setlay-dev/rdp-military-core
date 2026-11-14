@@ -1,5 +1,9 @@
 package com.rdp.militarycore.simulation;
 
+import com.rdp.militarycore.ai.actor.FactionActorRecord;
+import com.rdp.militarycore.ai.actor.SpawnProvenance;
+import com.rdp.militarycore.ai.actor.RoutineSchedule;
+import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.config.V3Profile;
@@ -175,6 +179,18 @@ public final class SimulationData {
                 && (prior.status != AssetState.ACTIVE || prior.dimension != dimension))) return 0;
         next.assets.put(id, new Asset(id, prior.siteId, dimension, status, prior.registryId,
                 prior.owner, prior.role, prior.operator));
+
+        FactionActorRecord actor = next.actors.get(id);
+        if (actor != null) {
+            next.actors.put(id, actor.observe(status, dimension));
+            if (status == AssetState.RETIRED) {
+                UUID squadId = next.actorSquads.remove(id);
+                if (squadId != null) {
+                    SquadRecord squad = next.squads.get(squadId);
+                    next.squads.put(squadId, squad.withMember(id, false));
+                }
+            }
+        }
         return 1;
     }
 
@@ -298,6 +314,138 @@ public final class SimulationData {
                 registryId, site.owner, role, operator));
         commit(next, false);
         return true;
+    }
+
+    public FactionActorRecord getActor(UUID id) {
+        return state.actors.get(id);
+    }
+
+    public SquadRecord getSquad(UUID id) {
+        return state.squads.get(id);
+    }
+
+    public SquadRecord getActorSquad(UUID entity) {
+        UUID squad = state.actorSquads.get(entity);
+        return squad == null ? null : state.squads.get(squad);
+    }
+
+    public int actorCount() {
+        return state.actors.size();
+    }
+
+    public int squadCount() {
+        return state.squads.size();
+    }
+
+    public UUID enrollActor(UUID entity, UUID siteId, int dimension, String registryId,
+                            String faction, String role, SpawnProvenance provenance) throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        if (!site.owner.equals(faction) || site.bounds.dimension != dimension || !canOperate(site)) {
+            throw new IllegalArgumentException("Enrollment requires an operating site owned by the requested faction");
+        }
+        Asset prior = state.assets.get(entity);
+        if (prior != null && (prior.status == AssetState.RETIRED || !siteId.equals(prior.siteId)
+                || (prior.owner != null && (!faction.equals(prior.owner) || !role.equals(prior.role)
+                || !registryId.equals(prior.registryId))))) {
+            throw new IllegalArgumentException("Existing entity ownership or lifecycle conflicts with enrollment");
+        }
+        FactionActorRecord existing = getActor(entity);
+        if (existing != null) {
+            SpawnProvenance original = existing.provenance;
+            if (!original.providerClass.equals(provenance.providerClass)
+                    || !original.providerSha256.equals(provenance.providerSha256)) {
+                throw new IllegalArgumentException("Existing actor provider conflicts with enrollment");
+            }
+            return original.receipt;
+        }
+        State next = new State(state);
+        UUID operator = prior != null && prior.operator != null ? prior.operator : provenance.operator;
+        next.assets.put(entity, new Asset(entity, siteId, dimension, AssetState.ACTIVE, registryId, faction,
+                role, operator));
+        next.actors.put(entity, new FactionActorRecord(entity, provenance, dimension));
+        commit(next, false);
+        return provenance.receipt;
+    }
+
+    public boolean setActorSchedule(UUID id, RoutineSchedule schedule) throws IOException {
+        requireWritable();
+        FactionActorRecord actor = getActor(id);
+        Asset asset = getAsset(id);
+        if (actor == null || asset.status == AssetState.RETIRED) {
+            throw new IllegalArgumentException("Routine requires an enrolled living actor");
+        }
+        if (schedule != null) {
+            Site home = requireSite(asset.siteId);
+            if (!asset.owner.equals(home.owner) || !canOperate(home)
+                    || !home.bounds.contains(schedule.duty) || !home.bounds.contains(schedule.rest)) {
+                throw new IllegalArgumentException("Routine anchors must be inside the actor's operating home site");
+            }
+        }
+        State next = new State(state);
+        next.actors.put(id, actor.withSchedule(schedule));
+        commit(next, false);
+        return true;
+    }
+
+    public boolean createSquad(UUID id, UUID siteId) throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        if (!canOperate(site)) throw new IllegalArgumentException("Squad requires an operating site");
+        SquadRecord prior = getSquad(id);
+        if (prior != null) {
+            if (!prior.site.equals(siteId)) throw new IllegalArgumentException("Squad ID belongs to another site");
+            return false;
+        }
+        State next = new State(state);
+        next.squads.put(id, new SquadRecord(id, site.owner, siteId));
+        commit(next, false);
+        return true;
+    }
+
+    public boolean setSquadMember(UUID squadId, UUID entity, boolean join) throws IOException {
+        requireWritable();
+        SquadRecord squad = requireSquad(squadId);
+        UUID prior = state.actorSquads.get(entity);
+        Asset asset = getAsset(entity);
+        if (join && (!squadCanOperate(squad) || getActor(entity) == null || asset.status == AssetState.RETIRED
+                || !squad.faction.equals(asset.owner) || !squad.site.equals(asset.siteId)
+                || (prior != null && !prior.equals(squadId)))) {
+            throw new IllegalArgumentException("Actor must belong to the squad's site and faction and have no other squad");
+        }
+        SquadRecord updated = squad.withMember(entity, join);
+        if (updated == squad) return false;
+        State next = new State(state);
+        next.squads.put(squadId, updated);
+        if (join) next.actorSquads.put(entity, squadId);
+        else next.actorSquads.remove(entity);
+        commit(next, false);
+        return true;
+    }
+
+    public boolean orderSquad(UUID squadId, SquadRecord.Order order) throws IOException {
+        requireWritable();
+        SquadRecord squad = requireSquad(squadId);
+        if (order != SquadRecord.Order.STAND_DOWN && !squadCanOperate(squad)) {
+            throw new IllegalArgumentException("Squad site is unavailable or no longer under faction control");
+        }
+        SquadRecord updated = squad.withOrder(order);
+        if (updated == squad) return false;
+        State next = new State(state);
+        next.squads.put(squadId, updated);
+        commit(next, false);
+        return true;
+    }
+
+    public boolean squadCanOperate(SquadRecord squad) {
+        Site site = state.sites.get(squad.site);
+        return site != null && site.owner.equals(squad.faction) && canOperate(site);
+    }
+
+    private SquadRecord requireSquad(UUID id) {
+        SquadRecord squad = getSquad(id);
+        if (squad == null) throw new IllegalArgumentException("Unknown squad " + id);
+        return squad;
     }
 
     public boolean hasSiteGrant(UUID siteId, UUID playerId, SiteAction action) {
@@ -473,14 +621,31 @@ public final class SimulationData {
                 .advance(OperationRecord.Phase.COMPLETED, now, action.name().toLowerCase(java.util.Locale.ROOT));
         next.operations.put(settled.id, settled);
         next.noticeActors.put(settled.id, actor);
+        next.noticeFactions.put(settled.id, site.owner);
         if (next.noticeActors.size() > 256) {
             UUID oldest = next.noticeActors.keySet().stream()
                     .min(java.util.Comparator.comparingLong(id -> next.operations.get(id).createdAt)).get();
             next.noticeActors.remove(oldest);
+            next.noticeFactions.remove(oldest);
             next.operations.remove(oldest);
         }
         commit(next, false);
         return settled;
+    }
+
+    public List<OperationRecord> localAccessIntel(UUID siteId, UUID subject, long now) {
+        Site site = requireSite(siteId);
+        List<OperationRecord> reports = new ArrayList<>();
+        state.noticeActors.forEach((id, observed) -> {
+            OperationRecord operation = state.operations.get(id);
+            if (subject.equals(observed) && siteId.equals(operation.site)
+                    && site.owner.equals(state.noticeFactions.get(id))
+                    && operation.createdAt <= now && now < operation.deadline) {
+                reports.add(operation);
+            }
+        });
+        reports.sort(java.util.Comparator.comparingLong((OperationRecord report) -> report.createdAt).reversed());
+        return Collections.unmodifiableList(reports);
     }
 
     public FactionStatus getFactionStatus(String faction) {
@@ -547,6 +712,8 @@ public final class SimulationData {
 
     private static void invalidateSiteWork(State next, java.util.function.Predicate<Site> affected, long now,
                                            String reason) {
+        next.squads.replaceAll((id, squad) -> affected.test(next.sites.get(squad.site))
+                ? squad.withOrder(SquadRecord.Order.STAND_DOWN) : squad);
         next.missions.replaceAll((id, mission) -> {
             if (!mission.isOpen() || !affected.test(next.sites.get(mission.site))) {
                 return mission;
@@ -1056,11 +1223,15 @@ public final class SimulationData {
     private static final class State {
         final Map<UUID, Site> sites = new TreeMap<>();
         final Map<UUID, Asset> assets = new TreeMap<>();
+        final Map<UUID, FactionActorRecord> actors = new TreeMap<>();
+        final Map<UUID, SquadRecord> squads = new TreeMap<>();
+        final Map<UUID, UUID> actorSquads = new HashMap<>();
         final Map<String, Standing> standings = new TreeMap<>();
         final Map<String, FactionRelation> relations = new TreeMap<>();
         final Map<UUID, Receipt> receipts = new TreeMap<>();
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
         final Map<UUID, UUID> noticeActors = new TreeMap<>();
+        final Map<UUID, String> noticeFactions = new TreeMap<>();
         final Map<String, FactionStatus> factionStatuses = new TreeMap<>();
         final Map<UUID, SiteIncident> siteIncidents = new TreeMap<>();
         final Map<UUID, MissionContract> missions = new TreeMap<>();
@@ -1076,11 +1247,15 @@ public final class SimulationData {
         State(State old) {
             sites.putAll(old.sites);
             assets.putAll(old.assets);
+            actors.putAll(old.actors);
+            squads.putAll(old.squads);
+            actorSquads.putAll(old.actorSquads);
             standings.putAll(old.standings);
             relations.putAll(old.relations);
             receipts.putAll(old.receipts);
             operations.putAll(old.operations);
             noticeActors.putAll(old.noticeActors);
+            noticeFactions.putAll(old.noticeFactions);
             factionStatuses.putAll(old.factionStatuses);
             siteIncidents.putAll(old.siteIncidents);
             missions.putAll(old.missions);
@@ -1140,7 +1315,7 @@ public final class SimulationData {
         }
 
         NBTTagCompound write() throws IOException {
-            if (sites.size() > MAX_RECORDS || assets.size() > MAX_RECORDS
+            if (sites.size() > MAX_RECORDS || assets.size() > MAX_RECORDS || squads.size() > MAX_RECORDS
                     || standings.size() > MAX_RECORDS || receipts.size() > MAX_RECORDS
                     || relations.size() > MAX_RECORDS || operations.size() > MAX_RECORDS
                     || factionStatuses.size() > MAX_RECORDS || siteIncidents.size() > MAX_RECORDS
@@ -1155,6 +1330,15 @@ public final class SimulationData {
             NBTTagList assetRows = new NBTTagList();
             assets.values().forEach(asset -> assetRows.appendTag(asset.write()));
             root.setTag("Assets", assetRows);
+            NBTTagCompound director = new NBTTagCompound();
+            director.setInteger("Version", 1);
+            NBTTagList actorRows = new NBTTagList();
+            actors.values().forEach(actor -> actorRows.appendTag(actor.write()));
+            director.setTag("Actors", actorRows);
+            NBTTagList squadRows = new NBTTagList();
+            squads.values().forEach(squad -> squadRows.appendTag(squad.write()));
+            director.setTag("Squads", squadRows);
+            root.setTag("AiDirector", director);
             NBTTagList zoneRows = new NBTTagList();
             zones.values().forEach(items -> items.forEach(zone -> zoneRows.appendTag(zone.write())));
             root.setTag("SiteZones", zoneRows);
@@ -1190,6 +1374,8 @@ public final class SimulationData {
                 NBTTagCompound row = new NBTTagCompound();
                 row.setUniqueId("Operation", operation);
                 row.setUniqueId("Actor", actor);
+                String reportingFaction = noticeFactions.get(operation);
+                if (reportingFaction != null) row.setString("Faction", reportingFaction);
                 notices.appendTag(row);
             });
             root.setTag("NoticeActors", notices);
@@ -1336,6 +1522,9 @@ public final class SimulationData {
                         throw new IllegalArgumentException("Notice references missing access operation");
                     }
                     putUnique(loaded.noticeActors, operation, requireUuid(row, "Actor"));
+                    if (row.hasKey("Faction")) {
+                        loaded.noticeFactions.put(operation, FactionIds.requireValid(row.getString("Faction")));
+                    }
                 }
             }
             if (version == VERSION) {
@@ -1387,8 +1576,42 @@ public final class SimulationData {
                     loaded.floodRevision = phases.getLong("FloodRevision");
                 }
             }
+            if (version == VERSION && root.hasKey("AiDirector")) {
+                loaded.readDirector(root.getCompoundTag("AiDirector"));
+            }
             loaded.rebuildIndex();
             return loaded;
+        }
+
+        private void readDirector(NBTTagCompound director) {
+            if (requireInt(director, "Version") != 1) {
+                throw new IllegalArgumentException("Unsupported AI director save version");
+            }
+            NBTTagList actorRows = requireList(director, "Actors");
+            java.util.Set<UUID> enrollmentReceipts = new java.util.HashSet<>();
+            for (int i = 0; i < actorRows.tagCount(); i++) {
+                FactionActorRecord actor = FactionActorRecord.read(actorRows.getCompoundTagAt(i));
+                Asset asset = assets.get(actor.entity);
+                if (asset == null || asset.owner == null || !actor.agreesWith(asset.status, asset.dimension)
+                        || !enrollmentReceipts.add(actor.provenance.receipt)) {
+                    throw new IllegalArgumentException("Invalid actor link or enrollment receipt " + actor.entity);
+                }
+                putUnique(actors, actor.entity, actor);
+            }
+            NBTTagList squadRows = requireList(director, "Squads");
+            for (int i = 0; i < squadRows.tagCount(); i++) {
+                SquadRecord squad = SquadRecord.read(squadRows.getCompoundTagAt(i));
+                if (!sites.containsKey(squad.site)) throw new IllegalArgumentException("Missing squad site");
+                for (UUID member : squad.members) {
+                    Asset asset = assets.get(member);
+                    if (!actors.containsKey(member) || asset.status == AssetState.RETIRED
+                            || !squad.site.equals(asset.siteId) || !squad.faction.equals(asset.owner)) {
+                        throw new IllegalArgumentException("Invalid squad member " + member);
+                    }
+                    putUnique(actorSquads, member, squad.id);
+                }
+                putUnique(squads, squad.id, squad);
+            }
         }
     }
 }

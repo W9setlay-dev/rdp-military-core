@@ -1,0 +1,14 @@
+{
+  "schema": "medical",
+  "finiteSupply": true,
+  "nativeInfectionSource": "SRP_ONLY",
+  "medicalCareWithoutNativeCure": "SUPPORT_ONLY",
+  "autoImmunity": false,
+  "stock": {
+    "medical": 12,
+    "rations": 20,
+    "isolated_beds": 4
+  },
+  "effectsEnabledOnlyWhenNativeHookVerified": true,
+  "neverAutoConvertUnrelatedTechgunsEntities": true
+}

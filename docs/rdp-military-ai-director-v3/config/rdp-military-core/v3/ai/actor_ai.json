@@ -1,0 +1,84 @@
+{
+  "schema": "actor_ai",
+  "profiles": [
+    {
+      "id": "rpuc_guard",
+      "job": "SITE_SECURITY",
+      "nativeBehavior": "DELEGATE",
+      "canRequestSupport": true,
+      "protectNoncombatants": true,
+      "retreatAllowed": true,
+      "moraleBand": "HIGH",
+      "routine": [
+        "SHIFT_CHANGE",
+        "SITE_WALK",
+        "REST",
+        "SOCIAL"
+      ],
+      "onPowerLoss": "SITE_ALERT"
+    },
+    {
+      "id": "rpuc_medic",
+      "job": "MEDICAL",
+      "nativeBehavior": "DELEGATE",
+      "canRequestSupport": true,
+      "protectNoncombatants": true,
+      "retreatAllowed": true,
+      "moraleBand": "MEDIUM",
+      "routine": [
+        "CARE",
+        "SUPPLY_CHECK",
+        "REST"
+      ],
+      "onPowerLoss": "SUSPEND_SERVICE"
+    },
+    {
+      "id": "rpuc_engineer",
+      "job": "MAINTENANCE",
+      "nativeBehavior": "DELEGATE",
+      "canRequestSupport": true,
+      "protectNoncombatants": true,
+      "retreatAllowed": true,
+      "moraleBand": "MEDIUM",
+      "routine": [
+        "INSPECTION",
+        "REPAIR",
+        "REST"
+      ],
+      "onPowerLoss": "CONTRACT_REPAIR"
+    },
+    {
+      "id": "chaos_observer",
+      "job": "SCOUT",
+      "nativeBehavior": "DELEGATE",
+      "canRequestSupport": false,
+      "protectNoncombatants": false,
+      "retreatAllowed": true,
+      "moraleBand": "VARIABLE",
+      "routine": [
+        "ROAM",
+        "OBSERVE",
+        "REST"
+      ],
+      "onPowerLoss": "CONTINUE_LOCAL"
+    },
+    {
+      "id": "enclave_worker",
+      "job": "CIVILIAN",
+      "nativeBehavior": "DELEGATE",
+      "canRequestSupport": true,
+      "protectNoncombatants": true,
+      "retreatAllowed": true,
+      "moraleBand": "VARIABLE",
+      "routine": [
+        "WORK",
+        "SOCIAL",
+        "REST"
+      ],
+      "onPowerLoss": "SEEK_ASSISTANCE"
+    }
+  ],
+  "groupSharing": "VERIFIED_LINK_ONLY",
+  "nativeAIOverride": "NEVER_GLOBAL",
+  "personalMemoryPerActorLimit": 64
+}

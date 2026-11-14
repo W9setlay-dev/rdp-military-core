@@ -1,0 +1,57 @@
+{
+  "schema": "learning",
+  "algorithm": "BOUNDED_EXPLAINABLE_POLICY_WEIGHTS",
+  "maximumMemoriesPerFaction": 512,
+  "minimumReceiptsPerAdjustment": 3,
+  "cooldownTicks": 24000,
+  "confidenceDecayPerDay": 0.1,
+  "policies": [
+    {
+      "id": "maintenance_priority",
+      "trigger": "POWER_LOSS_CONFIRMED",
+      "delta": 0.05,
+      "min": 0.25,
+      "max": 0.9,
+      "baseline": 0.5
+    },
+    {
+      "id": "medical_restock_priority",
+      "trigger": "MEDICAL_SHORTAGE_CONFIRMED",
+      "delta": 0.05,
+      "min": 0.2,
+      "max": 0.9,
+      "baseline": 0.45
+    },
+    {
+      "id": "evacuation_preparedness",
+      "trigger": "EVACUATION_SUCCESS_OR_FAILURE",
+      "delta": 0.04,
+      "min": 0.2,
+      "max": 0.85,
+      "baseline": 0.4
+    },
+    {
+      "id": "evidence_verification_priority",
+      "trigger": "FALSE_ALARM_CONFIRMED",
+      "delta": 0.03,
+      "min": 0.3,
+      "max": 0.9,
+      "baseline": 0.6
+    },
+    {
+      "id": "repair_stock_priority",
+      "trigger": "FACILITY_DAMAGED_CONFIRMED",
+      "delta": 0.05,
+      "min": 0.15,
+      "max": 0.9,
+      "baseline": 0.4
+    }
+  ],
+  "forbiddenAdaptations": [
+    "CREATE_RESOURCES",
+    "OVERRIDE_NATIVE_COMBAT",
+    "IGNORE_SRPCOTH",
+    "GLOBAL_PLAYER_TRACKING",
+    "GRANT_CHUNK_TICKETS"
+  ]
+}

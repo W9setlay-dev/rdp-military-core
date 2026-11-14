@@ -1,0 +1,55 @@
+{
+  "schema": "construction",
+  "claimAfter": "POST_COMMIT",
+  "resourceChargeAfter": "POST_COMMIT",
+  "allowUnloadedChunkPlacement": false,
+  "templates": [
+    {
+      "id": "field_medical_annex",
+      "authoredTemplateId": null,
+      "enabled": false,
+      "materialKey": "materials",
+      "resourceCost": 12,
+      "siteProfiles": [
+        "rpuc_field_base",
+        "survivor_shelter"
+      ],
+      "role": "MEDICAL_SERVICE"
+    },
+    {
+      "id": "concrete_shelter_prop",
+      "authoredTemplateId": null,
+      "enabled": false,
+      "materialKey": "materials",
+      "resourceCost": 20,
+      "siteProfiles": [
+        "rpuc_field_base"
+      ],
+      "role": "SHELTER"
+    },
+    {
+      "id": "trench_scenery_segment",
+      "authoredTemplateId": null,
+      "enabled": false,
+      "materialKey": "materials",
+      "resourceCost": 6,
+      "siteProfiles": [
+        "rpuc_field_base"
+      ],
+      "role": "SCENERY"
+    },
+    {
+      "id": "repair_bay",
+      "authoredTemplateId": null,
+      "enabled": false,
+      "materialKey": "materials",
+      "resourceCost": 14,
+      "siteProfiles": [
+        "rpuc_airfield"
+      ],
+      "role": "MAINTENANCE_SERVICE"
+    }
+  ],
+  "refundPolicy": "JOURNALED_COMPENSATION_ONLY",
+  "maxConcurrentJobsPerDimension": 2
+}

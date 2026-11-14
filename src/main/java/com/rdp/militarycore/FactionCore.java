@@ -128,7 +128,8 @@ public final class FactionCore {
 
     @Mod.EventHandler
     public void serverAboutToStart(FMLServerAboutToStartEvent event) {
-        simulation = new SimulationRuntime(event.getServer(), v2Config);
+        simulation = new SimulationRuntime(event.getServer(), v2Config,
+                v3ProfilePath.getParent().resolve("ai"));
         MinecraftForge.EVENT_BUS.register(simulation);
     }
 

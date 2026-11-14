@@ -1,0 +1,14 @@
+{
+  "result": "PASS",
+  "files": 14,
+  "factions": 5,
+  "ai_profiles": 5,
+  "squad_profiles": 3,
+  "site_profiles": 3,
+  "operations": 7,
+  "events": 7,
+  "native_capabilities": 9,
+  "native_enabled": 0,
+  "reference_only": true,
+  "runtime_verified": false
+}

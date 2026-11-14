@@ -1,0 +1,15 @@
+{
+  "schema": "performance",
+  "aiBudgetMillisPerTick": 1.5,
+  "maxNativeActorsPerDimension": 32,
+  "maxNativeVehiclesPerDimension": 2,
+  "maxMaterializationsPerTick": 1,
+  "evaluationIntervalTicks": 20,
+  "journalFlushIntervalTicks": 200,
+  "forceLoadChunks": false,
+  "maxIntelRecordsPerSite": 128,
+  "maxUnresolvedOperationsPerFaction": 24,
+  "maxReconciliationAttempts": 3,
+  "adaptiveCadence": true,
+  "noMainThreadDiskIO": true
+}

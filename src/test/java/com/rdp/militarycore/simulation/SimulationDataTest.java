@@ -2,6 +2,8 @@ package com.rdp.militarycore.simulation;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
+import com.rdp.militarycore.ai.actor.SpawnProvenance;
+import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.faction.FactionRelation;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.config.V2ConfigLoader;
@@ -388,6 +390,78 @@ public class SimulationDataTest {
         assertFalse(data.canUseSite(site));
         assertTrue(data.transferSite(asset, "rdp:rpuc", "rdp:chaos_insurgency", 30));
         assertEquals(MissionContract.Phase.FAILED, open().getMission(second.id).phase);
+    }
+
+    @Test
+    public void actorEnrollmentAndTwoSquadsSurviveUnloadTransferAndDeath() throws Exception {
+        SimulationData data = open();
+        UUID secondSite = UUID.randomUUID();
+        UUID secondActor = UUID.randomUUID();
+        UUID squad = UUID.randomUUID();
+        UUID secondSquad = UUID.randomUUID();
+        data.registerSite(site(site, 0));
+        data.registerSite(new SimulationData.Site(secondSite, new SiteBounds(1,
+                new BlockPos(0, 60, 0), new BlockPos(10, 70, 10)), "shelter", "rdp:civilian_settlements", 10));
+        data.bindAsset(asset, site, 0, "techguns:armysoldier", "guard", player);
+        SpawnProvenance first = provenance(contract, "techguns.entities.npcs.ArmySoldier");
+        assertEquals(contract, data.enrollActor(asset, site, 0, "techguns:armysoldier", "rdp:rpuc", "guard", first));
+        assertEquals(contract, data.enrollActor(asset, site, 0, "techguns:armysoldier", "rdp:rpuc", "guard",
+                provenance(UUID.randomUUID(), first.providerClass)));
+        data.enrollActor(secondActor, secondSite, 1, "customnpcs:customnpc", "rdp:civilian_settlements",
+                "medic", provenance(UUID.randomUUID(), "noppes.npcs.entity.EntityCustomNpc"));
+        data.createSquad(squad, site);
+        data.createSquad(secondSquad, secondSite);
+        data.setSquadMember(squad, asset, true);
+        data.setSquadMember(secondSquad, secondActor, true);
+        try {
+            data.setSquadMember(secondSquad, asset, true);
+            fail("Cross-faction squad admission must be refused");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("faction"));
+        }
+        data.orderSquad(squad, SquadRecord.Order.RELIEF);
+        data.observeAsset(asset, 0, SimulationData.AssetState.UNLOADED);
+        data = open();
+        assertEquals(squad, data.getActorSquad(asset).id);
+        assertEquals(SquadRecord.Order.RELIEF, data.getSquad(squad).order);
+        data.observeAsset(asset, 1, SimulationData.AssetState.ACTIVE);
+        data.observeAsset(asset, 1, SimulationData.AssetState.RETIRED);
+        assertFalse(data.observeAsset(asset, 0, SimulationData.AssetState.ACTIVE));
+        data.applySiteIncident(UUID.randomUUID(), site, SimulationData.SiteCondition.ABANDONED, 0, 42);
+        SimulationData saved = open();
+        assertNull(saved.getReadError());
+        assertEquals(2, saved.actorCount());
+        assertTrue(saved.getSquad(squad).members.isEmpty());
+        assertEquals(SquadRecord.Order.STAND_DOWN, saved.getSquad(squad).order);
+        assertEquals(secondSquad, saved.getActorSquad(secondActor).id);
+        assertEquals(SquadRecord.Order.ROUTINE, saved.getSquad(secondSquad).order);
+        assertTrue(saved.getActor(asset).agreesWith(SimulationData.AssetState.RETIRED, 1));
+        assertEquals(4, saved.getActor(asset).history.size());
+    }
+
+    @Test
+    public void localAccessIntelExpiresAndIsScopedToTheOriginalSiteAuthority() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.registerSite(site(asset, 1));
+        Path profilePath = world.getRoot().toPath().resolve("profile.json");
+        Files.write(profilePath, ("{\"schema_version\":3,\"profile\":\"balanced-post-harvest\","
+                + "\"notice_cooldown_ticks\":200,\"notice_lifetime_ticks\":100}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        OperationRecord notice = data.recordAccessNotice(site, player, SiteAction.USE_TILE,
+                V3Profile.load(profilePath), 1000);
+        SimulationData saved = open();
+        assertEquals(notice.id, saved.localAccessIntel(site, player, 1050).get(0).id);
+        assertTrue(saved.localAccessIntel(asset, player, 1050).isEmpty());
+        assertTrue(saved.localAccessIntel(site, contract, 1050).isEmpty());
+        assertTrue(saved.localAccessIntel(site, player, 1100).isEmpty());
+        saved.transferSite(site, "rdp:rpuc", "rdp:civilian_settlements", 1060);
+        assertTrue(open().localAccessIntel(site, player, 1060).isEmpty());
+    }
+
+    private SpawnProvenance provenance(UUID receipt, String nativeClass) {
+        return new SpawnProvenance(receipt, player, nativeClass,
+                "0000000000000000000000000000000000000000000000000000000000000000");
     }
 
     private DurableSimulationFile file() {

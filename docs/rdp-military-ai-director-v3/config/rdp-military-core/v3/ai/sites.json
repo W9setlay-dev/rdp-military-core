@@ -1,0 +1,64 @@
+{
+  "schema": "sites",
+  "profiles": [
+    {
+      "id": "rpuc_field_base",
+      "defaultFaction": "rpuc",
+      "publicAccess": false,
+      "requiresPowerFor": [
+        "COMMUNICATIONS",
+        "PRODUCTION"
+      ],
+      "subzones": [
+        "PUBLIC",
+        "STAFF",
+        "COMMAND",
+        "POWER",
+        "HANGAR",
+        "WAREHOUSE"
+      ],
+      "squadProfile": "rpuc_site_staff",
+      "autonomyWhenDisconnected": "ISOLATED",
+      "canCollapse": true,
+      "worldgenClaim": "POST_COMMIT_RECEIPT_ONLY"
+    },
+    {
+      "id": "rpuc_airfield",
+      "defaultFaction": "rpuc",
+      "publicAccess": false,
+      "requiresPowerFor": [
+        "HANGAR_SERVICE"
+      ],
+      "subzones": [
+        "PUBLIC",
+        "STAFF",
+        "HANGAR",
+        "POWER"
+      ],
+      "squadProfile": "rpuc_site_staff",
+      "autonomyWhenDisconnected": "ISOLATED",
+      "canCollapse": true,
+      "worldgenClaim": "POST_COMMIT_RECEIPT_ONLY"
+    },
+    {
+      "id": "survivor_shelter",
+      "defaultFaction": "survivor_enclave",
+      "publicAccess": true,
+      "requiresPowerFor": [
+        "MEDICAL"
+      ],
+      "subzones": [
+        "PUBLIC",
+        "STAFF",
+        "MEDICAL",
+        "WAREHOUSE"
+      ],
+      "squadProfile": "survivor_relief",
+      "autonomyWhenDisconnected": "EVACUATION_READY",
+      "canCollapse": true,
+      "worldgenClaim": "POST_COMMIT_RECEIPT_ONLY"
+    }
+  ],
+  "unverifiedStructureIdsPolicy": "DISABLE_ASSIGNMENT",
+  "noProtectedSafeZone": true
+}
