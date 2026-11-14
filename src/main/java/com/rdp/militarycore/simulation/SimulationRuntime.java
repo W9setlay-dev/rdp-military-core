@@ -7,7 +7,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -16,25 +15,24 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
-import java.util.UUID;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.UUID;
 
 /** Owns one simulation store for a server session, including all dimensions. */
 public final class SimulationRuntime {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_simulation");
     private final MinecraftServer server;
-    private final SimulationData data;
+    private SimulationData data;
     private final V2ConfigLoader config;
     private final StructurePlacementBridge placement;
     private final Map<UUID, Entity> loadedAssets = new HashMap<>();
+    private final Map<UUID, Entity> pendingJoins = new HashMap<>();
 
     public SimulationRuntime(MinecraftServer server, V2ConfigLoader config) {
         this.server = server;
         this.config = config;
-        requireServerThread();
-        data = new SimulationData(new DurableSimulationFile(
-                server.getWorld(0).getSaveHandler().getWorldDirectory().toPath()));
         placement = new StructurePlacementBridge();
     }
 
@@ -43,73 +41,111 @@ public final class SimulationRuntime {
         return data;
     }
 
+    public boolean isLoaded() {
+        return data != null;
+    }
+
     public String placementHealth() {
         return placement.health();
     }
 
     @SubscribeEvent
+    public void onWorldLoad(WorldEvent.Load event) {
+        if (data == null && belongsToServer(event.getWorld())
+                && event.getWorld().provider.getDimension() == 0) {
+            data = new SimulationData(new DurableSimulationFile(
+                    event.getWorld().getSaveHandler().getWorldDirectory().toPath()));
+            if (data.getReadError() == null) {
+                LOGGER.info("Opened military simulation before overworld chunk loading");
+            }
+        }
+    }
+
+    @SubscribeEvent
     public void onWorldTick(TickEvent.WorldTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && belongsToServer(event.world)) {
+        if (data != null && event.phase == TickEvent.Phase.END && belongsToServer(event.world)) {
             placement.tick((WorldServer) event.world, data, config.current());
+        }
+    }
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (data == null || event.phase != TickEvent.Phase.END || !server.isCallingFromMinecraftThread()) {
+            return;
+        }
+        Iterator<Map.Entry<UUID, Entity>> joins = pendingJoins.entrySet().iterator();
+        while (joins.hasNext()) {
+            Map.Entry<UUID, Entity> join = joins.next();
+            Entity entity = join.getValue();
+            if (!isPresent(entity)) {
+                joins.remove();
+            } else if (observe(entity, SimulationData.AssetState.ACTIVE)) {
+                loadedAssets.put(join.getKey(), entity);
+                joins.remove();
+            }
+        }
+        Iterator<Map.Entry<UUID, Entity>> loaded = loadedAssets.entrySet().iterator();
+        while (loaded.hasNext()) {
+            Entity entity = loaded.next().getValue();
+            if (!isPresent(entity) && observe(entity, SimulationData.AssetState.UNLOADED)) {
+                loaded.remove();
+            }
         }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onEntityJoin(EntityJoinWorldEvent event) {
-        if (belongsToServer(event.getWorld())) {
+        if (data != null && belongsToServer(event.getWorld())) {
             Entity entity = event.getEntity();
             SimulationData.Asset asset = data.getAsset(entity.getUniqueID());
             if (asset == null) {
                 return;
             }
             Entity prior = loadedAssets.get(asset.id);
+            Entity pending = pendingJoins.get(asset.id);
             if (asset.status == SimulationData.AssetState.RETIRED
-                    || (prior != null && prior != entity && prior.isEntityAlive())) {
+                    || conflictsWithLoadedEntity(entity, prior)
+                    || conflictsWithLoadedEntity(entity, pending)) {
                 event.setCanceled(true);
                 LOGGER.warn("Rejected duplicate or retired military asset {} in dimension {}", asset.id,
                         entity.dimension);
                 return;
             }
-            if (observe(entity, SimulationData.AssetState.ACTIVE)) {
-                loadedAssets.put(asset.id, entity);
-            } else {
-                event.setCanceled(true);
-            }
+            pendingJoins.put(asset.id, entity);
         }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onLivingDeath(LivingDeathEvent event) {
-        if (belongsToServer(event.getEntity().world)) {
-            loadedAssets.remove(event.getEntity().getUniqueID(), event.getEntity());
-            observe(event.getEntity(), SimulationData.AssetState.RETIRED);
-        }
-    }
-
-    @SubscribeEvent
-    public void onChunkUnload(ChunkEvent.Unload event) {
-        if (!belongsToServer(event.getWorld())) {
-            return;
-        }
-        for (net.minecraft.util.ClassInheritanceMultiMap<Entity> section : event.getChunk().getEntityLists()) {
-            for (Entity entity : section) {
+        Entity entity = event.getEntity();
+        if (data != null && belongsToServer(entity.world) && isPresent(entity)
+                && data.getAsset(entity.getUniqueID()) != null) {
+            if (observe(entity, SimulationData.AssetState.RETIRED)) {
                 loadedAssets.remove(entity.getUniqueID(), entity);
-                observe(entity, SimulationData.AssetState.UNLOADED);
+                pendingJoins.remove(entity.getUniqueID(), entity);
             }
         }
     }
 
     @SubscribeEvent
     public void onWorldUnload(WorldEvent.Unload event) {
-        if (belongsToServer(event.getWorld())) {
-            for (SimulationData.Asset asset : data.getActiveAssets(event.getWorld().provider.getDimension())) {
-                Entity entity = loadedAssets.get(asset.id);
-                if (entity != null && entity.world == event.getWorld()) {
-                    loadedAssets.remove(asset.id);
-                }
-                observe(asset.id, asset.dimension, SimulationData.AssetState.UNLOADED);
-            }
+        if (data != null && belongsToServer(event.getWorld())) {
+            pendingJoins.values().removeIf(entity -> entity.world == event.getWorld());
+            loadedAssets.values().removeIf(entity -> entity.world == event.getWorld()
+                    && observe(entity, SimulationData.AssetState.UNLOADED));
         }
+    }
+
+    private static boolean isPresent(Entity entity) {
+        return entity != null && entity.world instanceof WorldServer && entity.isAddedToWorld()
+                && ((WorldServer) entity.world).getEntityFromUuid(entity.getUniqueID()) == entity;
+    }
+
+    private static boolean conflictsWithLoadedEntity(Entity candidate, Entity prior) {
+        // Vanilla dimension transfer can leave the source entity in the UUID map until
+        // world cleanup. The transfer updates its dimension before spawning the copy.
+        return candidate != prior && isPresent(prior)
+                && prior.dimension == prior.world.provider.getDimension();
     }
 
     private boolean belongsToServer(net.minecraft.world.World world) {

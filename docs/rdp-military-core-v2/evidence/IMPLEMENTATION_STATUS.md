@@ -45,6 +45,35 @@ Observed rows come from the November 13 crash report and match by filename.
 | 6 | Server-side GameStages lookup and confirmed grants are routed through the bridge. Native vehicle control and industry transactions remain pending. |
 | 7–9 | NOT_RUN for owner incident lifecycle integration, full missions, multiplayer, performance and release. |
 
+### Slice 1 asset admission follow-up
+
+- Military source changes are in `FactionCore.java`, `simulation/SimulationRuntime.java`,
+  and `simulation/SimulationData.java`. The save opens during overworld load. A cancellable
+  join records a candidate that is confirmed against the server's live UUID map at tick end.
+  Checks cover tracked assets and pending admissions. The tick does no chunk scans and requests
+  no chunk loads. An unconfirmed disappearance leaves the UUID reserved for reconciliation.
+- Forge 2847 development bytecode for `MinecraftServer.loadAllWorlds` posts
+  `WorldEvent.Load` before `initialWorldChunkLoad`. In `WorldServer.loadEntities`,
+  `EntityJoinWorldEvent` precedes `onEntityAdded`, which populates the UUID map.
+  The checks use `Entity.isAddedToWorld()Z` and
+  `WorldServer.getEntityFromUuid(Ljava/util/UUID;)Lnet/minecraft/entity/Entity;`.
+  Forge `World.spawnEntity` can ignore event cancellation for forced spawns, including
+  the vanilla dimension transfer path. Managed native spawns remain gated on a verified
+  admission boundary. This change introduces no third-party API calls.
+- **PASS (development build)** The documented Military Gradle command with all eight API JAR
+  inputs exited 0 with 88 tests in 32 suites and zero failures, errors or skips.
+  `SimulationDataTest` verifies that a confirmed death before active-state publication
+  retires the existing UUID and keeps it retired on reopening the save.
+  Military SHA-256 `33378EEE543D0AE009727DE8E9640FF00C6D63D06795758E15C1F6A43D86CAAC`.
+  Existing v2 snapshots use the same schema. Asset reconciliation performance, repeated
+  chunk unload, duplicate rejection and dimension transfer still need live acceptance.
+- **BLOCKED (integrated fixture)** The disposable Lab run used intermediate Military SHA-256
+  `00BEBE5B80EB5EA0C30177B964A314AF9108BC6ADE422EC9753529CB5D8464F5`
+  with the paired Rewriter above. The client identified 271 mods and entered its render loop.
+  The field station request did not launch an integrated world during the run.
+  See `asset-reconcile-stdout.log` and `asset-reconcile-threads.txt` in the disposable
+  profile. The rebuilt artifact includes the subsequent vanilla dimension-transfer check.
+
 ## Staging and rollback
 
 Build with the exact JAR inputs above, plus the compatible campaign Core development API,

@@ -55,6 +55,19 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void deathBeforeFirstActiveObservationRetiresTheConfirmedEntity() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.reserveAsset(asset, site, 0);
+        assertFalse(data.observeAsset(asset, 0, SimulationData.AssetState.UNLOADED));
+        assertTrue(data.observeAsset(asset, -1, SimulationData.AssetState.RETIRED));
+        data = open();
+        assertEquals(-1, data.getAsset(asset).dimension);
+        assertEquals(SimulationData.AssetState.RETIRED, data.getAsset(asset).status);
+        assertFalse(data.observeAsset(asset, -1, SimulationData.AssetState.ACTIVE));
+    }
+
+    @Test
     public void contractDebitAndRewardPersistTogetherAndRejectConflictingReplay() throws IOException {
         SimulationData data = open();
         data.registerSite(site(site, 0));

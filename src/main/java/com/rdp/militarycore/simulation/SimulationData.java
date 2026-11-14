@@ -96,16 +96,6 @@ public final class SimulationData {
         return state.assets.get(entityId);
     }
 
-    List<Asset> getActiveAssets(int dimension) {
-        List<Asset> active = new ArrayList<>();
-        for (Asset asset : state.assets.values()) {
-            if (asset.dimension == dimension && asset.status == AssetState.ACTIVE) {
-                active.add(asset);
-            }
-        }
-        return active;
-    }
-
     public boolean reserveAsset(UUID entityId, UUID siteId, int dimension) throws IOException {
         requireWritable();
         Asset prior = state.assets.get(entityId);
@@ -133,7 +123,7 @@ public final class SimulationData {
         Asset prior = state.assets.get(id);
         if (prior == null || (prior.status == observation && prior.dimension == dimension)
                 || prior.status == AssetState.RETIRED
-                || (observation != AssetState.ACTIVE && (prior.status != AssetState.ACTIVE
+                || (observation == AssetState.UNLOADED && (prior.status != AssetState.ACTIVE
                 || prior.dimension != dimension))) {
             return false;
         }

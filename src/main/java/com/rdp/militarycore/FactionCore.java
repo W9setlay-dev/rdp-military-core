@@ -41,6 +41,7 @@ import net.minecraftforge.fml.common.ModContainer;
 import net.minecraftforge.fml.common.SidedProxy;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLServerAboutToStartEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartedEvent;
 import net.minecraftforge.fml.common.event.FMLServerStoppingEvent;
@@ -123,6 +124,12 @@ public final class FactionCore {
     }
 
     @Mod.EventHandler
+    public void serverAboutToStart(FMLServerAboutToStartEvent event) {
+        simulation = new SimulationRuntime(event.getServer(), v2Config);
+        MinecraftForge.EVENT_BUS.register(simulation);
+    }
+
+    @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
         try {
             LOGGER.info("Loaded military v2 config revision {}", v2Config.reload().revision);
@@ -164,8 +171,6 @@ public final class FactionCore {
     @Mod.EventHandler
     public void serverStarted(FMLServerStartedEvent event) {
         MinecraftServer server = FMLCommonHandler.instance().getMinecraftServerInstance();
-        simulation = new SimulationRuntime(server, v2Config);
-        MinecraftForge.EVENT_BUS.register(simulation);
         if (incidentReactions != null) {
             incidentReactions.reconcile(server.getWorld(0));
         }
@@ -223,7 +228,7 @@ public final class FactionCore {
     }
 
     public SimulationRuntime getSimulation() {
-        return simulation;
+        return simulation != null && simulation.isLoaded() ? simulation : null;
     }
 
     public V2ConfigLoader getV2Config() {
@@ -247,7 +252,7 @@ public final class FactionCore {
     }
 
     public FactionRelation getRelation(String firstFactionId, String secondFactionId) {
-        if (simulation != null) {
+        if (getSimulation() != null) {
             ConfigSnapshot config = v2Config.current();
             FactionRelation fallback = config == null ? FactionRelation.NEUTRAL
                     : config.initialRelation(firstFactionId, secondFactionId);
@@ -272,7 +277,7 @@ public final class FactionCore {
         int dimension = serverWorld.provider.getDimension();
         String factionId = ClaimRegistry.get(serverWorld).getBlockOwner(
                 dimension, Objects.requireNonNull(position, "position"));
-        if (factionId == null && simulation != null) {
+        if (factionId == null && getSimulation() != null) {
             SimulationData.Site site = simulation.data().findSite(dimension, position);
             factionId = site == null ? null : site.owner;
         }
@@ -330,7 +335,7 @@ public final class FactionCore {
     public void setRelation(World world, String firstFactionId, String secondFactionId,
                             FactionRelation relation) {
         requireServerWorld(world);
-        SimulationRuntime runtime = Objects.requireNonNull(simulation, "Military simulation is unavailable");
+        SimulationRuntime runtime = Objects.requireNonNull(getSimulation(), "Military simulation is unavailable");
         try {
             runtime.data().setRelation(firstFactionId, secondFactionId, relation);
         } catch (IOException error) {
