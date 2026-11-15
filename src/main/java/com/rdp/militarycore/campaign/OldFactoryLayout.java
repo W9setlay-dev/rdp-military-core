@@ -14,6 +14,7 @@ final class OldFactoryLayout {
 
     static BlockPos end(BlockPos origin) { return origin.add(WIDTH - 1, HEIGHT - 1, DEPTH - 1); }
     static BlockPos survey(BlockPos origin) { return origin.add(3, 1, 4); }
+    static BlockPos repairCell(BlockPos origin) { return origin.add(4, 1, 4); }
     static BlockPos sensor(BlockPos origin) { return origin.add(9, 1, 2); }
 
     static void checkTerrain(WorldServer world, BlockPos origin) {
@@ -38,9 +39,9 @@ final class OldFactoryLayout {
             }
         } else if (revision == 2) {
             AuthoredSites.cell(cells, survey(origin), Blocks.IRON_BLOCK, Blocks.OBSIDIAN);
-            AuthoredSites.cell(cells, origin.add(4, 1, 4), Blocks.IRON_BLOCK, Blocks.AIR);
+            AuthoredSites.cell(cells, repairCell(origin), Blocks.IRON_BLOCK, Blocks.AIR);
         } else if (revision == 3) {
-            AuthoredSites.cell(cells, origin.add(4, 1, 4), Blocks.AIR, Blocks.IRON_BLOCK);
+            AuthoredSites.cell(cells, repairCell(origin), Blocks.AIR, Blocks.IRON_BLOCK);
         } else {
             throw new IllegalArgumentException("Unknown factory revision");
         }

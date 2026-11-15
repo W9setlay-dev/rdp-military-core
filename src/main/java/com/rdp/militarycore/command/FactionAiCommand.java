@@ -2,6 +2,7 @@ package com.rdp.militarycore.command;
 
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
+import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
 import net.minecraft.util.math.BlockPos;
 import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.simulation.SimulationData;
@@ -20,7 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 final class FactionAiCommand {
-    private static final String USAGE = "/faction ai <status|actor|enroll|squad|routine|intel|config>";
+    private static final String USAGE = "/faction ai <status|actor|enroll|squad|routine|intel|learning|config>";
 
     static void execute(SimulationRuntime runtime, ICommandSender sender, String[] args) throws CommandException {
         requirePermission(sender, 2);
@@ -60,6 +61,20 @@ final class FactionAiCommand {
                     send(sender, "Current verified local access notices " + local.size());
                     local.stream().limit(16).forEach(notice -> send(sender, notice.id + " " + notice.reason
                             + " observed at " + notice.createdAt + " expires " + notice.deadline));
+                    data.permittedAccessIntel(site, subject, now).stream().limit(16).forEach(notice -> send(sender,
+                            notice.id + " " + notice.reason + " resolved by scoped permit"));
+                    return;
+                }
+                case "learning": {
+                    if (args.length != 3) throw new WrongUsageException("/faction ai learning <site-uuid>");
+                    UUID siteId = UUID.fromString(args[2]);
+                    SimulationData.Site site = data.getSite(siteId);
+                    if (site == null) throw new CommandException("Unknown site");
+                    long now = sender.getServer().getWorld(0).getTotalWorldTime();
+                    FactionExperienceLedger history = data.getSiteExperience(siteId);
+                    if (history == null) history = new FactionExperienceLedger(site.owner);
+                    send(sender, history.describe(now));
+                    history.describeEvidence().forEach(row -> send(sender, row));
                     return;
                 }
                 case "config":

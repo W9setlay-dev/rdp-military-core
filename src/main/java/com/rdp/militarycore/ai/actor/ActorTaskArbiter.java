@@ -1,6 +1,7 @@
 package com.rdp.militarycore.ai.actor;
 
 import com.rdp.militarycore.ai.config.AiDirectorConfig;
+import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
 import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
@@ -90,9 +91,13 @@ public final class ActorTaskArbiter {
             pause(actor, "NATIVE_ACTIVITY");
             return false;
         }
-        boolean duty = shift.onDuty(world.getWorldTime());
+        long time = world.getWorldTime();
+        FactionExperienceLedger experience = data.getSiteExperience(site.id);
+        int extension = experience != null && "engineer".equals(asset.role) ? experience.extraDutyTicks(tick) : 0;
+        boolean ordinaryDuty = shift.onDuty(time);
+        boolean duty = ordinaryDuty || (extension > 0 && shift.onDuty(time, extension));
         BlockPos anchor = duty ? record.schedule.duty : record.schedule.rest;
-        String phase = duty ? "DUTY" : "REST";
+        String phase = ordinaryDuty ? "DUTY" : duty ? "MAINTENANCE_DUTY" : "REST";
         boolean atAnchor = anchor.distanceSq(entity.posX - 0.5, entity.posY, entity.posZ - 0.5) <= 2.25;
         if (actor.path != null) {
             if (nav.getPath() == actor.path && !nav.noPath() && !atAnchor && anchor.equals(actor.target)

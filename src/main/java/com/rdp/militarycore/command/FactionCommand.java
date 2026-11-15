@@ -497,6 +497,12 @@ public final class FactionCommand extends CommandBase {
                         + " can operate " + data.canUseSite(site.id)
                         + " services available " + data.serviceAvailable(site.id)
                         + " dimension " + site.bounds.dimension + " bounds " + site.bounds.min + " to " + site.bounds.max);
+                if (!site.authoredTemplate.isEmpty()) send(sender, "Rewriter committed template " + site.authoredTemplate);
+                com.rdp.militarycore.simulation.SiteRepair repair = data.getSiteRepair(site.id);
+                if (repair != null) {
+                    send(sender, "Factory repair " + repair.status + " authorized by " + repair.operator
+                            + (repair.receipt.isEmpty() ? "" : " Rewriter receipt " + repair.receipt));
+                }
                 data.getZones(site.id).forEach(zone -> send(sender,
                         zone.id + " " + zone.kind + " " + zone.bounds.min + " to " + zone.bounds.max));
                 return;
@@ -515,6 +521,23 @@ public final class FactionCommand extends CommandBase {
                     LOGGER.info("Operator {} registered {} subzone {} at site {}", sender.getName(), kind, id, siteId);
                     send(sender, "Registered " + kind + " subzone " + id);
                 });
+                return;
+            }
+            if ("record-supply".equals(action) && args.length == 5) {
+                UUID site = UUID.fromString(args[2]);
+                UUID receipt = UUID.fromString(args[3]);
+                int units = Integer.parseInt(args[4]);
+                UUID operator = sender == server ? new UUID(0, 0) : getCommandSenderAsPlayer(sender).getUniqueID();
+                runtime.submit(() -> data.recordSiteSupply(receipt, site, operator, units))
+                        .whenComplete((applied, failure) -> {
+                            if (failure != null) {
+                                send(sender, "Supply rejected. " + failure.getMessage());
+                                return;
+                            }
+                            LOGGER.info("Operator {} recorded supply {} for site {} quantity {} applied={}",
+                                    sender.getName(), receipt, site, units, applied);
+                            send(sender, applied ? "Site supply recorded." : "Supply receipt already applied.");
+                        });
                 return;
             }
             if ("record-condition".equals(action) && args.length == 6) {
@@ -597,7 +620,8 @@ public final class FactionCommand extends CommandBase {
         }
         throw new WrongUsageException("/faction site list | inspect <uuid> | register <archetype> <dimension> "
                 + "<minX> <minY> <minZ> <maxX> <maxY> <maxZ> | transfer <uuid> <expected-owner> <new-faction>"
-                + " | record-condition <site> <operator-receipt> <condition> <stock-loss>");
+                + " | record-condition <site> <operator-receipt> <condition> <stock-loss>"
+                + " | record-supply <site> <operator-receipt> <units>");
     }
 
     private SimulationRuntime simulation() throws CommandException {

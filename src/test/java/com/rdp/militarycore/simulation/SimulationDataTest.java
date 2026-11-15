@@ -1,6 +1,7 @@
 package com.rdp.militarycore.simulation;
 
 import net.minecraft.nbt.NBTTagCompound;
+import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
 import net.minecraft.util.math.BlockPos;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
 import com.rdp.militarycore.ai.squad.SquadRecord;
@@ -26,6 +27,97 @@ public class SimulationDataTest {
     private final UUID asset = new UUID(0, 2);
     private final UUID player = new UUID(0, 3);
     private final UUID contract = new UUID(0, 4);
+
+    @Test
+    public void reconcilesAuthoredClaimsWithoutResettingAuthorityOrOperatorZones() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site existing = site(site, 5);
+        BlockPos marker = existing.bounds.min;
+        data.registerSite(existing);
+        UUID operatorZone = data.registerZone(site, SimulationData.ZoneKind.COMMAND,
+                new SiteBounds(existing.bounds.dimension, marker, marker));
+        data.transferSite(site, "rdp:rpuc", "rdp:civilian_settlements", 1);
+
+        String template = "rdp.site.old_factory";
+        assertEquals(SimulationData.Registration.REPLAYED,
+                data.registerAuthoredSite(existing, template, SimulationData.ZoneKind.STAFF, marker));
+        assertEquals(operatorZone, data.findZone(site, marker).id);
+        assertEquals("rdp:civilian_settlements", data.getSite(site).owner);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 1, 2);
+
+        SimulationData.Site other = site(asset, 4);
+        SiteBounds shifted = new SiteBounds(1, other.bounds.min, other.bounds.max);
+        SimulationData.Site candidate = new SimulationData.Site(asset, shifted, other.archetype, other.owner, 4);
+        assertEquals(SimulationData.Registration.CREATED,
+                data.registerAuthoredSite(candidate, template, SimulationData.ZoneKind.STAFF, marker));
+        assertEquals(SimulationData.Registration.REPLAYED,
+                data.registerAuthoredSite(candidate, template, SimulationData.ZoneKind.STAFF, marker));
+        assertEquals(SimulationData.Registration.CONFLICT,
+                data.registerAuthoredSite(candidate, "rdp.site.nearby_farmstead", SimulationData.ZoneKind.PUBLIC, marker));
+
+        SimulationData reopened = open();
+        assertEquals(operatorZone, reopened.findZone(site, marker).id);
+        assertEquals(template, reopened.getSite(site).authoredTemplate);
+        assertEquals(existing.stock - 1, reopened.getSite(site).stock);
+        assertEquals(SimulationData.SiteCondition.DAMAGED, reopened.getSite(site).condition);
+        assertEquals(SimulationData.ZoneKind.STAFF, reopened.findZone(asset, marker).kind);
+        assertEquals(1, reopened.getZones(asset).size());
+    }
+
+    @Test
+    public void settlesStockBackedRepairOnceAndKeepsTheOtherSiteIndependent() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(new SimulationData.Site(site, factory.bounds, factory.archetype, factory.owner, 0),
+                "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
+        data.registerSite(site(asset, 1));
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        try {
+            data.reserveFactoryRepair(site, player);
+            fail("Repair requires stock");
+        } catch (IllegalArgumentException expected) {
+            assertNull(data.getSiteRepair(site));
+        }
+        UUID delivery = new UUID(0, 18);
+        assertTrue(data.recordSiteSupply(delivery, site, player, 2));
+        assertFalse(open().recordSiteSupply(delivery, site, player, 2));
+        data = open();
+        assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player));
+        assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player));
+        assertEquals(1, data.getSite(site).stock);
+        assertEquals(SimulationData.SiteCondition.DAMAGED, data.getSite(site).condition);
+        assertTrue(data.settleFactoryRepair(site, SiteRepair.Status.RELEASED, "", false));
+        assertFalse(data.settleFactoryRepair(site, SiteRepair.Status.RELEASED, "", false));
+        assertEquals(2, open().getSite(site).stock);
+        assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player));
+
+        String receipt = String.format("%064d", 7);
+        data = open();
+        assertTrue(data.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, receipt, true));
+        assertFalse(data.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, receipt, true));
+        SimulationData reopened = open();
+        assertEquals(receipt, reopened.getSiteRepair(site).receipt);
+        assertEquals(1, reopened.getSite(site).stock);
+        assertEquals(SimulationData.SiteCondition.RESTORED, reopened.getSite(site).condition);
+        assertEquals(10, reopened.getSite(asset).stock);
+        assertEquals(SimulationData.SiteCondition.PLACED, reopened.getSite(asset).condition);
+    }
+
+    @Test
+    public void interruptedFactoryRepairCannotRestoreASiteAfterTransfer() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        data.reserveFactoryRepair(site, player);
+        data.transferSite(site, factory.owner, "rdp:civilian_settlements", 2);
+        data.transferSite(site, "rdp:civilian_settlements", factory.owner, 3);
+
+        SimulationData reopened = open();
+        assertEquals(SiteRepair.Status.INTERRUPTED, reopened.getSiteRepair(site).status);
+        assertTrue(reopened.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, String.format("%064d", 7), true));
+        assertEquals(SimulationData.SiteCondition.DAMAGED, open().getSite(site).condition);
+    }
 
     @Test
     public void publishesGrantsOnlyAfterTheWriterAcknowledgesAndRevokesOnTransfer() throws Exception {
@@ -444,12 +536,7 @@ public class SimulationDataTest {
         SimulationData data = open();
         data.registerSite(site(site, 0));
         data.registerSite(site(asset, 1));
-        Path profilePath = world.getRoot().toPath().resolve("profile.json");
-        Files.write(profilePath, ("{\"schema_version\":3,\"profile\":\"balanced-post-harvest\","
-                + "\"notice_cooldown_ticks\":200,\"notice_lifetime_ticks\":100}")
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        OperationRecord notice = data.recordAccessNotice(site, player, SiteAction.USE_TILE,
-                V3Profile.load(profilePath), 1000);
+        OperationRecord notice = data.recordAccessNotice(site, player, SiteAction.USE_TILE, shortNoticeProfile(), 1000);
         SimulationData saved = open();
         assertEquals(notice.id, saved.localAccessIntel(site, player, 1050).get(0).id);
         assertTrue(saved.localAccessIntel(asset, player, 1050).isEmpty());
@@ -457,6 +544,80 @@ public class SimulationDataTest {
         assertTrue(saved.localAccessIntel(site, player, 1100).isEmpty());
         saved.transferSite(site, "rdp:rpuc", "rdp:civilian_settlements", 1060);
         assertTrue(open().localAccessIntel(site, player, 1060).isEmpty());
+        saved.transferSite(site, "rdp:civilian_settlements", "rdp:rpuc", 1070);
+        assertTrue(open().localAccessIntel(site, player, 1070).isEmpty());
+    }
+
+    @Test
+    public void matchingPermitResolvesOnlyItsOwnVerifiedScopeAndPersistsAfterRevoke() throws IOException {
+        SimulationData data = open();
+        SimulationData.Site home = site(site, 0);
+        data.registerSite(home);
+        data.registerSite(site(asset, 1));
+        UUID zone = data.registerZone(site, SimulationData.ZoneKind.STAFF,
+                new SiteBounds(0, home.bounds.min, home.bounds.min));
+        V3Profile profile = shortNoticeProfile();
+        OperationRecord denied = data.recordAccessNotice(site, player, SiteAction.USE_TILE, zone, true, profile, 1000);
+        data.recordAccessNotice(asset, player, SiteAction.USE_TILE, null, false, profile, 1000);
+        data.setSiteGrant(site, player, SiteAction.USE_TILE, null, true);
+        data.setSiteGrant(site, player, SiteAction.BREAK_BLOCK, zone, true);
+        assertEquals(denied.id, data.localAccessIntel(site, player, 1050).get(0).id);
+        data.setSiteGrant(site, player, SiteAction.USE_TILE, zone, true);
+        data.setSiteGrant(site, player, SiteAction.USE_TILE, zone, false);
+        data.setSiteGrant(asset, player, SiteAction.USE_TILE, null, true);
+
+        SimulationData reopened = open();
+        assertTrue(reopened.localAccessIntel(site, player, 1050).isEmpty());
+        assertEquals(denied.id, reopened.permittedAccessIntel(site, player, 1050).get(0).id);
+        assertEquals(1, reopened.localAccessIntel(asset, player, 1050).size());
+        assertTrue(reopened.permittedAccessIntel(asset, player, 1050).isEmpty());
+        assertTrue(reopened.permittedAccessIntel(site, contract, 1050).isEmpty());
+    }
+
+    @Test
+    public void maintenanceExperienceUsesDistinctLocalOutcomesAndRecoversFromCorruptPolicyData() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.registerSite(site(asset, 1));
+        for (int i = 1; i <= 3; i++) {
+            UUID damage = new UUID(40, i);
+            long now = 1000L * i;
+            assertTrue(data.applySiteIncident(damage, site, SimulationData.SiteCondition.DAMAGED, 0, now));
+            assertFalse(data.applySiteIncident(damage, site, SimulationData.SiteCondition.DAMAGED, 0, now));
+            assertTrue(data.applySiteIncident(new UUID(41, i), site, SimulationData.SiteCondition.DAMAGED, 0, now));
+            if (i < 3) {
+                data.applySiteIncident(new UUID(42, i), site, SimulationData.SiteCondition.RESTORED, 0, now + 1);
+            }
+        }
+        SimulationData reopened = open();
+        FactionExperienceLedger policy = reopened.getSiteExperience(site);
+        assertEquals(450, policy.weightAt(3000));
+        assertEquals(100, policy.extraDutyTicks(3000));
+        assertEquals(3, policy.describeEvidence().size());
+        assertEquals(FactionExperienceLedger.BASELINE, policy.weightAt(243_000));
+        assertNull(reopened.getSiteExperience(asset));
+
+        NBTTagCompound snapshot = file().read();
+        NBTTagCompound invalid = snapshot.copy();
+        invalid.getTagList("SiteExperience", 10).getCompoundTagAt(0).setInteger("Weight", 9001);
+        file().replace(invalid);
+        assertNull(open().getSiteExperience(site));
+        assertEquals(SimulationData.SiteCondition.DAMAGED, open().getSite(site).condition);
+
+        file().replace(snapshot);
+        SimulationData restored = open();
+        assertEquals(policy.describe(3000), restored.getSiteExperience(site).describe(3000));
+        assertTrue(restored.transferSite(site, "rdp:rpuc", "rdp:civilian_settlements", 3100));
+        assertTrue(restored.transferSite(site, "rdp:civilian_settlements", "rdp:rpuc", 3200));
+        assertNull(open().getSiteExperience(site));
+    }
+
+    private V3Profile shortNoticeProfile() throws IOException {
+        Path profilePath = world.getRoot().toPath().resolve("profile.json");
+        Files.write(profilePath, ("{\"schema_version\":3,\"profile\":\"balanced-post-harvest\","
+                + "\"notice_cooldown_ticks\":200,\"notice_lifetime_ticks\":100}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return V3Profile.load(profilePath);
     }
 
     private SpawnProvenance provenance(UUID receipt, String nativeClass) {

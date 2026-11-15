@@ -110,7 +110,12 @@ public final class AiDirectorConfig {
         }
 
         public boolean onDuty(long time) {
-            return Math.floorMod(time % 24_000L - dutyStart, 24_000L) < dutyDuration;
+            return onDuty(time, 0);
+        }
+
+        public boolean onDuty(long time, int extraDutyTicks) {
+            int duration = Math.min(23_999, dutyDuration + extraDutyTicks);
+            return Math.floorMod(time % 24_000L - dutyStart, 24_000L) < duration;
         }
     }
 }

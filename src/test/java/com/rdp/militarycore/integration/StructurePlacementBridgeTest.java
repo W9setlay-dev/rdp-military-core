@@ -5,6 +5,7 @@ import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.math.BlockPos;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -18,7 +19,7 @@ public class StructurePlacementBridgeTest {
     @Rule public TemporaryFolder configuration = new TemporaryFolder();
 
     @Test
-    public void recognizesOnlyTheAuthoredFarmsteadWithAValidMarker() throws IOException {
+    public void mapsBothAuthoredLayoutsAndRejectsWrongMarkersAndTemplates() throws IOException {
         ConfigSnapshot config = new V2ConfigLoader(configuration.getRoot().toPath()).reload();
         UUID id = new UUID(7, 1);
         NBTTagCompound receipt = new NBTTagCompound();
@@ -34,12 +35,23 @@ public class StructurePlacementBridgeTest {
         NBTTagList markers = new NBTTagList();
         markers.appendTag(marker);
         receipt.setTag("markers", markers);
-        SimulationData.Site site = StructurePlacementBridge.farmstead(receipt, -1, config);
-        assertEquals(id, site.id);
-        assertEquals("rdp:civilian_settlements", site.owner);
-        marker.setIntArray("pos", new int[]{16, 65, 6});
-        assertNull(StructurePlacementBridge.farmstead(receipt, -1, config));
+
+        StructurePlacementBridge.Placement farmstead = StructurePlacementBridge.read(receipt, -1, config);
+        assertEquals(id, farmstead.site.id);
+        assertEquals("rdp:civilian_settlements", farmstead.site.owner);
+        assertEquals(SimulationData.ZoneKind.PUBLIC, farmstead.kind);
+        marker.setIntArray("pos", new int[]{14, 65, 6});
+        assertNull(StructurePlacementBridge.read(receipt, -1, config));
         receipt.setString("template", "rdp.site.foundation_field_station");
-        assertNull(StructurePlacementBridge.farmstead(receipt, -1, config));
+        assertNull(StructurePlacementBridge.read(receipt, -1, config));
+
+        receipt.setString("template", "rdp.site.old_factory");
+        receipt.setIntArray("max", new int[]{15, 69, 11});
+        marker.setString("id", "minecraft:crafting_table");
+        marker.setIntArray("pos", new int[]{12, 65, 5});
+        StructurePlacementBridge.Placement factory = StructurePlacementBridge.read(receipt, -1, config);
+        assertEquals("rdp:rpuc", factory.site.owner);
+        assertEquals(SimulationData.ZoneKind.STAFF, factory.kind);
+        assertEquals(new BlockPos(12, 65, 5), factory.marker);
     }
 }

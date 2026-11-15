@@ -55,7 +55,11 @@ public final class SiteAuthorization {
             return "Site service is unavailable";
         }
         return data.hasSiteGrant(site.id, player.getUniqueID(), action, zone == null ? null : zone.id)
-                ? null : "Site " + site.owner + (zone == null ? "" : " " + zone.kind)
+                ? null : permitDenial(site, zone, action);
+    }
+
+    private static String permitDenial(SimulationData.Site site, SimulationData.Zone zone, SiteAction action) {
+        return "Site " + site.owner + (zone == null ? "" : " " + zone.kind)
                 + " requires " + action + " permission";
     }
 
@@ -74,7 +78,10 @@ public final class SiteAuthorization {
         if (profile == null || runtime == null || runtime.isWritePending()) return;
         SimulationData.Site site = runtime.data().findSite(world.provider.getDimension(), pos);
         if (site != null) {
-            runtime.submit(() -> runtime.data().recordAccessNotice(site.id, actor, action, profile, now))
+            SimulationData.Zone zone = runtime.data().findZone(site.id, pos);
+            boolean permitCanResolve = permitDenial(site, zone, action).equals(reason);
+            runtime.submit(() -> runtime.data().recordAccessNotice(site.id, actor, action,
+                    zone == null ? null : zone.id, permitCanResolve, profile, now))
                     .thenAccept(notice -> {
                         if (notice != null) LOGGER.info("Settled local notice {} for {} at {}", notice.id, actor, site.id);
                     });

@@ -6,6 +6,7 @@ import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import net.minecraft.entity.EntityLiving;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
 import com.rdp.militarycore.ai.adapters.NativeActorProviders;
+import com.rdp.militarycore.ai.adapters.ProviderArchive;
 import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.integration.StructurePlacementBridge;
 import com.rdp.militarycore.integration.CivilizationPhaseBridge;
@@ -54,6 +55,7 @@ public final class SimulationRuntime {
         return thread;
     });
     private final NativeActorProviders actorProviders = new NativeActorProviders(writer);
+    private final CompletableFuture<Boolean> repairProvider;
     private final Queue<Runnable> acknowledgments = new ConcurrentLinkedQueue<>();
 
     public SimulationRuntime(MinecraftServer server, V2ConfigLoader config, java.nio.file.Path aiConfigPath) {
@@ -61,6 +63,9 @@ public final class SimulationRuntime {
         this.config = config;
         this.aiConfigPath = aiConfigPath;
         placement = new StructurePlacementBridge();
+        java.nio.file.Path rewriter = ProviderArchive.sourceOf("rdpchunkrewriter");
+        repairProvider = CompletableFuture.supplyAsync(() -> ProviderArchive.matches(rewriter,
+                "0012990e0a9f27059012259718005cf3328af68cf4599a3f1f728421a5a2317d"), writer);
         reloadAiConfig(true).whenComplete((loaded, failure) -> {
             if (failure == null) LOGGER.info("Loaded military AI config revision {}", loaded.revision);
             else LOGGER.error("Failed to load military AI config. Routines disabled until valid reload.", failure);
@@ -79,6 +84,10 @@ public final class SimulationRuntime {
             if (publish) aiConfig = candidate;
             return candidate;
         }, acknowledgments::add);
+    }
+
+    public boolean isRepairProviderVerified() {
+        return repairProvider.getNow(false);
     }
 
     public boolean hasRoutineRole(String role) {
