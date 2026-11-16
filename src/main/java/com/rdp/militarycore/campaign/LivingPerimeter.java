@@ -1,6 +1,5 @@
 package com.rdp.militarycore.campaign;
 
-import net.minecraft.block.Block;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
@@ -12,7 +11,6 @@ import net.minecraft.entity.passive.EntityVillager;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumHand;
@@ -67,7 +65,7 @@ public final class LivingPerimeter extends CommandBase {
             try {
                 place(world, data, parseBlockPos(sender, args, 1, false));
                 sender.sendMessage(new TextComponentString("Farmstead " + data.facility()
-                        + (data.complete() ? " committed." : " submitted to Rewriter.")));
+                        + (data.complete() ? " committed." : " waiting for faction assignment.")));
             } catch (ReflectiveOperationException | LinkageError | IllegalArgumentException | IllegalStateException ex) {
                 Throwable cause = ex.getCause() == null ? ex : ex.getCause();
                 throw new CommandException("Farmstead: %s", cause.getMessage());
@@ -125,35 +123,18 @@ public final class LivingPerimeter extends CommandBase {
                 || factory.origin().distanceSq(origin) > 256 * 256)) {
             throw new IllegalStateException("Place the farmstead within 256 blocks of the Old Factory");
         }
-        NBTTagCompound status = journal().status(world, OldFactoryData.job(facility, 1));
-        if ("UNKNOWN_JOB".equals(status.getString("reason"))) {
-            NBTTagList cells = new NBTTagList();
-            for (int x = 0; x <= 12; x++) {
-                for (int z = 0; z <= 4; z++) {
-                    BlockPos column = origin.add(x, 0, z);
-                    FieldStationLayout.checkColumn(world, column, 4);
-                    for (int y = 0; y <= 3; y++) {
-                        AuthoredSites.cell(cells, column.up(y), Blocks.AIR, block(x, y, z));
-                    }
-                }
-            }
-            FieldStationLayout.checkColumn(world, origin.add(2, 0, -1), 3);
-            FieldStationLayout.checkColumn(world, origin.add(10, 0, 5), 3);
-            status = journal().submit(world, origin, origin.add(12, 3, 4), facility, LivingPerimeterData.SITE, 1, cells);
-        }
+        UUID job = OldFactoryData.job(facility, 1);
+        NBTTagCompound status = data.provisioned() ? placementStatus(world, facility) :
+                CampaignTemplate.place(world, LivingPerimeterData.SITE, origin, facility, job);
         if (!data.accept(dimension, origin, facility, status)) {
             throw new IllegalStateException(status.getString("status") + " " + status.getString("reason"));
         }
     }
 
-    private static Block block(int x, int y, int z) {
-        if (y == 0) return Blocks.COBBLESTONE;
-        if (x == 10 && y == 1 && z == 3) return Blocks.BOOKSHELF;
-        boolean house = x <= 3 || x >= 9;
-        if (y == 3 && house) return Blocks.PLANKS;
-        if (house && (z == 0 || z == 4) && x != 2 && x != 10) return Blocks.PLANKS;
-        if (y < 3 && (x == 0 || x == 12) && z != 2) return Blocks.PLANKS;
-        return Blocks.AIR;
+    private NBTTagCompound placementStatus(WorldServer world, UUID facility) throws ReflectiveOperationException {
+        UUID job = OldFactoryData.job(facility, 1);
+        NBTTagCompound receipt = CampaignTemplate.receipt(world, LivingPerimeterData.SITE, facility, job);
+        return receipt == null ? journal().status(world, job) : receipt;
     }
 
     @SubscribeEvent
@@ -164,10 +145,10 @@ public final class LivingPerimeter extends CommandBase {
         if (world.getMinecraftServer().getWorld(0) == null) return;
         LivingPerimeterData data = LivingPerimeterData.get(world);
         if (!data.provisioned() || data.dimension() != world.provider.getDimension()
-                || !world.isBlockLoaded(home(data.origin())) || !world.isBlockLoaded(shelter(data.origin()))) return;
+                || !world.isBlockLoaded(CampaignTemplate.anchor(world, LivingPerimeterData.SITE, data.facility(), "home", home(data.origin()))) || !world.isBlockLoaded(CampaignTemplate.anchor(world, LivingPerimeterData.SITE, data.facility(), "shelter", shelter(data.origin())))) return;
         if (!data.complete() && !journalUnavailable) {
             try {
-                NBTTagCompound job = journal().status(world, OldFactoryData.job(data.facility(), 1));
+                NBTTagCompound job = placementStatus(world, data.facility());
                 data.accept(data.dimension(), data.origin(), data.facility(), job);
             } catch (ReflectiveOperationException | LinkageError ex) {
                 journalUnavailable = true;
@@ -178,7 +159,7 @@ public final class LivingPerimeter extends CommandBase {
     }
 
     private static void updateResident(WorldServer world, LivingPerimeterData data) {
-        BlockPos home = home(data.origin());
+        BlockPos home = CampaignTemplate.anchor(world, LivingPerimeterData.SITE, data.facility(), "home", home(data.origin()));
         EntityVillager resident = resident(world, data);
         if (resident == null) {
             if (data.spawned() || world.getEntityFromUuid(data.resident()) != null || !standable(world, home)
@@ -196,8 +177,8 @@ public final class LivingPerimeter extends CommandBase {
         }
         data.establishResident();
         if (!data.dispatched()) return;
-        BlockPos refuge = shelter(data.origin());
-        if (!standable(world, refuge) || world.getBlockState(register(data.origin())).getBlock() != Blocks.BOOKSHELF) return;
+        BlockPos refuge = CampaignTemplate.anchor(world, LivingPerimeterData.SITE, data.facility(), "shelter", shelter(data.origin()));
+        if (!standable(world, refuge) || world.getBlockState(CampaignTemplate.anchor(world, LivingPerimeterData.SITE, data.facility(), "register", register(data.origin()))).getBlock() != Blocks.BOOKSHELF) return;
         if (resident.getDistanceSq(refuge.getX() + 0.5, refuge.getY(), refuge.getZ() + 0.5) <= 1) {
             resident.getNavigator().clearPath();
             resident.setNoAI(true);
@@ -246,7 +227,7 @@ public final class LivingPerimeter extends CommandBase {
                 || world.getBlockState(pos).getBlock() != Blocks.BOOKSHELF) return;
         LivingPerimeterData data = LivingPerimeterData.get(world);
         if (!data.complete() || data.dimension() != world.provider.getDimension()
-                || !register(data.origin()).equals(pos)) return;
+                || !CampaignTemplate.anchor(world, LivingPerimeterData.SITE, data.facility(), "register", register(data.origin())).equals(pos)) return;
         Vec3d center = new Vec3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         RayTraceResult sight = world.rayTraceBlocks(player.getPositionEyes(1), center);
         if (sight == null || !pos.equals(sight.getBlockPos())) return;
@@ -258,7 +239,7 @@ public final class LivingPerimeter extends CommandBase {
             tell(player, "The resident has yet to reach the refuge.");
         } else {
             try {
-                NBTTagCompound job = journal().status(world, OldFactoryData.job(data.facility(), 1));
+                NBTTagCompound job = placementStatus(world, data.facility());
                 if (data.accept(data.dimension(), data.origin(), data.facility(), job)
                         && data.muster(player.getUniqueID(), world.getTotalWorldTime())) {
                     tell(player, "Ecology data filed. The resident reached the refuge and the evacuation is recorded.");

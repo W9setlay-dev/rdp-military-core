@@ -1,0 +1,344 @@
+package com.rdp.militarycore.integration;
+
+import com.rdp.militarycore.ai.actor.FactionActorRecord;
+import com.rdp.militarycore.ai.adapters.ProviderArchive;
+import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
+import com.rdp.militarycore.simulation.SiteBounds;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityList;
+import net.minecraft.entity.EntityLiving;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.fml.common.registry.ForgeRegistries;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.UUID;
+
+/** Spawns finite, explicitly enrolled entities from a committed site placement. */
+final class SiteDeployment {
+    static final String VEHICLE_SITE = "RdpParkedVehicleSite";
+    static final String SLOT_SITE = "RdpRcSite";
+    private static final org.apache.logging.log4j.Logger LOG =
+            org.apache.logging.log4j.LogManager.getLogger("rdp_military_registered_sites");
+    private static final UUID CONFIG_OPERATOR = RegisteredSites.uuid("rdp:registered_site_config");
+    private final SimulationRuntime runtime;
+    private final Map<UUID, Entity> liveVehicles = new HashMap<>();
+    private final Map<UUID, Radio> radios = new HashMap<>();
+    private final Map<WorldServer, Map<UUID, Long>> attempts = new HashMap<>();
+    private String lastStatus = "";
+
+    SiteDeployment(SimulationRuntime runtime) { this.runtime = runtime; }
+
+    String status() { return lastStatus; }
+
+    void clear() { attempts.clear(); radios.clear(); }
+
+    void unload(WorldServer world) {
+        attempts.remove(world);
+        liveVehicles.values().removeIf(vehicle -> vehicle.world == world);
+        radios.values().removeIf(radio -> radio.dimension == world.provider.getDimension());
+    }
+
+    String diagnose(RcSiteConfig.Slot slot) {
+        if (slot.vehicle) {
+            return Vehicle.available(slot) ? null : "Unsupported or unavailable WarTech profile " + slot.type;
+        }
+        return ForgeRegistries.ENTITIES.containsKey(new ResourceLocation(slot.type))
+                ? null : "Unknown Techguns entity " + slot.type;
+    }
+
+    void tick(WorldServer world, RecurrentComplexProvider provider, RecurrentComplexProvider.Placement placement,
+              RcSiteConfig.Site mapping, int[] size, SimulationData.Site site) throws ReflectiveOperationException {
+        long tick = world.getTotalWorldTime();
+        if (mapping.reportRange > 0 && mapping.reportTicks > 0) {
+            BlockPos radio = mapping.link.isEmpty() ? null
+                    : provider.position(placement, mapping.anchors.get("radio"), size);
+            radios.put(site.id, new Radio(mapping, radio, site.bounds.dimension, tick));
+        }
+        if (runtime.isWritePending()) return;
+        for (RcSiteConfig.Slot slot : mapping.slots) {
+            UUID id = RegisteredSites.uuid("rc-slot:" + site.id + ":" + slot.id);
+            deploy(world, provider, placement, size, site, slot, id);
+            if (runtime.isWritePending()) return;
+        }
+    }
+
+    boolean deploy(WorldServer world, RecurrentComplexProvider provider, RecurrentComplexProvider.Placement placement,
+                   int[] size, SimulationData.Site site, RcSiteConfig.Slot slot, UUID id)
+            throws ReflectiveOperationException {
+        SimulationData data = runtime.data();
+        SimulationData.Asset existing = data.getAsset(id);
+        if (existing != null && existing.status == SimulationData.AssetState.RETIRED) return true;
+        Entity entity = world.getEntityFromUuid(id);
+        if (existing != null && existing.owner != null) {
+            if (slot.vehicle && entity != null) liveVehicles.put(id, entity);
+            return slot.vehicle || data.getActor(id) != null;
+        }
+        if (entity != null && (!site.id.equals(entity.getEntityData().getUniqueId(SLOT_SITE))
+                || !slot.type.equals(entity.getEntityData().getString("RdpRcSlotType")))) {
+            lastStatus = "Entity UUID conflict for " + slot.id;
+            return false;
+        }
+        if (entity == null) {
+            long now = world.getTotalWorldTime();
+            Map<UUID, Long> next = attempts.computeIfAbsent(world, ignored -> new HashMap<>());
+            if (now < next.getOrDefault(id, 0L)) return false;
+            next.put(id, now + 20);
+            BlockPos pos = provider.position(placement, slot.offset, size);
+            if (!world.isBlockLoaded(pos) || !site.bounds.contains(pos)) return false;
+            String problem = diagnose(slot);
+            if (problem != null) {
+                lastStatus = problem;
+                return false;
+            }
+            entity = slot.vehicle ? Vehicle.create(world, slot, site.owner)
+                    : EntityList.createEntityByIDFromName(new ResourceLocation(slot.type), world);
+            if (entity == null || (!slot.vehicle && (!(entity instanceof EntityLiving)
+                    || runtime.verifiedActorHash(entity) == null))) {
+                lastStatus = "Unverified native provider for " + slot.id;
+                return false;
+            }
+            EnumFacing direction = provider.facing(placement, slot.facing);
+            entity.setLocationAndAngles(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5,
+                    direction.getHorizontalAngle(), 0);
+            BlockPos waypoint = slot.waypoint == null ? null : provider.position(placement, slot.waypoint, size);
+            if (!clear(world, entity, pos, waypoint == null) || (waypoint != null && !world.isBlockLoaded(waypoint))) {
+                lastStatus = "Blocked slot " + slot.id + " at " + pos;
+                return false;
+            }
+            if (existing == null) {
+                runtime.submit(() -> data.reserveAsset(id, site.id, site.bounds.dimension));
+                return false;
+            }
+            entity.setUniqueId(id);
+            entity.getEntityData().setUniqueId(SLOT_SITE, site.id);
+            entity.getEntityData().setString("RdpRcSlotType", slot.type);
+            if (slot.vehicle) entity.getEntityData().setUniqueId(VEHICLE_SITE, site.id);
+            if (waypoint != null) Vehicle.configureRecon(entity, waypoint, site.owner);
+            else if (slot.vehicle) Vehicle.supply(entity, slot);
+            if (entity instanceof EntityLiving) {
+                EntityLiving actor = (EntityLiving) entity;
+                actor.onInitialSpawn(world.getDifficultyForLocation(pos), null);
+                actor.enablePersistence();
+            }
+            if (!world.spawnEntity(entity) || world.getEntityFromUuid(id) != entity || entity.isDead) {
+                entity.setDead();
+                lastStatus = "Native spawn declined for " + slot.id;
+                return false;
+            }
+        }
+        if (slot.waypoint != null && !entity.getEntityData().getBoolean("RdpRcFlightStarted")) {
+            if (!Vehicle.launchRecon(entity)) {
+                entity.setDead();
+                lastStatus = "WarTech declined recon takeoff for " + slot.id;
+                return false;
+            }
+            entity.getEntityData().setBoolean("RdpRcFlightStarted", true);
+        }
+        if (slot.vehicle) {
+            liveVehicles.put(id, entity);
+            runtime.bindLoadedAsset(entity, site.id, slot.role, CONFIG_OPERATOR);
+        } else {
+            runtime.enrollRosterActor(entity, site.id, site.owner, slot.role, id, CONFIG_OPERATOR);
+        }
+        lastStatus = "Deployed " + slot.id + " for " + site.owner + " " + id;
+        LOG.info(lastStatus);
+        return false;
+    }
+
+    void reconcile(WorldServer world) {
+        long now = world.getTotalWorldTime();
+        int dimension = world.provider.getDimension();
+        Map<UUID, Long> next = attempts.get(world);
+        if (next != null && now % 100 == 0) next.values().removeIf(until -> until <= now);
+        radios.values().removeIf(radio -> radio.dimension == dimension && now - radio.seen > 400);
+        Iterator<Map.Entry<UUID, Entity>> rows = liveVehicles.entrySet().iterator();
+        while (rows.hasNext()) {
+            Map.Entry<UUID, Entity> row = rows.next();
+            Entity entity = row.getValue();
+            if (entity.world != world) continue;
+            if (entity.isDead && world.isBlockLoaded(entity.getPosition())
+                    && (world.getEntityFromUuid(row.getKey()) == null || world.getEntityFromUuid(row.getKey()) == entity)
+                    && runtime.data().getAsset(row.getKey()) != null) {
+                UUID id = row.getKey();
+                runtime.submit(() -> runtime.data().observeAsset(id, dimension, SimulationData.AssetState.RETIRED));
+                rows.remove();
+                return;
+            }
+            if (world.getEntityFromUuid(row.getKey()) != entity) rows.remove();
+        }
+    }
+
+    void report(WorldServer world, EntityLiving witness, Entity source) {
+        SimulationData.Asset actor = activeTechguns(witness);
+        Radio radio = actor == null ? null : radios.get(actor.siteId);
+        if (radio == null || source == null || source.world != world || !witness.canEntityBeSeen(source)) return;
+        SimulationData.Asset sourceAsset = runtime.activeAsset(source);
+        if (sourceAsset != null && actor.owner.equals(sourceAsset.owner)) return;
+        long now = world.getTotalWorldTime();
+        int range = radio.mapping.reportRange;
+        boolean linked = radio.powered(world);
+        int delivered = 0;
+        for (EntityLiving other : world.getEntities(EntityLiving.class, entity -> entity != null && entity != witness
+                && entity.isEntityAlive() && entity.getClass().getName().startsWith("techguns.entities.npcs."))) {
+            SimulationData.Asset recipient = activeTechguns(other);
+            if (recipient == null || !actor.owner.equals(recipient.owner)) continue;
+            Radio destination = radios.get(recipient.siteId);
+            if (destination == null) continue;
+            boolean local = actor.siteId.equals(recipient.siteId) && other.getDistanceSq(witness) <= range * range;
+            if (!local && !(linked && radio.mapping.link.equals(destination.mapping.link)
+                    && destination.powered(world))) continue;
+            runtime.receiveActorReport(other.getUniqueID(), source.getUniqueID(), source.getPosition(),
+                    now + Math.min(radio.mapping.reportTicks, destination.mapping.reportTicks));
+            if (++delivered >= 16) break;
+        }
+    }
+
+    private SimulationData.Asset activeTechguns(Entity entity) {
+        SimulationData.Asset asset = runtime.activeAsset(entity);
+        if (asset == null || asset.registryId == null || !asset.registryId.startsWith("techguns:")) return null;
+        FactionActorRecord actor = runtime.data().getActor(asset.id);
+        SimulationData.Site site = runtime.data().getSite(asset.siteId);
+        return actor != null && site != null && site.owner.equals(asset.owner)
+                && runtime.data().canUseSite(site.id) ? asset : null;
+    }
+
+    private static boolean clear(WorldServer world, Entity entity, BlockPos pos, boolean ground) {
+        AxisAlignedBB box = entity.getEntityBoundingBox();
+        int minX = (int) Math.floor(box.minX), minZ = (int) Math.floor(box.minZ);
+        int maxX = (int) Math.floor(box.maxX), maxZ = (int) Math.floor(box.maxZ);
+        SiteBounds area = new SiteBounds(world.provider.getDimension(),
+                new BlockPos(minX, box.minY, minZ), new BlockPos(maxX, box.maxY, maxZ));
+        return RegisteredSites.loaded(world, area)
+                && (!ground || world.getBlockState(pos.down()).isSideSolid(world, pos.down(), EnumFacing.UP))
+                && world.getCollisionBoxes(entity, box).isEmpty()
+                && world.getEntitiesWithinAABBExcludingEntity(entity, box).isEmpty()
+                && !world.containsAnyLiquid(box);
+    }
+
+    private static final class Radio {
+        final RcSiteConfig.Site mapping;
+        final BlockPos anchor;
+        final int dimension;
+        final long seen;
+
+        Radio(RcSiteConfig.Site mapping, BlockPos anchor, int dimension, long seen) {
+            this.mapping = mapping;
+            this.anchor = anchor;
+            this.dimension = dimension;
+            this.seen = seen;
+        }
+
+        boolean powered(WorldServer world) {
+            return anchor != null && world.provider.getDimension() == dimension
+                    && world.isBlockLoaded(anchor) && !world.isAirBlock(anchor) && world.isBlockPowered(anchor);
+        }
+    }
+
+    static final class Vehicle {
+        private static final String PREFIX = "com.wartec.wartecmod.port.entity.";
+        private static final java.nio.file.Path SOURCE = ProviderArchive.sourceOf("wartecmod");
+        private static final boolean VERIFIED = ProviderArchive.matches(SOURCE,
+                "6bbe1a31bb3efce6af35e4501e38c4cbad31cf137f70ef0173950658becda4e0");
+
+        static boolean available(RcSiteConfig.Slot slot) {
+            if (!VERIFIED) return false;
+            try {
+                if (slot.waypoint != null) return ParkedVehicleAccess.Guarded.class.isAssignableFrom(drone());
+                Class.forName(PREFIX + "ModernVehicleProfile").getField(slot.type);
+                Class<?> vehicle = Class.forName(PREFIX + "EntityModernVehicle");
+                return ParkedVehicleAccess.Guarded.class.isAssignableFrom(vehicle)
+                        && ParkedVehicleAccess.DefenseGuarded.class.isAssignableFrom(vehicle);
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                return false;
+            }
+        }
+
+        static Entity create(WorldServer world, RcSiteConfig.Slot slot, String faction)
+                throws ReflectiveOperationException {
+            Entity entity;
+            if (slot.waypoint != null) {
+                entity = (Entity) drone().getConstructor(World.class).newInstance(world);
+            } else {
+                Class<?> profiles = Class.forName(PREFIX + "ModernVehicleProfile");
+                entity = (Entity) Class.forName(PREFIX + "EntityModernVehicle")
+                        .getConstructor(World.class, profiles).newInstance(world, profiles.getField(slot.type).get(null));
+            }
+            entity.getClass().getMethod("setOwnerTeam", String.class).invoke(entity, faction);
+            return entity;
+        }
+
+        static void configureRecon(Entity entity, BlockPos waypoint, String faction) throws ReflectiveOperationException {
+            String prefix = "com.wartec.wartecmod.port.uav.";
+            Class<?> airframe = Class.forName(prefix + "UavAirframe");
+            Class<?> buildType = Class.forName(prefix + "UavBuild");
+            Class<?> missionType = Class.forName(prefix + "UavMission");
+            Class<?> waypointType = Class.forName(prefix + "UavWaypoint");
+            Class<?> mode = Class.forName(prefix + "UavWaypointMode");
+            Object build = buildType.getMethod("starter", airframe).invoke(null, airframe.getField("RECON").get(null));
+            Object mission = missionType.getConstructor().newInstance();
+            Object observation = waypointType.getConstructor(int.class, int.class, int.class, mode)
+                    .newInstance(waypoint.getX(), waypoint.getY(), waypoint.getZ(), mode.getField("OBSERVE").get(null));
+            missionType.getMethod("add", waypointType).invoke(mission, observation);
+            if (!(Boolean) missionType.getMethod("isValidFor", buildType).invoke(mission, build)) {
+                throw new IllegalArgumentException("WarTech rejected the configured observation waypoint");
+            }
+            entity.getClass().getMethod("configure", buildType, missionType, net.minecraft.entity.player.EntityPlayer.class)
+                    .invoke(entity, build, mission, null);
+            entity.getClass().getMethod("setOwnerTeam", String.class).invoke(entity, faction);
+        }
+
+        static boolean launchRecon(Entity entity) throws ReflectiveOperationException {
+            // This faction-owned aircraft has no player pilot. Use the pinned server takeoff
+            // path, which prepares its native chunk ticket and validates the configured mission.
+            java.lang.reflect.Method launch = entity.getClass().getDeclaredMethod("launchAutonomous");
+            launch.setAccessible(true);
+            launch.invoke(entity);
+            return (Integer) entity.getClass().getMethod("getLegacyState").invoke(entity) == 1;
+        }
+
+        static void supply(Entity entity, RcSiteConfig.Slot slot) throws ReflectiveOperationException {
+            if (slot.initialPower > 0) {
+                int capacity = (Integer) entity.getClass().getMethod("getEnergyCapacity").invoke(entity);
+                entity.getClass().getMethod("setLegacyPower", int.class).invoke(entity, Math.min(slot.initialPower, capacity));
+            }
+            if (slot.interceptors == 0) return;
+            Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
+            Item ammo = (Item) profile.getClass().getMethod("ammunition").invoke(profile);
+            if (ammo == null) return;
+            IInventory inventory = (IInventory) entity;
+            int count = 0;
+            for (int i = 0; i < inventory.getSizeInventory() && count < slot.interceptors; i++) {
+                ItemStack stack = new ItemStack(ammo);
+                if (inventory.getStackInSlot(i).isEmpty() && inventory.isItemValidForSlot(i, stack)) {
+                    inventory.setInventorySlotContents(i, stack);
+                    count++;
+                }
+            }
+        }
+
+        static String team(Entity entity) {
+            if (!VERIFIED || !entity.getClass().getName().startsWith(PREFIX)) return "";
+            try {
+                return (String) entity.getClass().getMethod("getOwnerTeam").invoke(entity);
+            } catch (ReflectiveOperationException unavailable) {
+                return "";
+            }
+        }
+
+        private static Class<?> drone() throws ClassNotFoundException {
+            return Class.forName(PREFIX + "EntityCustomUav");
+        }
+    }
+}
+

@@ -44,6 +44,17 @@ public final class ActorTaskArbiter {
         return actor == null ? "SUSPENDED_UNLOADED" : actor.reason;
     }
 
+    public void report(UUID recipient, UUID subject, BlockPos position, long expires) {
+        Candidate actor = rotation.get(recipient);
+        if (actor == null || (subject.equals(actor.reportSubject) && actor.reportUntil > actor.entity.world.getTotalWorldTime())) {
+            return;
+        }
+        actor.reportSubject = subject;
+        actor.reportPosition = position.toImmutable();
+        actor.reportUntil = expires;
+        actor.nextEvaluation = 0;
+    }
+
     public void tick(SimulationData data, AiDirectorConfig config, long tick) {
         int count = Math.min(rotation.size(), 8);
         long budget = (config == null ? 1_500 : config.budgetMicros) * 1_000L;
@@ -72,7 +83,8 @@ public final class ActorTaskArbiter {
         WorldServer world = (WorldServer) entity.world;
         FactionActorRecord record = data.getActor(id);
         SimulationData.Asset asset = data.getAsset(id);
-        if (config == null || record == null || record.schedule == null
+        boolean report = actor.reportUntil > world.getTotalWorldTime();
+        if (config == null || record == null || asset == null || (!report && record.schedule == null)
                 || asset.status != SimulationData.AssetState.ACTIVE) {
             pause(actor, "NO_ACTIVE_ROUTINE");
             return false;
@@ -80,7 +92,7 @@ public final class ActorTaskArbiter {
         AiDirectorConfig.Shift shift = config.roles.get(asset.role);
         SimulationData.Site site = data.getSite(asset.siteId);
         SquadRecord squad = data.getActorSquad(id);
-        if (shift == null || site == null || site.bounds.dimension != entity.dimension
+        if ((!report && shift == null) || site == null || site.bounds.dimension != entity.dimension
                 || !site.bounds.contains(entity.getPosition()) || !site.owner.equals(asset.owner)
                 || !data.canUseSite(site.id) || (squad != null && squad.order != SquadRecord.Order.ROUTINE)) {
             pause(actor, "ROUTINE_PAUSED_BY_SITE_ROLE_OR_ORDER");
@@ -94,10 +106,14 @@ public final class ActorTaskArbiter {
         long time = world.getWorldTime();
         FactionExperienceLedger experience = data.getSiteExperience(site.id);
         int extension = experience != null && "engineer".equals(asset.role) ? experience.extraDutyTicks(tick) : 0;
-        boolean ordinaryDuty = shift.onDuty(time);
-        boolean duty = ordinaryDuty || (extension > 0 && shift.onDuty(time, extension));
-        BlockPos anchor = duty ? record.schedule.duty : record.schedule.rest;
-        String phase = ordinaryDuty ? "DUTY" : duty ? "MAINTENANCE_DUTY" : "REST";
+        boolean ordinaryDuty = !report && shift.onDuty(time);
+        boolean duty = ordinaryDuty || (!report && extension > 0 && shift.onDuty(time, extension));
+        BlockPos anchor = report ? actor.reportPosition : duty ? record.schedule.duty : record.schedule.rest;
+        if (report && !site.bounds.contains(anchor)) {
+            anchor = new BlockPos(Math.max(site.bounds.min.getX(), Math.min(site.bounds.max.getX(), anchor.getX())),
+                    entity.getPosition().getY(), Math.max(site.bounds.min.getZ(), Math.min(site.bounds.max.getZ(), anchor.getZ())));
+        }
+        String phase = report ? "INVESTIGATING_REPORT" : ordinaryDuty ? "DUTY" : duty ? "MAINTENANCE_DUTY" : "REST";
         boolean atAnchor = anchor.distanceSq(entity.posX - 0.5, entity.posY, entity.posZ - 0.5) <= 2.25;
         if (actor.path != null) {
             if (nav.getPath() == actor.path && !nav.noPath() && !atAnchor && anchor.equals(actor.target)
@@ -177,6 +193,9 @@ public final class ActorTaskArbiter {
         int dimension;
         Path path;
         BlockPos target;
+        UUID reportSubject;
+        BlockPos reportPosition;
+        long reportUntil;
 
         Candidate(EntityLiving entity, BooleanSupplier nativeBusy) {
             this.entity = entity;

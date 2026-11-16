@@ -22,6 +22,24 @@ import java.util.UUID;
 import static org.junit.Assert.*;
 
 public class SimulationDataTest {
+
+    @Test
+    public void citySupplyDebitsAndCreditsOnceAcrossRestart() throws IOException {
+        SimulationData data = open();
+        UUID depot = UUID.randomUUID();
+        UUID shelter = UUID.randomUUID();
+        UUID operator = UUID.randomUUID();
+        UUID receipt = UUID.randomUUID();
+        data.registerSite(site(depot, 0));
+        data.registerSite(new SimulationData.Site(shelter,
+                new SiteBounds(0, new BlockPos(16, 60, 16), new BlockPos(31, 70, 31)),
+                "rpuc_forward_base", "rdp:rpuc", 0));
+        assertTrue(data.transferCitySupply(receipt, depot, shelter, operator, 4));
+        SimulationData restored = open();
+        assertFalse(restored.transferCitySupply(receipt, depot, shelter, operator, 4));
+        assertEquals(6, restored.getSite(depot).stock);
+        assertEquals(4, restored.getSite(shelter).stock);
+    }
     @Rule public TemporaryFolder world = new TemporaryFolder();
     private final UUID site = new UUID(0, 1);
     private final UUID asset = new UUID(0, 2);

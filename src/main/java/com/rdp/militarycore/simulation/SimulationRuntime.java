@@ -9,6 +9,7 @@ import com.rdp.militarycore.ai.adapters.NativeActorProviders;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
 import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.integration.StructurePlacementBridge;
+import com.rdp.militarycore.integration.RegisteredSites;
 import com.rdp.militarycore.integration.CivilizationPhaseBridge;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.MinecraftServer;
@@ -44,6 +45,7 @@ public final class SimulationRuntime {
     private final ActorTaskArbiter actorTasks = new ActorTaskArbiter();
     private AiDirectorConfig aiConfig;
     private final StructurePlacementBridge placement;
+    private final RegisteredSites registeredSites;
     private final CivilizationPhaseBridge civilization = new CivilizationPhaseBridge();
     private final Map<UUID, Entity> loadedAssets = new HashMap<>();
     private final Map<UUID, Entity> pendingJoins = new LinkedHashMap<>();
@@ -63,6 +65,7 @@ public final class SimulationRuntime {
         this.config = config;
         this.aiConfigPath = aiConfigPath;
         placement = new StructurePlacementBridge();
+        registeredSites = new RegisteredSites(this, aiConfigPath.getParent());
         java.nio.file.Path rewriter = ProviderArchive.sourceOf("rdpchunkrewriter");
         repairProvider = CompletableFuture.supplyAsync(() -> ProviderArchive.matches(rewriter,
                 "0012990e0a9f27059012259718005cf3328af68cf4599a3f1f728421a5a2317d"), writer);
@@ -181,10 +184,25 @@ public final class SimulationRuntime {
         }
         String hash = actorProviders.verifiedHash(entity);
         if (hash == null) throw new IllegalArgumentException("Native actor provider is unavailable or unverified");
+        return enrollActor(entity, siteId, faction, role, UUID.randomUUID(), operator, hash);
+    }
+
+    public CompletableFuture<UUID> enrollRosterActor(Entity entity, UUID siteId, String faction,
+                                                    String role, UUID receiptId, UUID operator) {
+        String hash = actorProviders.verifiedHash(entity);
+        if (hash == null || !isPresent(entity) || entity.isDead || !belongsToServer(entity.world)) {
+            throw new IllegalArgumentException("Native roster actor is not verified in the world");
+        }
+        return enrollActor(entity, siteId, faction, role, receiptId, operator, hash);
+    }
+
+    private CompletableFuture<UUID> enrollActor(Entity entity, UUID siteId, String faction,
+                                               String role, UUID receiptId, UUID operator, String hash) {
         UUID id = entity.getUniqueID();
         int dimension = entity.dimension;
-        SpawnProvenance provenance = new SpawnProvenance(UUID.randomUUID(), operator,
-                entity.getClass().getName(), hash);
+        ResourceLocation type = EntityList.getKey(entity);
+        if (type == null) throw new IllegalArgumentException("Unregistered roster entity");
+        SpawnProvenance provenance = new SpawnProvenance(receiptId, operator, entity.getClass().getName(), hash);
         CompletableFuture<UUID> receipt = submit(
                 () -> data.enrollActor(id, siteId, dimension, type.toString(), faction, role, provenance));
         receipt.thenAccept(ignored -> {
@@ -207,8 +225,16 @@ public final class SimulationRuntime {
         return asset != null && asset.status == SimulationData.AssetState.ACTIVE ? asset : null;
     }
 
+    public RegisteredSites registeredSites() { return registeredSites; }
+
+    public String verifiedActorHash(Entity entity) { return actorProviders.verifiedHash(entity); }
+
+    public void receiveActorReport(UUID recipient, UUID subject, net.minecraft.util.math.BlockPos position, long expires) {
+        actorTasks.report(recipient, subject, position, expires);
+    }
+
     public String placementHealth() {
-        return placement.health();
+        return placement.health() + "; " + registeredSites.status();
     }
 
     public String civilizationHealth() {
@@ -232,6 +258,7 @@ public final class SimulationRuntime {
         if (data != null && !data.isWritePending()
                 && event.phase == TickEvent.Phase.END && belongsToServer(event.world)) {
             placement.tick((WorldServer) event.world, this, config.current());
+            if (!data.isWritePending()) registeredSites.tick((WorldServer) event.world);
             if (!data.isWritePending()) civilization.tick((WorldServer) event.world, this);
         }
     }

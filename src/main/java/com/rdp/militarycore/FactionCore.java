@@ -131,6 +131,7 @@ public final class FactionCore {
         simulation = new SimulationRuntime(event.getServer(), v2Config,
                 v3ProfilePath.getParent().resolve("ai"));
         MinecraftForge.EVENT_BUS.register(simulation);
+        MinecraftForge.EVENT_BUS.register(simulation.registeredSites());
     }
 
     @Mod.EventHandler
@@ -142,7 +143,9 @@ public final class FactionCore {
             LOGGER.error("Military V3 profile rejected", error);
         }
         try {
-            LOGGER.info("Loaded military v2 config revision {}", v2Config.reload().revision);
+            ConfigSnapshot snapshot = v2Config.reload();
+            LOGGER.info("Loaded military v2 config revision {}", snapshot.revision);
+            simulation.registeredSites().configure(snapshot, true).forEach(message -> LOGGER.warn("{}", message));
         } catch (IOException error) {
             LOGGER.error("Military v2 configuration rejected. Review {} before reloading.",
                     "config/rdp-military-core/v2", error);
@@ -189,6 +192,7 @@ public final class FactionCore {
     @Mod.EventHandler
     public void serverStopping(FMLServerStoppingEvent event) {
         if (simulation != null) {
+            MinecraftForge.EVENT_BUS.unregister(simulation.registeredSites());
             MinecraftForge.EVENT_BUS.unregister(simulation);
             simulation.stop();
             simulation = null;

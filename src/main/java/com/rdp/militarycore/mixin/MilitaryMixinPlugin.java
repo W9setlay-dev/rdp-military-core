@@ -20,6 +20,12 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             return hasNativeMethod(targetClassName, "findSeekerDecoy",
                     "(Lnet/minecraft/entity/Entity;)Lcom/norwood/mcheli/flare/MCH_EntityFlare;");
         }
+        if (mixinClassName.endsWith(".MixinWarTechSiteDefense")) {
+            return hasNativeMethod(targetClassName, "eligible", "(Lnet/minecraft/entity/Entity;)Z");
+        }
+        if (mixinClassName.endsWith(".MixinWarTechParkedVehicle")) {
+            return hasNativeMethod(targetClassName, "canManage", "(Lnet/minecraft/entity/player/EntityPlayer;)Z");
+        }
         if (mixinClassName.endsWith(".MixinWarTechPlanningTerminal")) {
             String descriptor = "(Lnet/minecraft/entity/player/EntityPlayer;)Z";
             return hasNativeMethod(targetClassName, "func_75145_c", descriptor);

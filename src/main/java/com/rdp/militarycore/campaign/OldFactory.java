@@ -130,13 +130,22 @@ public final class OldFactory extends CommandBase {
             throw new IllegalStateException("This save already has an Old Factory");
         }
         if (data.complete(revision)) return;
+        if (revision == 1 && !data.provisioned()) {
+            NBTTagCompound placement = CampaignTemplate.place(world, OldFactoryData.SITE, origin, facility,
+                    OldFactoryData.job(facility, 1));
+            if (!data.accept(dimension, origin, facility, 1, placement)) {
+                throw new IllegalStateException("Could not record the Old Factory placement");
+            }
+            return;
+        }
         AuthoredSites api = rewriter();
         UUID job = OldFactoryData.job(facility, revision);
         NBTTagCompound status = api.status(world, job);
         if ("UNKNOWN_JOB".equals(status.getString("reason"))) {
-            if (revision == 1) OldFactoryLayout.checkTerrain(world, origin);
-            status = api.submit(world, origin, OldFactoryLayout.end(origin), facility,
-                    OldFactoryData.SITE, revision, OldFactoryLayout.cells(origin, revision));
+            if (revision == 1) throw new IllegalStateException("Existing Old Factory placement journal is missing");
+            if (!prepareRevisionJournal(world, data, api)) return;
+            status = api.submit(world, origin, end(world, data), facility,
+                    OldFactoryData.SITE, revision, cells(world, data, revision));
         }
         if (!data.accept(dimension, origin, facility, revision, status)) {
             throw new IllegalStateException("Rewriter job unavailable: " + status.getString("status")
@@ -156,8 +165,11 @@ public final class OldFactory extends CommandBase {
         for (int revision = 1; revision <= 3; revision++) {
             if (!data.submitted(revision) || data.complete(revision)) continue;
             try {
-                NBTTagCompound status = rewriter().status(world, OldFactoryData.job(data.facility(), revision));
-                data.accept(data.dimension(), data.origin(), data.facility(), revision, status);
+                UUID job = OldFactoryData.job(data.facility(), revision);
+                NBTTagCompound status = revision == 1
+                        ? CampaignTemplate.receipt(world, OldFactoryData.SITE, data.facility(), job) : null;
+                data.accept(data.dimension(), data.origin(), data.facility(), revision,
+                        status == null ? rewriter().status(world, job) : status);
             } catch (ReflectiveOperationException | LinkageError ex) {
                 rewriterFailed = true;
                 LOG.warn("Could not read the Old Factory Rewriter journal", ex);
@@ -176,7 +188,7 @@ public final class OldFactory extends CommandBase {
         SiteRepair repair = runtime.data().getSiteRepair(facility);
         if (repair == null || !repair.isPending()) return;
         BlockPos origin = data.origin();
-        BlockPos cell = OldFactoryLayout.repairCell(origin);
+        BlockPos cell = anchor(world, data, "repair", OldFactoryLayout.repairCell(origin));
         if (!world.isBlockLoaded(cell)) return;
 
         try {
@@ -188,8 +200,8 @@ public final class OldFactory extends CommandBase {
                 return;
             }
             // Re-submit the same plan to have the owner check its hash against any existing job.
-            status = api.submit(world, origin, OldFactoryLayout.end(origin), facility,
-                    OldFactoryData.SITE, 3, OldFactoryLayout.cells(origin, 3));
+            status = api.submit(world, origin, end(world, data), facility,
+                    OldFactoryData.SITE, 3, cells(world, data, 3));
             String outcome = status.getString("status");
             String reason = status.getString("reason");
             if ("COMPLETE".equals(outcome)) {
@@ -208,6 +220,51 @@ public final class OldFactory extends CommandBase {
             rewriterFailed = true;
             LOG.warn("Could not reconcile stock-backed factory repair {}", facility, failure);
         }
+    }
+
+    private static BlockPos anchor(WorldServer world, OldFactoryData data, String key, BlockPos legacy) {
+        return CampaignTemplate.anchor(world, OldFactoryData.SITE, data.facility(), key, legacy);
+    }
+
+    private static NBTTagCompound binding(WorldServer world, OldFactoryData data) {
+        return com.rdp.militarycore.integration.RegisteredSites.binding(world, OldFactoryData.SITE, data.facility());
+    }
+
+    private static BlockPos end(WorldServer world, OldFactoryData data) {
+        NBTTagCompound binding = binding(world, data);
+        return binding.isEmpty() ? OldFactoryLayout.end(data.origin()) : BlockPos.fromLong(binding.getLong("Max"));
+    }
+
+    private boolean prepareRevisionJournal(WorldServer world, OldFactoryData data, AuthoredSites api)
+            throws ReflectiveOperationException {
+        NBTTagCompound binding = binding(world, data);
+        if (binding.isEmpty()) return true;
+        NBTTagCompound status = api.status(world, OldFactoryData.job(data.facility(), 1));
+        if ("UNKNOWN_JOB".equals(status.getString("reason"))) {
+            net.minecraft.nbt.NBTTagList cells = new net.minecraft.nbt.NBTTagList();
+            BlockPos journal = BlockPos.fromLong(binding.getCompoundTag("Anchors").getLong("journal"));
+            AuthoredSites.cell(cells, journal, Blocks.AIR, Blocks.AIR);
+            status = api.submit(world, data.origin(), end(world, data), data.facility(), OldFactoryData.SITE, 1, cells);
+        }
+        String state = status.getString("status");
+        if ("REJECTED".equals(state) || "CONFLICT".equals(state) || "CANCELLED".equals(state)) {
+            throw new IllegalStateException("Factory revision journal: " + state + " " + status.getString("reason"));
+        }
+        return "COMPLETE".equals(state);
+    }
+
+    private static net.minecraft.nbt.NBTTagList cells(WorldServer world, OldFactoryData data, int revision) {
+        if (binding(world, data).isEmpty()) return OldFactoryLayout.cells(data.origin(), revision);
+        net.minecraft.nbt.NBTTagList cells = new net.minecraft.nbt.NBTTagList();
+        BlockPos repair = anchor(world, data, "repair", OldFactoryLayout.repairCell(data.origin()));
+        if (revision == 2) {
+            AuthoredSites.cell(cells, anchor(world, data, "survey", OldFactoryLayout.survey(data.origin())),
+                    Blocks.IRON_BLOCK, Blocks.OBSIDIAN);
+            AuthoredSites.cell(cells, repair, Blocks.IRON_BLOCK, Blocks.AIR);
+        } else {
+            AuthoredSites.cell(cells, repair, Blocks.AIR, Blocks.IRON_BLOCK);
+        }
+        return cells;
     }
 
     private void settleRepair(SimulationRuntime runtime, UUID facility, SiteRepair.Status outcome, String receipt,
@@ -249,7 +306,7 @@ public final class OldFactory extends CommandBase {
         EntityPlayerMP player = (EntityPlayerMP) event.getEntityPlayer();
         OldFactoryData data = OldFactoryData.get(world);
         if (!data.complete(2) || data.dimension() != world.provider.getDimension()
-                || !OldFactoryLayout.survey(data.origin()).equals(pos) || player.getDistanceSqToCenter(pos) > 36) return;
+                || !anchor(world, data, "survey", OldFactoryLayout.survey(data.origin())).equals(pos) || player.getDistanceSqToCenter(pos) > 36) return;
         if (data.completedQuest(player.getUniqueID())) {
             tell(player, "One Floor Too Many | Proof already filed.");
         } else {
@@ -257,7 +314,7 @@ public final class OldFactory extends CommandBase {
                 NBTTagCompound status = rewriter().status(world, OldFactoryData.job(data.facility(), 2));
                 if (data.accept(data.dimension(), data.origin(), data.facility(), 2, status)
                         && data.survey(player.getUniqueID(), world.provider.getDimension(), pos,
-                        status.getString("receipt"))) {
+                        status.getString("receipt"), anchor(world, data, "survey", OldFactoryLayout.survey(data.origin())))) {
                     ArchitecturalProbe.unlock(player, data);
                     tell(player, "One Floor Too Many | Survey filed. A section of the line is now obsidian.");
                 }
@@ -281,7 +338,7 @@ public final class OldFactory extends CommandBase {
                 || world.getBlockState(pos).getBlock() != Blocks.CRAFTING_TABLE) return;
         OldFactoryData data = OldFactoryData.get(world);
         if (!data.complete(1) || data.dimension() != world.provider.getDimension()
-                || !OldFactoryLayout.sensor(data.origin()).equals(pos)) return;
+                || !anchor(world, data, "sensor", OldFactoryLayout.sensor(data.origin())).equals(pos)) return;
         event.setCancellationResult(EnumActionResult.SUCCESS);
         event.setCanceled(true);
         if (!data.complete(2) || !data.completedQuest(player.getUniqueID())) {

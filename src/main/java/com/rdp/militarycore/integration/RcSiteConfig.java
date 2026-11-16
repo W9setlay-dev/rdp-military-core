@@ -1,0 +1,269 @@
+package com.rdp.militarycore.integration;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.rdp.militarycore.config.StrictJson;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+final class RcSiteConfig {
+    static final String FILE = "recurrent-complex-sites.json";
+    static final String STATION = "rdp.site.foundation_field_station";
+    static final String FACTORY = "rdp.site.old_factory";
+    static final String RELAY = "rdp.site.rduc_relay";
+    static final String FARM = "rdp.site.nearby_farmstead";
+
+    final Map<String, Site> sites = new LinkedHashMap<>();
+    final Map<String, Site> campaign = new LinkedHashMap<>();
+    final List<String> errors = new ArrayList<>();
+
+    static RcSiteConfig load(Path path) throws IOException {
+        RcSiteConfig config = new RcSiteConfig();
+        if (!Files.exists(path)) return config;
+        JsonObject root = StrictJson.parseObject(StrictJson.readBytes(path), path.toString());
+        if (integer(root.get("version")) != 1 || !root.has("sites") || !root.get("sites").isJsonArray()
+                || root.getAsJsonArray("sites").size() > 128) {
+            throw new IOException("Expected version 1 and at most 128 sites in " + path);
+        }
+        Set<String> ids = new LinkedHashSet<>();
+        Set<String> stages = new LinkedHashSet<>();
+        int row = 0;
+        for (JsonElement item : root.getAsJsonArray("sites")) {
+            row++;
+            try {
+                Site site = new Site(item.getAsJsonObject());
+                boolean unique = ids.add(site.id);
+                boolean uniqueStage = site.campaign.isEmpty() || stages.add(site.campaign);
+                if (!unique || !uniqueStage) {
+                    config.sites.values().removeIf(prior -> prior.id.equals(site.id)
+                            || (!site.campaign.isEmpty() && prior.campaign.equals(site.campaign)));
+                    throw new IllegalArgumentException("Duplicate RC ID or campaign key");
+                }
+                config.sites.put(site.id, site);
+            } catch (RuntimeException failure) {
+                config.errors.add("Site row " + row + ": " + failure.getMessage());
+            }
+        }
+        config.sites.values().forEach(site -> {
+            if (!site.campaign.isEmpty()) config.campaign.put(site.campaign, site);
+        });
+        return config;
+    }
+
+    static final class Site {
+        final String id;
+        final String faction;
+        final String archetype;
+        final String campaign;
+        final Set<Integer> dimensions = new LinkedHashSet<>();
+        final boolean natural;
+        final Map<String, BlockPos> anchors = new LinkedHashMap<>();
+        final List<Slot> slots = new ArrayList<>();
+        final Map<String, Launch> launches = new LinkedHashMap<>();
+        final Defense defense;
+        final int reportRange;
+        final int reportTicks;
+        final String link;
+
+        Site(JsonObject row) {
+            id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
+            faction = string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}");
+            archetype = string(row, "facility", "[a-z][a-z0-9_]{0,47}");
+            campaign = row.has("campaign") ? string(row, "campaign", "rdp\\.site\\.[a-z_]+") : "";
+            natural = bool(row, "natural");
+            for (JsonElement dimension : row.getAsJsonArray("dimensions")) dimensions.add(integer(dimension));
+            if (dimensions.isEmpty() || dimensions.size() > 32 || (!natural && campaign.isEmpty())) {
+                throw new IllegalArgumentException("Specify dimensions and at least one placement source");
+            }
+            if (row.has("anchors")) row.getAsJsonObject("anchors").entrySet().forEach(
+                    anchor -> anchors.put(anchor.getKey(), position(anchor.getValue())));
+            String[] required;
+            switch (campaign) {
+                case STATION: required = new String[]{"archive", "actor"}; break;
+                case FACTORY: required = new String[]{"survey", "sensor", "repair", "journal"}; break;
+                case RELAY: required = new String[]{"console"}; break;
+                case FARM: required = new String[]{"home", "shelter", "register"}; break;
+                case "": required = new String[0]; break;
+                default: throw new IllegalArgumentException("Unknown campaign key " + campaign);
+            }
+            for (String key : required) {
+                if (!anchors.containsKey(key)) throw new IllegalArgumentException("Missing anchor " + key);
+            }
+            Set<String> slotIds = new LinkedHashSet<>();
+            for (String kind : new String[]{"techguns", "wartech"}) {
+                if (!row.has(kind)) continue;
+                if (row.getAsJsonArray(kind).size() > 32) throw new IllegalArgumentException("Too many " + kind + " slots");
+                for (JsonElement slot : row.getAsJsonArray(kind)) {
+                    Slot parsed = new Slot(slot.getAsJsonObject(), kind.equals("wartech"));
+                    if (!slotIds.add(parsed.id)) throw new IllegalArgumentException("Duplicate slot " + parsed.id);
+                    slots.add(parsed);
+                }
+            }
+            if (row.has("launches")) {
+                if (row.getAsJsonArray("launches").size() > 8) throw new IllegalArgumentException("Too many launch events");
+                for (JsonElement item : row.getAsJsonArray("launches")) {
+                    Launch launch = new Launch(item.getAsJsonObject());
+                    if (launches.putIfAbsent(launch.id, launch) != null) {
+                        throw new IllegalArgumentException("Duplicate launch event " + launch.id);
+                    }
+                }
+            }
+            defense = row.has("defense") ? new Defense(row.getAsJsonObject("defense"), slots) : null;
+            JsonObject reports = row.has("reports") ? row.getAsJsonObject("reports") : new JsonObject();
+            reportRange = bounded(reports, "range", 0, 64);
+            reportTicks = bounded(reports, "ticks", reportRange == 0 ? 0 : 200, 1200);
+            link = reports.has("link") ? string(reports, "link", "[a-z0-9_.-]{1,48}") : "";
+            if (!link.isEmpty() && (!anchors.containsKey("radio") || reportRange == 0 || reportTicks == 0)) {
+                throw new IllegalArgumentException("A radio link requires a radio anchor and enabled reports");
+            }
+        }
+
+        List<BlockPos> offsets() {
+            List<BlockPos> result = new ArrayList<>(anchors.values());
+            slots.forEach(slot -> result.add(slot.offset));
+            launches.values().forEach(launch -> launch.slots.forEach(slot -> {
+                result.add(slot.offset);
+                if (slot.waypoint != null) result.add(slot.waypoint);
+            }));
+            return Collections.unmodifiableList(result);
+        }
+    }
+
+    static final class Slot {
+        final String id;
+        final String type;
+        final String role;
+        final BlockPos offset;
+        final EnumFacing facing;
+        final boolean vehicle;
+        final BlockPos waypoint;
+        final int initialPower;
+        final int interceptors;
+
+        Slot(JsonObject row, boolean vehicle) {
+            this(row, vehicle, false);
+        }
+
+        Slot(JsonObject row, boolean vehicle, boolean drone) {
+            this.vehicle = vehicle || drone;
+            waypoint = drone ? position(row.get("waypoint")) : null;
+            id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
+            type = drone ? "RECON_UAV" : string(row, "type", vehicle ? "[A-Z][A-Z0-9_]{0,63}" : "techguns:[a-z0-9_./-]+");
+            role = drone ? "recon_drone" : vehicle ? "parked_vehicle" : string(row, "role", "[a-z][a-z0-9_]{0,31}");
+            initialPower = vehicle ? bounded(row, "initialPower", 0, 1_200_000) : 0;
+            interceptors = vehicle ? bounded(row, "interceptors", 0, 8) : 0;
+            if (interceptors > 0 && !("BUK_M3".equals(type) || "OSA".equals(type))) {
+                throw new IllegalArgumentException("Interceptors require BUK_M3 or OSA");
+            }
+            offset = position(row.get("offset"));
+            facing = EnumFacing.byName(string(row, "facing", "north|south|east|west"));
+        }
+    }
+
+    static final class Defense {
+        final String network;
+        final int territoryRadius;
+        final int linkRange;
+        final Set<String> pads = new LinkedHashSet<>();
+
+        Defense(JsonObject row, List<Slot> slots) {
+            network = string(row, "network", "[a-z][a-z0-9_]{0,31}");
+            territoryRadius = bounded(row, "territoryRadius", 0, 512);
+            linkRange = positive(row, "linkRange", 512, 1024);
+            for (JsonElement element : row.getAsJsonArray("pads")) {
+                String pad = element.getAsString();
+                if (!pads.add(pad) || slots.stream().noneMatch(slot -> slot.id.equals(pad) && slot.vehicle
+                        && ("RADAR_9S18".equals(slot.type) || "BUK_M3".equals(slot.type) || "OSA".equals(slot.type)))) {
+                    throw new IllegalArgumentException("Invalid defense pad " + pad);
+                }
+            }
+            if (pads.isEmpty()) throw new IllegalArgumentException("Defense requires a radar or interceptor pad");
+        }
+    }
+
+    static final class Launch {
+        final String id;
+        final boolean intrusion;
+        final int radius;
+        final int maxWaves;
+        final int cooldown;
+        final List<Slot> slots = new ArrayList<>();
+        final String signature;
+
+        Launch(JsonObject row) {
+            id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
+            intrusion = "intrusion".equals(string(row, "trigger", "manual|intrusion"));
+            radius = positive(row, "radius", 64, 128);
+            maxWaves = positive(row, "maxWaves", 1, 16);
+            cooldown = positive(row, "cooldownTicks", 1200, 72000);
+            Set<String> ids = new LinkedHashSet<>();
+            for (String kind : new String[]{"troops", "drones"}) {
+                if (!row.has(kind)) continue;
+                for (JsonElement item : row.getAsJsonArray(kind)) {
+                    Slot slot = new Slot(item.getAsJsonObject(), false, "drones".equals(kind));
+                    if (!ids.add(slot.id)) throw new IllegalArgumentException("Duplicate launch slot " + slot.id);
+                    slots.add(slot);
+                }
+            }
+            if (slots.isEmpty() || slots.size() > 8) throw new IllegalArgumentException("Launch events need 1 to 8 slots");
+            signature = RegisteredSites.uuid(row.toString()).toString();
+        }
+    }
+
+    private static int positive(JsonObject row, String key, int fallback, int max) {
+        int value = bounded(row, key, fallback, max);
+        if (value == 0) throw new IllegalArgumentException(key + " must be positive");
+        return value;
+    }
+
+    private static boolean bool(JsonObject row, String key) {
+        if (!row.has(key)) return false;
+        JsonElement value = row.get(key);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+            throw new IllegalArgumentException("Expected boolean " + key);
+        }
+        return value.getAsBoolean();
+    }
+
+    private static BlockPos position(JsonElement value) {
+        if (!value.isJsonArray() || value.getAsJsonArray().size() != 3) {
+            throw new IllegalArgumentException("Expected an offset [x,y,z]");
+        }
+        return new BlockPos(integer(value.getAsJsonArray().get(0)), integer(value.getAsJsonArray().get(1)),
+                integer(value.getAsJsonArray().get(2)));
+    }
+
+    private static int bounded(JsonObject row, String key, int defaultValue, int max) {
+        int value = row.has(key) ? integer(row.get(key)) : defaultValue;
+        if (value < 0 || value > max) throw new IllegalArgumentException("Invalid " + key);
+        return value;
+    }
+
+    private static int integer(JsonElement value) {
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("Expected an integer");
+        }
+        return value.getAsBigDecimal().intValueExact();
+    }
+
+    private static String string(JsonObject row, String key, String pattern) {
+        JsonElement value = row.get(key);
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()
+                || !value.getAsString().matches(pattern)) {
+            throw new IllegalArgumentException("Invalid " + key);
+        }
+        return value.getAsString();
+    }
+}
+

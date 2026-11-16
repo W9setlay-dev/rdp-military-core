@@ -89,7 +89,11 @@ public final class OldFactoryData extends WorldSavedData {
     String path(UUID player) { return completedQuest(player) ? proofs.get(player).getString("Path") : ""; }
 
     boolean survey(UUID player, int dimension, BlockPos target, String ownerReceipt) {
-        return complete(2) && this.dimension == dimension && OldFactoryLayout.survey(origin).equals(target)
+        return survey(player, dimension, target, ownerReceipt, origin == null ? null : OldFactoryLayout.survey(origin));
+    }
+
+    boolean survey(UUID player, int dimension, BlockPos target, String ownerReceipt, BlockPos anchor) {
+        return complete(2) && this.dimension == dimension && target.equals(anchor)
                 && receipt(2).equals(ownerReceipt) && prove(player, SURVEY, facility, 2, ownerReceipt);
     }
 

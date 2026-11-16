@@ -330,7 +330,8 @@ public final class SimulationData {
             throw new IllegalArgumentException("Binding requires an operating site in the entity's dimension");
         }
         Asset prior = state.assets.get(entityId);
-        if (prior != null) {
+        if (prior != null && (prior.status != AssetState.RESERVED || !prior.siteId.equals(siteId)
+                || prior.dimension != dimension)) {
             throw new IllegalArgumentException("Entity UUID already has a Military record");
         }
         State next = new State(state);
@@ -630,6 +631,29 @@ public final class SimulationData {
         State next = new State(state);
         next.siteSupplies.put(receipt, supply);
         next.sites.put(siteId, site.withState(site.owner, site.stock + units, site.condition));
+        commit(next, true);
+        return true;
+    }
+
+    public boolean transferCitySupply(UUID receipt, UUID from, UUID to, UUID operator, int units) throws IOException {
+        requireWritable();
+        Site depot = requireSite(from);
+        Site shelter = requireSite(to);
+        SiteSupply supply = new SiteSupply(receipt, to, operator, units, from);
+        SiteSupply prior = state.siteSupplies.get(receipt);
+        if (prior != null) {
+            if (!prior.write().equals(supply.write())) throw new IllegalArgumentException("Supply receipt conflict");
+            return false;
+        }
+        if (from.equals(to) || depot.bounds.dimension != shelter.bounds.dimension || !depot.owner.equals(shelter.owner)
+                || !serviceAvailable(from) || !serviceAvailable(to) || depot.stock < units
+                || units > 4096 - shelter.stock - (reservedRepair(to) ? SiteRepair.COST : 0)) {
+            throw new IllegalArgumentException("The sites cannot complete this supply transfer");
+        }
+        State next = new State(state);
+        next.siteSupplies.put(receipt, supply);
+        next.sites.put(from, depot.withState(depot.owner, depot.stock - units, depot.condition));
+        next.sites.put(to, shelter.withState(shelter.owner, shelter.stock + units, shelter.condition));
         commit(next, true);
         return true;
     }
@@ -1241,13 +1265,19 @@ public final class SimulationData {
         final UUID site;
         final UUID operator;
         final int units;
+        final UUID source;
 
         SiteSupply(UUID id, UUID site, UUID operator, int units) {
+            this(id, site, operator, units, null);
+        }
+
+        SiteSupply(UUID id, UUID site, UUID operator, int units, UUID source) {
             if (units < 1 || units > 4096) throw new IllegalArgumentException("Invalid site supply quantity");
             this.id = Objects.requireNonNull(id);
             this.site = Objects.requireNonNull(site);
             this.operator = Objects.requireNonNull(operator);
             this.units = units;
+            this.source = source;
         }
 
         NBTTagCompound write() {
@@ -1256,6 +1286,7 @@ public final class SimulationData {
             tag.setUniqueId("Site", site);
             tag.setUniqueId("Operator", operator);
             tag.setInteger("Units", units);
+            if (source != null) tag.setUniqueId("Source", source);
             return tag;
         }
     }
@@ -1861,7 +1892,8 @@ public final class SimulationData {
                 for (int i = 0; i < supplies.tagCount(); i++) {
                     NBTTagCompound row = supplies.getCompoundTagAt(i);
                     SiteSupply supply = new SiteSupply(requireUuid(row, "Id"), requireUuid(row, "Site"),
-                            requireUuid(row, "Operator"), requireInt(row, "Units"));
+                            requireUuid(row, "Operator"), requireInt(row, "Units"),
+                            row.hasUniqueId("Source") ? row.getUniqueId("Source") : null);
                     if (!sites.containsKey(supply.site)) throw new IllegalArgumentException("Orphaned site supply");
                     putUnique(siteSupplies, supply.id, supply);
                 }

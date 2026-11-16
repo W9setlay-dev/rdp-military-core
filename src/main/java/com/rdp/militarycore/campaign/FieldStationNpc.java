@@ -26,7 +26,7 @@ final class FieldStationNpc {
     }
 
     static void reconcile(WorldServer world, FieldStationData site) {
-        BlockPos home = FieldStationLayout.actor(site.origin());
+        BlockPos home = CampaignTemplate.anchor(world, FieldStationData.SITE, site.facility(), "actor", FieldStationLayout.actor(site.origin()));
         Entity loaded = find(world, site);
         if (loaded != null) {
             attach(((EntityCustomNpc) loaded).wrappedNPC, site);

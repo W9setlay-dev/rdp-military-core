@@ -52,7 +52,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|mission|config|site|ai|lifecycle|diagnostics|adapter status>";
+        return "/faction <status|events|launch|mission|config|site|ai|lifecycle|diagnostics|adapter status>";
     }
 
     @Override
@@ -64,6 +64,16 @@ public final class FactionCommand extends CommandBase {
     public void execute(MinecraftServer server, ICommandSender sender, String[] args)
             throws CommandException {
         if (args.length == 0) throw new WrongUsageException(getUsage(sender));
+        if ("launch".equals(args[0])) {
+            if (args.length < 2 || args.length > 3 || !(sender.getEntityWorld() instanceof WorldServer)) {
+                throw new WrongUsageException("/faction launch <faction ID|site UUID> [event]");
+            }
+            Entity source = sender.getCommandSenderEntity();
+            send(sender, simulation().registeredSites().launch((WorldServer) sender.getEntityWorld(), args[1],
+                    args.length == 3 ? args[2] : null, source instanceof EntityPlayer ? (EntityPlayer) source : null,
+                    !(source instanceof EntityPlayer) && sender.canUseCommand(2, "faction")));
+            return;
+        }
         if ("ai".equals(args[0])) {
             requirePermission(sender, 2);
             FactionAiCommand.execute(simulation(), sender, args);
@@ -177,7 +187,7 @@ public final class FactionCommand extends CommandBase {
                     : data.getReadError());
             send(sender, "Structure placement " + runtime.placementHealth());
             send(sender, "Core civilization " + runtime.civilizationHealth());
-            send(sender, "Native machines, WarTech dispatch and Wingman orders are disabled pending server proof.");
+            send(sender, "Legacy WarTech strikes, native machine operations and Wingman orders are disabled pending server proof.");
             send(sender, "Harvest " + data.civilizationPhase("harvest") + ", Flood "
                     + data.civilizationPhase("flood") + ", terminal survivor status UNDETERMINED");
         } else {
@@ -277,10 +287,10 @@ public final class FactionCommand extends CommandBase {
                                           String[] args, BlockPos targetPosition) {
         if (args.length == 1) {
             return sender.canUseCommand(2, getName())
-                    ? getListOfStringsMatchingLastWord(args, "status", "events", "mission", "config",
+                    ? getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "config",
                     "site", "lifecycle", "diagnostics", "doctor", "adapter", "entity", "entities",
                     "operations", "incidents", "access", "native")
-                    : getListOfStringsMatchingLastWord(args, "status", "events", "mission", "access");
+                    : getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "access");
         }
         if (args.length == 2 && "config".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
             return sender.canUseCommand(4, getName())
@@ -427,6 +437,11 @@ public final class FactionCommand extends CommandBase {
             V3Profile profile = core.readV3Profile();
             ConfigSnapshot snapshot = reload ? core.getV2Config().reload() : core.getV2Config().validate();
             if (reload) core.publishV3Profile(profile);
+            SimulationRuntime runtime = core.getSimulation();
+            if (runtime != null) {
+                runtime.registeredSites().configure(snapshot, reload).forEach(message -> send(sender, message));
+                send(sender, runtime.registeredSites().status());
+            }
             sender.sendMessage(new TextComponentString((reload ? "Loaded" : "Validated")
                     + " v2 configuration " + snapshot.revision + " with " + snapshot.factions.size() + " factions."));
             send(sender, profile == null ? "V3 access-response profile is absent."
@@ -476,10 +491,48 @@ public final class FactionCommand extends CommandBase {
 
     private void site(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         String action = args[1];
-        requirePermission(sender, "inspect".equals(action) || "describe".equals(action) || "list".equals(action) ? 2 : 4);
+        requirePermission(sender, "inspect".equals(action) || "describe".equals(action) || "list".equals(action)
+                || "city-status".equals(action) ? 2 : 4);
         SimulationRuntime runtime = simulation();
         SimulationData data = runtime.data();
         try {
+            if ("import-city".equals(action) && args.length == 5) {
+                ConfigSnapshot config = core.getV2Config().current();
+                ConfigSnapshot.Facility facility = config == null ? null : config.facilities.get(args[2]);
+                if (facility == null) throw new CommandException("Unknown configured faction facility archetype");
+                WorldServer world = (WorldServer) sender.getEntityWorld();
+                SimulationData.Site proposed = com.rdp.militarycore.integration.CityLogistics.discover(world,
+                        Integer.parseInt(args[3]), Integer.parseInt(args[4]), args[2], "rdp:" + facility.owner);
+                if (ClaimRegistry.get(world).intersects(proposed.bounds)) {
+                    throw new CommandException("City facility intersects a legacy claim");
+                }
+                runtime.submit(() -> data.registerSite(proposed)).whenComplete((result, failure) -> {
+                    if (failure != null) send(sender, "City site registration rejected. " + failure.getMessage());
+                    else send(sender, "City site " + proposed.id + " " + result);
+                });
+                return;
+            }
+            if (("city-status".equals(action) && args.length == 4) || ("city-send".equals(action) && args.length == 6)) {
+                SimulationData.Site source = data.getSite(UUID.fromString(args[2]));
+                SimulationData.Site destination = data.getSite(UUID.fromString(args[3]));
+                if (source == null || destination == null) throw new CommandException("Unknown city site");
+                String route = com.rdp.militarycore.integration.CityLogistics.route(
+                        (WorldServer) sender.getEntityWorld(), source, destination);
+                if ("city-status".equals(action)) {
+                    send(sender, "City route " + route + " depot stock " + source.stock + " shelter stock " + destination.stock);
+                    return;
+                }
+                if (!"OPEN".equals(route)) throw new CommandException("City supply route " + route);
+                UUID receipt = UUID.fromString(args[4]);
+                int units = Integer.parseInt(args[5]);
+                UUID operator = sender == server ? new UUID(0, 0) : getCommandSenderAsPlayer(sender).getUniqueID();
+                runtime.submit(() -> data.transferCitySupply(receipt, source.id, destination.id, operator, units))
+                        .whenComplete((applied, failure) -> {
+                            if (failure != null) send(sender, "City supply rejected. " + failure.getMessage());
+                            else send(sender, applied ? "City supply delivered." : "City supply receipt already applied.");
+                        });
+                return;
+            }
             if ("list".equals(action) && args.length == 2) {
                 List<SimulationData.Site> sites = data.getSites();
                 send(sender, sites.size() + " registered sites (showing up to 50)");

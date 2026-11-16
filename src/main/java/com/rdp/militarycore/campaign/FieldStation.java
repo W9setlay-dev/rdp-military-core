@@ -69,19 +69,11 @@ public final class FieldStation extends CommandBase {
         UUID facility = FieldStationData.facilityId(world.getSeed(), dimension, origin);
         if (site.isProvisioned()) {
             if (!facility.equals(site.facility())) throw new IllegalStateException("This world already has a field station");
-            if (site.isComplete() || !"UNKNOWN_JOB".equals(rewriter().status(world, site.job()).getString("reason"))) {
-                return status(world, site);
-            }
+            if (!site.isComplete()) site.confirm(placementStatus(world, site));
+            return status(world, site);
         }
-        FieldStationLayout api = rewriter();
-        UUID job = FieldStationData.jobId(facility);
-        if ("UNKNOWN_JOB".equals(api.status(world, job).getString("reason"))) {
-            FieldStationLayout.checkTerrain(world, origin);
-        }
-        NBTTagCompound outcome = api.submit(world, origin, facility);
-        if ("REJECTED".equals(outcome.getString("status"))) {
-            throw new IllegalStateException("Rewriter rejected the station: " + outcome.getString("reason"));
-        }
+        NBTTagCompound outcome = CampaignTemplate.place(world, FieldStationData.SITE, origin, facility,
+                FieldStationData.jobId(facility));
         if (!site.isProvisioned()) site.provision(dimension, origin, facility, outcome);
         site.confirm(outcome);
         return status(world, site);
@@ -92,14 +84,19 @@ public final class FieldStation extends CommandBase {
         return rewriter;
     }
 
+    private NBTTagCompound placementStatus(WorldServer world, FieldStationData site) throws ReflectiveOperationException {
+        NBTTagCompound nativeReceipt = CampaignTemplate.receipt(world, FieldStationData.SITE, site.facility(), site.job());
+        return nativeReceipt == null ? rewriter().status(world, site.job()) : nativeReceipt;
+    }
+
     String status(WorldServer world, FieldStationData site) throws ReflectiveOperationException {
         if (!site.isProvisioned()) return "Field station is unplaced";
         if (world.provider.getDimension() != site.dimension()) return "Field station dimension " + site.dimension();
-        String state = site.isComplete() ? "COMPLETE" : rewriter().status(world, site.job()).getString("status");
+        String state = site.isComplete() ? "COMPLETE" : placementStatus(world, site).getString("status");
         return "Field station " + site.facility() + " " + state + " sector "
                 + Math.floorDiv(site.origin().getX(), 256) + "," + Math.floorDiv(site.origin().getZ(), 256)
                 + " actor " + site.actor() + (site.actorEstablished() ? " established" : " pending")
-                + " archive " + FieldStationLayout.archive(site.origin()).toString();
+                + " archive " + CampaignTemplate.anchor(world, FieldStationData.SITE, site.facility(), "archive", FieldStationLayout.archive(site.origin())).toString();
     }
 
     @SubscribeEvent
@@ -114,10 +111,10 @@ public final class FieldStation extends CommandBase {
     void update(WorldServer world) {
         FieldStationData site = FieldStationData.get(world);
         if (!site.isProvisioned() || world.provider.getDimension() != site.dimension()
-                || !world.isBlockLoaded(FieldStationLayout.actor(site.origin()))) return;
+                || !world.isBlockLoaded(CampaignTemplate.anchor(world, FieldStationData.SITE, site.facility(), "actor", FieldStationLayout.actor(site.origin())))) return;
         if (!site.isComplete() && !rewriterFailed) {
             try {
-                site.confirm(rewriter().status(world, site.job()));
+                site.confirm(placementStatus(world, site));
             } catch (ReflectiveOperationException | LinkageError ex) {
                 rewriterFailed = true;
                 LOG.warn("Could not read the field station's Rewriter receipt", ex);
@@ -141,7 +138,7 @@ public final class FieldStation extends CommandBase {
         FieldStationData site = FieldStationData.get(world);
         BlockPos pos = event.getPos();
         if (!site.isComplete() || world.provider.getDimension() != site.dimension()
-                || !FieldStationLayout.archive(site.origin()).equals(pos)
+                || !CampaignTemplate.anchor(world, FieldStationData.SITE, site.facility(), "archive", FieldStationLayout.archive(site.origin())).equals(pos)
                 || event.getEntityPlayer().getDistanceSqToCenter(pos) > 36) return;
         if (event.getEntityPlayer().isSneaking() && event.getEntityPlayer() instanceof EntityPlayerMP) {
             OldFactory.readManifest(world, (EntityPlayerMP) event.getEntityPlayer(), site);

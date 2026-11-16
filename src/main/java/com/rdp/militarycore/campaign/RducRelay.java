@@ -7,7 +7,6 @@ import net.minecraft.command.WrongUsageException;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.EnumActionResult;
 import net.minecraft.util.EnumHand;
@@ -55,7 +54,7 @@ public final class RducRelay extends CommandBase {
             }
             sender.sendMessage(new TextComponentString(data.provisioned()
                     ? "RDUC relay " + data.facility() + " dimension " + data.dimension()
-                      + " console " + console(data.origin()) + (data.complete() ? " committed" : " pending")
+                      + " console " + CampaignTemplate.anchor(world, RducRelayData.SITE, data.facility(), "console", console(data.origin())) + (data.complete() ? " committed" : " pending")
                     : "RDUC relay is unplaced."));
         } catch (InvocationTargetException ex) {
             throw new CommandException("Relay placement: %s", ex.getCause().getMessage());
@@ -81,16 +80,18 @@ public final class RducRelay extends CommandBase {
                 || factory.origin().distanceSq(origin) > 256 * 256) {
             throw new IllegalStateException("Place the relay within 256 blocks of the Old Factory");
         }
-        NBTTagCompound status = journal().status(world, OldFactoryData.job(facility, 1));
-        if ("UNKNOWN_JOB".equals(status.getString("reason"))) {
-            Class<?> blueprint = Class.forName("net.vas.rdpcore.structure.SilentZoneRelay");
-            NBTTagList cells = (NBTTagList) blueprint.getMethod("authoredCells", WorldServer.class, BlockPos.class)
-                    .invoke(null, world, origin);
-            status = journal().submit(world, origin, origin.add(6, 4, 8), facility, RducRelayData.SITE, 1, cells);
-        }
+        UUID job = OldFactoryData.job(facility, 1);
+        NBTTagCompound status = data.provisioned() ? placementStatus(world, facility) :
+                CampaignTemplate.place(world, RducRelayData.SITE, origin, facility, job);
         if (!data.accept(dimension, origin, facility, status)) {
             throw new IllegalStateException(status.getString("status") + " " + status.getString("reason"));
         }
+    }
+
+    private NBTTagCompound placementStatus(WorldServer world, UUID facility) throws ReflectiveOperationException {
+        UUID job = OldFactoryData.job(facility, 1);
+        NBTTagCompound receipt = CampaignTemplate.receipt(world, RducRelayData.SITE, facility, job);
+        return receipt == null ? journal().status(world, job) : receipt;
     }
 
     @SubscribeEvent
@@ -103,7 +104,7 @@ public final class RducRelay extends CommandBase {
         if (!data.provisioned() || data.complete() || data.dimension() != world.provider.getDimension()
                 || !world.isBlockLoaded(data.origin())) return;
         try {
-            NBTTagCompound status = journal().status(world, OldFactoryData.job(data.facility(), 1));
+            NBTTagCompound status = placementStatus(world, data.facility());
             data.accept(data.dimension(), data.origin(), data.facility(), status);
         } catch (ReflectiveOperationException | LinkageError ex) {
             journalUnavailable = true;
@@ -121,7 +122,7 @@ public final class RducRelay extends CommandBase {
         if (player instanceof FakePlayer || player.isSpectator() || player.getDistanceSqToCenter(pos) > 36
                 || !world.isBlockLoaded(pos) || world.getBlockState(pos).getBlock() != Blocks.IRON_BLOCK) return;
         RducRelayData data = RducRelayData.get(world);
-        if (!data.complete() || data.dimension() != world.provider.getDimension() || !console(data.origin()).equals(pos)) return;
+        if (!data.complete() || data.dimension() != world.provider.getDimension() || !CampaignTemplate.anchor(world, RducRelayData.SITE, data.facility(), "console", console(data.origin())).equals(pos)) return;
         event.setCancellationResult(EnumActionResult.SUCCESS);
         event.setCanceled(true);
         if (!world.isBlockPowered(pos)) {
