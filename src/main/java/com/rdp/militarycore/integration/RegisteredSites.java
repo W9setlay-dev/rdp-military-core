@@ -7,6 +7,7 @@ import com.rdp.militarycore.integration.RecurrentComplexProvider.Placement;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
+import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -21,6 +22,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -82,7 +84,7 @@ public final class RegisteredSites {
         return operations.permits(launcher, target);
     }
 
-    public List<String> configure(ConfigSnapshot factions, boolean publish) throws IOException {
+    public void configure(ConfigSnapshot factions, boolean publish) throws IOException {
         RcSiteConfig candidate;
         try {
             candidate = RcSiteConfig.load(path);
@@ -132,6 +134,9 @@ public final class RegisteredSites {
                 candidate.errors.add(site.id + ": " + (failure.getCause() == null ? failure : failure.getCause()));
             }
         }
+        if (!candidate.errors.isEmpty()) {
+            throw new IOException("Recurrent Complex mappings rejected: " + String.join("; ", candidate.errors));
+        }
         if (publish) {
             candidate.sites.keySet().retainAll(enabled.keySet());
             candidate.campaign.values().retainAll(enabled.values());
@@ -145,13 +150,13 @@ public final class RegisteredSites {
             deployment.clear();
             status = "RC site mappings " + accepted.size() + ", diagnostics " + candidate.errors.size();
         }
-        return candidate.errors;
     }
 
     /** First placement of a campaign site. The controller retains its existing action and proof logic. */
     public void place(WorldServer world, String stage, BlockPos origin, UUID facility)
             throws ReflectiveOperationException {
         Journal journal = Journal.get(world);
+        long seed = facility.getMostSignificantBits() ^ facility.getLeastSignificantBits();
         NBTTagCompound saved = journal.binding(stage);
         if (!saved.isEmpty()) {
             if (saved.getInteger("Dimension") != world.provider.getDimension()
@@ -160,7 +165,20 @@ public final class RegisteredSites {
                 throw new IllegalStateException("Campaign stage already has a different placement");
             }
             if (provider == null) throw new IllegalStateException("Recurrent Complex placement provider unavailable");
-            Placement placement = provider.lookup(world, saved.getUniqueId("Placement"));
+            Placement placement;
+            if (saved.hasUniqueId("Placement")) {
+                placement = provider.lookup(world, saved.getUniqueId("Placement"));
+            } else {
+                SiteBounds footprint = new SiteBounds(saved.getInteger("Dimension"), origin,
+                        BlockPos.fromLong(saved.getLong("Max")));
+                placement = provider.findPrepared(world, saved.getString("Template"), footprint, seed);
+                if (placement == null) {
+                    throw new IllegalStateException("RECONCILE_NEEDED: no committed RC receipt for " + facility);
+                }
+                saved.setUniqueId("Placement", placement.id);
+                journal.markDirty();
+                journal.flush(world);
+            }
             if (placement == null || !placement.template.equals(saved.getString("Template"))) {
                 throw new IllegalStateException("Campaign placement missing from the Recurrent Complex journal");
             }
@@ -183,30 +201,34 @@ public final class RegisteredSites {
                 || bounds.max.getY() >= world.getHeight() || conflict(world, bounds) || protectedFootprint(world, bounds)) {
             throw new IllegalStateException("RC footprint must be loaded, inside the world and clear of claims");
         }
-        long seed = facility.getMostSignificantBits() ^ facility.getLeastSignificantBits();
-        Placement placement = provider.generate(world, mapping.id, origin, seed);
         NBTTagCompound binding = new NBTTagCompound();
         binding.setInteger("Dimension", world.provider.getDimension());
         binding.setLong("Origin", origin.toLong());
         binding.setUniqueId("Facility", facility);
-        binding.setUniqueId("Placement", placement.id);
         binding.setString("Template", mapping.id);
         binding.setString("Faction", mapping.faction);
         binding.setString("Archetype", mapping.archetype);
-        binding.setLong("Max", placement.bounds.max.toLong());
+        binding.setLong("Max", bounds.max.toLong());
         NBTTagCompound anchors = new NBTTagCompound();
         for (Map.Entry<String, BlockPos> anchor : mapping.anchors.entrySet()) {
-            anchors.setLong(anchor.getKey(), provider.position(placement, anchor.getValue(), size).toLong());
+            // Manual RC generation uses the ORIGINAL transform and the requested lower corner.
+            anchors.setLong(anchor.getKey(), origin.add(anchor.getValue()).toLong());
         }
         binding.setTag("Anchors", anchors);
         journal.put(stage, binding);
+        journal.flush(world);
+        Placement placement = provider.generate(world, mapping.id, origin, seed);
+        binding.setUniqueId("Placement", placement.id);
+        journal.markDirty();
+        journal.flush(world);
         admit(world, placement, mapping.faction, mapping.archetype, facility);
     }
 
     public static NBTTagCompound binding(WorldServer world, String stage, UUID facility) {
         NBTTagCompound binding = Journal.get(world).binding(stage);
         return binding.getInteger("Dimension") == world.provider.getDimension()
-                && facility.equals(binding.getUniqueId("Facility")) ? binding : new NBTTagCompound();
+                && facility.equals(binding.getUniqueId("Facility"))
+                && binding.hasUniqueId("Placement") ? binding : new NBTTagCompound();
     }
 
     public static BlockPos anchor(WorldServer world, String stage, UUID facility, String key, BlockPos legacy) {
@@ -463,6 +485,21 @@ public final class RegisteredSites {
             markDirty();
         }
 
+        void flush(WorldServer world) {
+            WorldServer overworld = world.getMinecraftServer().getWorld(0);
+            overworld.getPerWorldStorage().saveAllData();
+            File saved = overworld.getSaveHandler().getMapFileFromName(ID);
+            try {
+                if (saved != null && saved.isFile()) {
+                    NBTTagCompound durable = CompressedStreamTools.readCompressed(new java.io.FileInputStream(saved));
+                    if (writeToNBT(new NBTTagCompound()).equals(durable.getCompoundTag("data"))) return;
+                }
+                throw new IOException("Saved data differs from the current journal");
+            } catch (IOException failure) {
+                throw new IllegalStateException("Could not confirm the persisted RC journal", failure);
+            }
+        }
+
         boolean uses(UUID id) {
             return bindings.getKeySet().stream().anyMatch(key -> id.equals(binding(key).getUniqueId("Placement")));
         }
@@ -471,7 +508,8 @@ public final class RegisteredSites {
             List<NBTTagCompound> rows = new ArrayList<>();
             for (String key : bindings.getKeySet()) {
                 NBTTagCompound row = binding(key);
-                if (row.getInteger("Dimension") == world.provider.getDimension()) rows.add(row);
+                if (row.getInteger("Dimension") == world.provider.getDimension()
+                        && row.hasUniqueId("Placement")) rows.add(row);
             }
             return rows;
         }

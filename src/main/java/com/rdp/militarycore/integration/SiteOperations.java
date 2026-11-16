@@ -7,11 +7,9 @@ import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 
@@ -62,7 +60,11 @@ final class SiteOperations {
         for (RcSiteConfig.Launch event : mapping.launches.values()) {
             NBTTagCompound entry = journal.operation(site.id, event.id, false);
             if (entry.getLong("Until") > now) {
-                if (!event.signature.equals(entry.getString("Config"))) continue;
+                if (!event.signature.equals(entry.getString("Config")) || !stillAuthorized(point, entry)) {
+                    entry.setLong("Until", 0);
+                    journal.markDirty();
+                    continue;
+                }
                 boolean finished = true;
                 for (RcSiteConfig.Slot slot : event.slots) {
                     UUID id = RegisteredSites.uuid("rc-launch:" + site.id + ":" + event.id + ":"
@@ -74,11 +76,6 @@ final class SiteOperations {
                     entry.setLong("Until", 0);
                     journal.markDirty();
                 }
-            } else if (event.intrusion && ready(entry, event, now)
-                    && now - point.lastIntrusionCheck.getOrDefault(event.id, Long.MIN_VALUE / 2) >= 40) {
-                point.lastIntrusionCheck.put(event.id, now);
-                if (intruder(point, event.radius)) start(point, event, journal,
-                        journal.operation(site.id, event.id, true));
             }
         }
     }
@@ -112,6 +109,13 @@ final class SiteOperations {
                 && runtime.data().hasSiteGrant(point.site.id, player.getUniqueID(), SiteAction.USE_NETWORK));
     }
 
+    private boolean stillAuthorized(ActiveSite point, NBTTagCompound launch) {
+        if (launch.getBoolean("OperatorApproved")) return true;
+        if (!launch.hasUniqueId("RequestedBy")) return false;
+        EntityPlayer player = point.world.getPlayerEntityByUUID(launch.getUniqueId("RequestedBy"));
+        return granted(point, player, false);
+    }
+
     private String command(WorldServer world, UUID id, String name, EntityPlayer player, boolean admin) {
         ActiveSite point = active.get(id);
         if (!current(point, world)) return "No loaded, active launch site with that ID.";
@@ -125,6 +129,7 @@ final class SiteOperations {
                 NBTTagCompound entry = journal.operation(id, key, false);
                 result.append(" ").append(key).append(" ").append(entry.getInteger("Wave"))
                         .append("/").append(definition.maxWaves)
+                        .append(definition.intrusion ? " (automatic launch unavailable: no incident authority)" : "")
                         .append(entry.getLong("Until") > world.getTotalWorldTime() ? " (queued)" : "");
             });
             return result.toString();
@@ -135,11 +140,11 @@ final class SiteOperations {
         if (!ready(entry, event, world.getTotalWorldTime())) {
             return "Launch unavailable. Check the wave limit, pending launch and cooldown.";
         }
-        return start(point, event, journal, journal.operation(id, event.id, true));
+        return start(point, event, journal, journal.operation(id, event.id, true), player, admin);
     }
 
     private String start(ActiveSite point, RcSiteConfig.Launch event, RegisteredSites.Journal journal,
-                         NBTTagCompound entry) {
+                         NBTTagCompound entry, EntityPlayer player, boolean admin) {
         for (RcSiteConfig.Slot slot : event.slots) {
             String failure = deployment.diagnose(slot);
             if (failure != null) return failure;
@@ -149,21 +154,22 @@ final class SiteOperations {
         entry.setLong("Next", now + event.cooldown);
         entry.setLong("Until", now + 600);
         entry.setString("Config", event.signature);
+        entry.setBoolean("OperatorApproved", admin);
+        if (!admin) entry.setUniqueId("RequestedBy", player.getUniqueID());
         journal.markDirty();
-        point.world.getMinecraftServer().getWorld(0).getPerWorldStorage().saveAllData();
+        try {
+            journal.flush(point.world);
+        } catch (IllegalStateException writeFailure) {
+            entry.setLong("Until", 0);
+            journal.markDirty();
+            return "Launch held: " + writeFailure.getMessage();
+        }
         return "Queued " + point.site.owner + " " + event.id + " wave " + entry.getInteger("Wave");
     }
 
     private static boolean ready(NBTTagCompound entry, RcSiteConfig.Launch event, long now) {
         return entry.getInteger("Wave") < event.maxWaves && entry.getLong("Next") <= now
                 && entry.getLong("Until") <= now;
-    }
-
-    private boolean intruder(ActiveSite point, int radius) {
-        AxisAlignedBB area = box(point.site).grow(radius, 12, radius);
-        return !point.world.getEntitiesWithinAABB(EntityLivingBase.class, area,
-                entity -> entity != null && covers(point.site, entity.posX, entity.posZ, radius)
-                        && hostile(point.site.owner, entity)).isEmpty();
     }
 
     private void configureDefense(ActiveSite point, RecurrentComplexProvider provider,
@@ -255,10 +261,6 @@ final class SiteOperations {
         return dx * dx + dz * dz <= radius * radius;
     }
 
-    private static AxisAlignedBB box(SimulationData.Site site) {
-        return new AxisAlignedBB(site.bounds.min, site.bounds.max.add(1, 1, 1));
-    }
-
     static boolean hostile(String owner, Entity target) {
         if (target instanceof EntityPlayer && (((EntityPlayer) target).isSpectator()
                 || ((EntityPlayer) target).capabilities.isCreativeMode)) return false;
@@ -285,7 +287,6 @@ final class SiteOperations {
         final WorldServer world;
         final RcSiteConfig.Site mapping;
         final SimulationData.Site site;
-        final Map<String, Long> lastIntrusionCheck = new HashMap<>();
         long nextDefense;
         long seen;
 

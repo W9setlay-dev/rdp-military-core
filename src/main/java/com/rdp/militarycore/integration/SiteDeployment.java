@@ -20,8 +20,10 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Spawns finite, explicitly enrolled entities from a committed site placement. */
@@ -35,13 +37,14 @@ final class SiteDeployment {
     private final Map<UUID, Entity> liveVehicles = new HashMap<>();
     private final Map<UUID, Radio> radios = new HashMap<>();
     private final Map<WorldServer, Map<UUID, Long>> attempts = new HashMap<>();
+    private final Set<UUID> authorizedSpawns = new HashSet<>();
     private String lastStatus = "";
 
     SiteDeployment(SimulationRuntime runtime) { this.runtime = runtime; }
 
     String status() { return lastStatus; }
 
-    void clear() { attempts.clear(); radios.clear(); }
+    void clear() { attempts.clear(); radios.clear(); authorizedSpawns.clear(); }
 
     void unload(WorldServer world) {
         attempts.remove(world);
@@ -77,18 +80,32 @@ final class SiteDeployment {
                    int[] size, SimulationData.Site site, RcSiteConfig.Slot slot, UUID id)
             throws ReflectiveOperationException {
         SimulationData data = runtime.data();
+        if (!data.canUseSite(site.id)) return false;
         SimulationData.Asset existing = data.getAsset(id);
         if (existing != null && existing.status == SimulationData.AssetState.RETIRED) return true;
         Entity entity = world.getEntityFromUuid(id);
         if (existing != null && existing.owner != null) {
+            if (!site.id.equals(existing.siteId) || !site.owner.equals(existing.owner)) return false;
             if (slot.vehicle && entity != null) liveVehicles.put(id, entity);
             return slot.vehicle || data.getActor(id) != null;
         }
-        if (entity != null && (!site.id.equals(entity.getEntityData().getUniqueId(SLOT_SITE))
+        UUID revision = RegisteredSites.uuid(site.id + "|" + site.owner + "|" + placement.id + "|" + slot.id
+                + "|" + slot.type + "|" + slot.role + "|" + slot.offset + "|" + slot.facing
+                + "|" + slot.waypoint + "|" + slot.initialPower + "|" + slot.interceptors);
+        UUID recordedRevision = existing == null ? null : existing.deploymentRevision;
+        if (recordedRevision != null && !revision.equals(recordedRevision)) {
+            lastStatus = "Slot definition changed since deployment was prepared: " + slot.id;
+            return false;
+        }
+        if (entity != null && (existing == null || existing.status == SimulationData.AssetState.PREPARED
+                || (recordedRevision != null && !recordedRevision.equals(entity.getEntityData()
+                .getUniqueId(SimulationRuntime.DEPLOYMENT_REVISION_TAG)))
+                || !site.id.equals(entity.getEntityData().getUniqueId(SLOT_SITE))
                 || !slot.type.equals(entity.getEntityData().getString("RdpRcSlotType")))) {
             lastStatus = "Entity UUID conflict for " + slot.id;
             return false;
         }
+        boolean spawnedNow = false;
         if (entity == null) {
             long now = world.getTotalWorldTime();
             Map<UUID, Long> next = attempts.computeIfAbsent(world, ignored -> new HashMap<>());
@@ -99,6 +116,25 @@ final class SiteDeployment {
             String problem = diagnose(slot);
             if (problem != null) {
                 lastStatus = problem;
+                return false;
+            }
+            if (existing == null) {
+                runtime.submit(() -> data.prepareDeployment(id, site.id, site.bounds.dimension, revision));
+                return false;
+            }
+            if (existing.status == SimulationData.AssetState.PREPARED) {
+                runtime.submit(() -> data.advanceDeployment(id, revision, SimulationData.AssetState.SUBMITTED))
+                        .thenAccept(submitted -> {
+                            if (submitted) authorizedSpawns.add(id);
+                        });
+                return false;
+            }
+            if (existing.status != SimulationData.AssetState.SUBMITTED || !authorizedSpawns.contains(id)) {
+                if (existing.status == SimulationData.AssetState.SUBMITTED) {
+                    runtime.submit(() -> data.advanceDeployment(id, revision,
+                            SimulationData.AssetState.RECONCILE_NEEDED));
+                }
+                lastStatus = "RECONCILE_NEEDED for " + slot.id + " (" + id + "): no matching loaded entity";
                 return false;
             }
             entity = slot.vehicle ? Vehicle.create(world, slot, site.owner)
@@ -116,12 +152,10 @@ final class SiteDeployment {
                 lastStatus = "Blocked slot " + slot.id + " at " + pos;
                 return false;
             }
-            if (existing == null) {
-                runtime.submit(() -> data.reserveAsset(id, site.id, site.bounds.dimension));
-                return false;
-            }
+            authorizedSpawns.remove(id);
             entity.setUniqueId(id);
             entity.getEntityData().setUniqueId(SLOT_SITE, site.id);
+            entity.getEntityData().setUniqueId(SimulationRuntime.DEPLOYMENT_REVISION_TAG, revision);
             entity.getEntityData().setString("RdpRcSlotType", slot.type);
             if (slot.vehicle) entity.getEntityData().setUniqueId(VEHICLE_SITE, site.id);
             if (waypoint != null) Vehicle.configureRecon(entity, waypoint, site.owner);
@@ -136,10 +170,18 @@ final class SiteDeployment {
                 lastStatus = "Native spawn declined for " + slot.id;
                 return false;
             }
+            spawnedNow = true;
         }
         if (slot.waypoint != null && !entity.getEntityData().getBoolean("RdpRcFlightStarted")) {
+            if (!spawnedNow) {
+                lastStatus = "RECONCILE_NEEDED for " + slot.id + " (" + id + "): takeoff outcome is unknown";
+                if (existing.status == SimulationData.AssetState.SUBMITTED) {
+                    runtime.submit(() -> data.advanceDeployment(id, revision,
+                            SimulationData.AssetState.RECONCILE_NEEDED));
+                }
+                return false;
+            }
             if (!Vehicle.launchRecon(entity)) {
-                entity.setDead();
                 lastStatus = "WarTech declined recon takeoff for " + slot.id;
                 return false;
             }

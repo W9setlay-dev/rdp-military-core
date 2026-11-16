@@ -87,6 +87,14 @@ final class RecurrentComplexProvider {
         return entry.isInstance(row) ? read(world, row) : null;
     }
 
+    Placement findPrepared(WorldServer world, String id, SiteBounds bounds, long seed)
+            throws ReflectiveOperationException {
+        StructureBoundingBox box = new StructureBoundingBox(bounds.min.getX(), bounds.min.getY(), bounds.min.getZ(),
+                bounds.max.getX(), bounds.max.getY(), bounds.max.getZ());
+        Placement receipt = find(world, id, box, seed);
+        return receipt != null && receipt.complete ? receipt : null;
+    }
+
     Placement generate(WorldServer world, String id, BlockPos origin, long seed)
             throws ReflectiveOperationException {
         Object request = generator.getConstructor().newInstance();

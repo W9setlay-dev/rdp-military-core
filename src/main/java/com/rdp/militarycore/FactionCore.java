@@ -145,10 +145,9 @@ public final class FactionCore {
         try {
             ConfigSnapshot snapshot = v2Config.reload();
             LOGGER.info("Loaded military v2 config revision {}", snapshot.revision);
-            simulation.registeredSites().configure(snapshot, true).forEach(message -> LOGGER.warn("{}", message));
+            simulation.registeredSites().configure(snapshot, true);
         } catch (IOException error) {
-            LOGGER.error("Military v2 configuration rejected. Review {} before reloading.",
-                    "config/rdp-military-core/v2", error);
+            LOGGER.error("Military site or faction configuration rejected. Review config/rdp-military-core.", error);
         }
         escalationEventHandler.start(eventBus);
         FMLCommonHandler.instance().bus().register(escalationEventHandler);

@@ -37,6 +37,7 @@ import net.minecraft.util.ResourceLocation;
 
 /** Owns one simulation store for a server session, including all dimensions. */
 public final class SimulationRuntime {
+    public static final String DEPLOYMENT_REVISION_TAG = "RdpDeploymentRevision";
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_simulation");
     private final MinecraftServer server;
     private SimulationData data;
@@ -154,6 +155,7 @@ public final class SimulationRuntime {
         }
         UUID id = entity.getUniqueID();
         int dimension = entity.dimension;
+        verifyDeployment(entity);
         CompletableFuture<Boolean> receipt = submit(
                 () -> data.bindAsset(id, site, dimension, type.toString(), role, operator));
         receipt.thenAccept(bound -> {
@@ -202,6 +204,7 @@ public final class SimulationRuntime {
         int dimension = entity.dimension;
         ResourceLocation type = EntityList.getKey(entity);
         if (type == null) throw new IllegalArgumentException("Unregistered roster entity");
+        verifyDeployment(entity);
         SpawnProvenance provenance = new SpawnProvenance(receiptId, operator, entity.getClass().getName(), hash);
         CompletableFuture<UUID> receipt = submit(
                 () -> data.enrollActor(id, siteId, dimension, type.toString(), faction, role, provenance));
@@ -211,6 +214,14 @@ public final class SimulationRuntime {
             else absences.put(id, dimension);
         });
         return receipt;
+    }
+
+    private void verifyDeployment(Entity entity) {
+        SimulationData.Asset existing = data.getAsset(entity.getUniqueID());
+        if (existing != null && existing.deploymentRevision != null && !existing.deploymentRevision.equals(
+                entity.getEntityData().getUniqueId(DEPLOYMENT_REVISION_TAG))) {
+            throw new IllegalArgumentException("Loaded entity does not match the pending deployment receipt");
+        }
     }
 
     public boolean isActorLoaded(UUID id) {
@@ -321,6 +332,8 @@ public final class SimulationRuntime {
             ResourceLocation type = EntityList.getKey(entity);
             if (asset.status == SimulationData.AssetState.RETIRED
                     || (asset.registryId != null && !asset.registryId.equals(String.valueOf(type)))
+                    || (asset.deploymentRevision != null && (asset.status == SimulationData.AssetState.PREPARED
+                    || !asset.deploymentRevision.equals(entity.getEntityData().getUniqueId(DEPLOYMENT_REVISION_TAG))))
                     || actorClassMismatch(asset.id, entity)
                     || conflictsWithLoadedEntity(entity, prior)
                     || conflictsWithLoadedEntity(entity, pending)) {
@@ -329,6 +342,9 @@ public final class SimulationRuntime {
                         entity.dimension);
                 return;
             }
+            if (asset.deploymentRevision != null && asset.owner == null) return;
+            if (asset.status == SimulationData.AssetState.RESERVED
+                    && entity.getEntityData().hasUniqueId("RdpRcSite")) return;
             pendingJoins.put(asset.id, entity);
         }
     }

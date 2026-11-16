@@ -435,13 +435,16 @@ public final class FactionCommand extends CommandBase {
         requirePermission(sender, reload ? 4 : 2);
         try {
             V3Profile profile = core.readV3Profile();
-            ConfigSnapshot snapshot = reload ? core.getV2Config().reload() : core.getV2Config().validate();
-            if (reload) core.publishV3Profile(profile);
+            ConfigSnapshot snapshot = core.getV2Config().validate();
             SimulationRuntime runtime = core.getSimulation();
             if (runtime != null) {
-                runtime.registeredSites().configure(snapshot, reload).forEach(message -> send(sender, message));
-                send(sender, runtime.registeredSites().status());
+                runtime.registeredSites().configure(snapshot, reload);
             }
+            if (reload) {
+                core.getV2Config().publish(snapshot);
+                core.publishV3Profile(profile);
+            }
+            if (runtime != null) send(sender, runtime.registeredSites().status());
             sender.sendMessage(new TextComponentString((reload ? "Loaded" : "Validated")
                     + " v2 configuration " + snapshot.revision + " with " + snapshot.factions.size() + " factions."));
             send(sender, profile == null ? "V3 access-response profile is absent."

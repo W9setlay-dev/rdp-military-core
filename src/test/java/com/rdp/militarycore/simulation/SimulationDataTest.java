@@ -254,6 +254,30 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void submittedDeploymentReopensWithoutCreatingAnOwnedAsset() throws IOException {
+        UUID site = UUID.randomUUID();
+        UUID entity = UUID.randomUUID();
+        UUID revision = UUID.randomUUID();
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        assertTrue(data.prepareDeployment(entity, site, 0, revision));
+        SimulationData reopened = open();
+        assertEquals(SimulationData.AssetState.PREPARED, reopened.getAsset(entity).status);
+        assertTrue(reopened.advanceDeployment(entity, revision, SimulationData.AssetState.SUBMITTED));
+
+        SimulationData recovering = open();
+        assertFalse(recovering.advanceDeployment(entity, revision, SimulationData.AssetState.SUBMITTED));
+        assertFalse(recovering.observeAsset(entity, 0, SimulationData.AssetState.ACTIVE));
+        assertTrue(recovering.advanceDeployment(entity, revision, SimulationData.AssetState.RECONCILE_NEEDED));
+        assertNull(recovering.getAsset(entity).owner);
+        assertTrue(recovering.bindAsset(entity, site, 0, "wartecmod:test_vehicle", "parked_vehicle", site));
+        SimulationData settled = open();
+        assertEquals(SimulationData.AssetState.ACTIVE, settled.getAsset(entity).status);
+        assertEquals(revision, settled.getAsset(entity).deploymentRevision);
+        assertEquals("rdp:rpuc", settled.getAsset(entity).owner);
+    }
+
+    @Test
     public void deathBeforeFirstActiveObservationRetiresTheConfirmedEntity() throws IOException {
         SimulationData data = open();
         data.registerSite(site(site, 0));

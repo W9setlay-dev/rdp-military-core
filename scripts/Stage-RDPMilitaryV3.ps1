@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$BackupDir,
     [ValidateSet('balanced-post-harvest','hardcore-ongoing-collapse','story','debug-fixture','minimal-safe')]
     [string]$Profile = 'balanced-post-harvest',
+    [switch]$PreserveSaves,
     [switch]$Apply,
     [switch]$Rollback
 )
@@ -44,7 +45,32 @@ if ($backup.Equals($stage, [StringComparison]::OrdinalIgnoreCase) -or
         $backup.StartsWith($stage + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Backup must be outside staging.'
 }
-$allowed = @('rdp-military-core-1.0.0.jar', 'rdpcore-1.0.0.jar', 'rdpchunkrewriter-1.0.0.jar')
+$allowed = @('rdp-military-core-1.0.0.jar', 'rdpcore-1.0.0.jar', 'rdpchunkrewriter-1.0.0.jar',
+    'lostcities-reanimated-1.0.0-rdp-statefix.jar')
+$saves = Join-Path $game 'saves'
+$saveBackup = Join-Path $backup 'saves'
+
+function Get-TreeHashes([string]$Root) {
+    foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -File -Force) {
+        "$($file.FullName.Substring($Root.Length + 1)) $((Get-FileHash -LiteralPath $file.FullName).Hash)"
+    }
+}
+
+function Copy-CheckedTree([string]$From, [string]$To) {
+    Assert-OrdinaryPath $From
+    if (Get-ChildItem -LiteralPath $From -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1) {
+        throw "Save source contains a reparse point: $From"
+    }
+    $expected = @(Get-TreeHashes $From)
+    $null = & robocopy.exe $From $To /E /XJ /R:1 /W:1 /NJH /NJS /NP /NDL /NFL
+    if ($LASTEXITCODE -gt 7 -or !(Test-Path -LiteralPath $To)) { throw "Failed to copy save tree: $From" }
+    $actual = @(Get-TreeHashes $To)
+    if ($expected.Count -ne $actual.Count -or
+        ($expected.Count -gt 0 -and (Compare-Object $expected $actual))) {
+        throw "Save tree changed during backup or restore: $From"
+    }
+    $actual
+}
 
 function Install-CheckedFile([string]$From, [string]$To, [string]$Hash) {
     if ((Get-FileHash -LiteralPath $From).Hash -ne $Hash) { throw "Hash mismatch: $From" }
@@ -99,18 +125,44 @@ if ($Rollback) {
     Assert-OrdinaryPath $backup
     $saved = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
     if ($saved.stage -ine $stage) { throw 'Backup belongs to another staging instance.' }
-    if (Get-ChildItem -LiteralPath (Join-Path $game 'saves') -Directory -ErrorAction SilentlyContinue |
-            Select-Object -First 1) {
+    $restoreDir = $null
+    if ($saved.saveBackup) {
+        $restoreDir = Join-Path $game "saves.restore-$([Guid]::NewGuid())"
+        $restoredHashes = @(Copy-CheckedTree $saveBackup $restoreDir)
+        $expectedHashes = @($saved.saveHashes | Where-Object { $_ })
+        if ($restoredHashes.Count -ne $expectedHashes.Count -or
+            ($expectedHashes.Count -gt 0 -and (Compare-Object $expectedHashes $restoredHashes))) {
+            throw 'The saved-world backup disagrees with its install receipt.'
+        }
+    } elseif (Get-ChildItem -LiteralPath $saves -Directory -ErrorAction SilentlyContinue | Select-Object -First 1) {
         throw 'Preserve disposable test saves outside the instance before JAR rollback.'
     }
     Restore-Jars $saved.entries
     Restore-Profile $saved.profile
+    if ($restoreDir) {
+        if (Test-Path -LiteralPath $saves) {
+            Assert-OrdinaryPath $saves
+            $previousSaves = Join-Path $game "saves.before-rollback-$([Guid]::NewGuid())"
+            [IO.Directory]::Move($saves, $previousSaves)
+        }
+        [IO.Directory]::Move($restoreDir, $saves)
+        Write-Output "Restored the pre-install save set. Candidate saves were retained at $previousSaves"
+    }
     Write-Output "Restored previous staged JAR and profile hashes using $receipt"
     return
 }
 
 $package = (Get-Item -LiteralPath $PackageDir).FullName
 $manifest = Get-Content -LiteralPath (Join-Path $package 'artifacts.json') -Raw | ConvertFrom-Json
+foreach ($dependency in $manifest.dependencies) {
+    if ($dependency.name -notmatch '^[^/\\:]+\.jar$' -or $dependency.sha256 -notmatch '^[A-Fa-f0-9]{64}$') {
+        throw 'Unexpected dependency name or hash.'
+    }
+    $file = Join-Path $mods $dependency.name
+    if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash -ne $dependency.sha256) {
+        throw "Staging dependency does not match the package: $($dependency.name)"
+    }
+}
 $profileEntry = $null
 if ($manifest.profiles) {
     $match = @($manifest.profiles | Where-Object name -CEQ $Profile)
@@ -153,16 +205,22 @@ $entries = @(foreach ($entry in $manifest.jars) {
     if ((Get-FileHash -LiteralPath $source).Hash -ne $entry.sha256) { throw "Invalid package JAR: $source" }
     $destination = Join-Path $mods $entry.name
     $previous = if (Test-Path -LiteralPath $destination) { (Get-FileHash -LiteralPath $destination).Hash }
+    if ($entry.baseSha256 -and $previous -ne $entry.baseSha256) {
+        throw "The staged base archive differs from the required input for $($entry.name)"
+    }
     [ordered]@{ name = $entry.name; previous = $previous; candidate = $entry.sha256 }
 })
 $entries | ForEach-Object { Write-Output "$($_.name) $($_.previous) -> $($_.candidate)" }
 if (!$Apply) { return }
 if (Test-Path -LiteralPath $backup) { throw 'Use a new backup directory.' }
-if (Get-ChildItem -LiteralPath (Join-Path $game 'saves') -Directory -ErrorAction SilentlyContinue |
-        Select-Object -First 1) {
-    throw 'Stage a new candidate in a clone without saved worlds.'
+$backupSaves = $PreserveSaves -and (Test-Path -LiteralPath $saves -PathType Container)
+if (!$backupSaves -and (Get-ChildItem -LiteralPath $saves -Directory -ErrorAction SilentlyContinue |
+        Select-Object -First 1)) {
+    throw 'Use -PreserveSaves to back up the cloned worlds with the installed JARs and profile.'
 }
 $null = New-Item -Path $backup -ItemType Directory
+$saveHashes = @()
+if ($backupSaves) { $saveHashes = @(Copy-CheckedTree $saves $saveBackup) }
 foreach ($entry in $entries) {
     if ($entry.previous) {
         Install-CheckedFile (Join-Path $mods $entry.name) (Join-Path $backup $entry.name) $entry.previous
@@ -171,7 +229,9 @@ foreach ($entry in $entries) {
 if ($profileEntry.previous) {
     Install-CheckedFile $profileDestination (Join-Path $backup 'profile.json') $profileEntry.previous
 }
-[ordered]@{ schemaVersion = 2; stage = $stage; entries = $entries; profile = $profileEntry } | ConvertTo-Json -Depth 5 |
+[ordered]@{ schemaVersion = 3; stage = $stage; entries = $entries; profile = $profileEntry
+    saveBackup = $backupSaves; saveHashes = $saveHashes } |
+    ConvertTo-Json -Depth 5 |
     Set-Content -LiteralPath $receipt -Encoding UTF8
 try {
     foreach ($entry in $entries) {

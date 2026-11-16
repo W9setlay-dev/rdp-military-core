@@ -38,7 +38,7 @@ public final class SimulationData {
     private static final int MAX_RECORDS = 16_384;
     private static final int MAX_LEARNING_SITES = 512;
 
-    public enum AssetState { RESERVED, ACTIVE, UNLOADED, RETIRED }
+    public enum AssetState { RESERVED, ACTIVE, UNLOADED, RETIRED, PREPARED, SUBMITTED, RECONCILE_NEEDED }
     public enum Registration { CREATED, REPLAYED, CONFLICT }
     public enum Completion { APPLIED, REPLAYED, INSUFFICIENT_STOCK }
     public enum SiteCondition { PLACED, DAMAGED, CONTESTED, EVACUATED, ABANDONED, CAPTURED, RESTORED, DESTROYED }
@@ -176,11 +176,12 @@ public final class SimulationData {
     private static int reconcileAsset(State next, UUID id, int dimension, AssetState status) {
         Asset prior = next.assets.get(id);
         if (prior == null || prior.status == AssetState.RETIRED
+                || (prior.deploymentRevision != null && prior.owner == null && status != AssetState.RETIRED)
                 || (prior.status == status && prior.dimension == dimension)
                 || (status == AssetState.UNLOADED
                 && (prior.status != AssetState.ACTIVE || prior.dimension != dimension))) return 0;
         next.assets.put(id, new Asset(id, prior.siteId, dimension, status, prior.registryId,
-                prior.owner, prior.role, prior.operator));
+                prior.owner, prior.role, prior.operator, prior.deploymentRevision));
 
         FactionActorRecord actor = next.actors.get(id);
         if (actor != null) {
@@ -330,13 +331,13 @@ public final class SimulationData {
             throw new IllegalArgumentException("Binding requires an operating site in the entity's dimension");
         }
         Asset prior = state.assets.get(entityId);
-        if (prior != null && (prior.status != AssetState.RESERVED || !prior.siteId.equals(siteId)
+        if (prior != null && (!prior.awaitingBinding() || !prior.siteId.equals(siteId)
                 || prior.dimension != dimension)) {
             throw new IllegalArgumentException("Entity UUID already has a Military record");
         }
         State next = new State(state);
         next.assets.put(entityId, new Asset(entityId, siteId, dimension, AssetState.ACTIVE,
-                registryId, site.owner, role, operator));
+                registryId, site.owner, role, operator, prior == null ? null : prior.deploymentRevision));
         commit(next, false);
         return true;
     }
@@ -370,7 +371,8 @@ public final class SimulationData {
             throw new IllegalArgumentException("Enrollment requires an operating site owned by the requested faction");
         }
         Asset prior = state.assets.get(entity);
-        if (prior != null && (prior.status == AssetState.RETIRED || !siteId.equals(prior.siteId)
+        if (prior != null && (prior.status == AssetState.RETIRED || prior.status == AssetState.PREPARED
+                || !siteId.equals(prior.siteId)
                 || (prior.owner != null && (!faction.equals(prior.owner) || !role.equals(prior.role)
                 || !registryId.equals(prior.registryId))))) {
             throw new IllegalArgumentException("Existing entity ownership or lifecycle conflicts with enrollment");
@@ -387,7 +389,7 @@ public final class SimulationData {
         State next = new State(state);
         UUID operator = prior != null && prior.operator != null ? prior.operator : provenance.operator;
         next.assets.put(entity, new Asset(entity, siteId, dimension, AssetState.ACTIVE, registryId, faction,
-                role, operator));
+                role, operator, prior == null ? null : prior.deploymentRevision));
         next.actors.put(entity, new FactionActorRecord(entity, provenance, dimension));
         commit(next, false);
         return provenance.receipt;
@@ -553,10 +555,19 @@ public final class SimulationData {
     }
 
     public boolean reserveAsset(UUID entityId, UUID siteId, int dimension) throws IOException {
+        return reserveAsset(entityId, siteId, dimension, null);
+    }
+
+    public boolean prepareDeployment(UUID entityId, UUID siteId, int dimension, UUID revision) throws IOException {
+        return reserveAsset(entityId, siteId, dimension, Objects.requireNonNull(revision, "revision"));
+    }
+
+    private boolean reserveAsset(UUID entityId, UUID siteId, int dimension, UUID revision) throws IOException {
         requireWritable();
         Asset prior = state.assets.get(entityId);
         if (prior != null) {
-            if (!prior.siteId.equals(siteId) || prior.dimension != dimension) {
+            if (!prior.siteId.equals(siteId) || prior.dimension != dimension
+                    || !Objects.equals(prior.deploymentRevision, revision)) {
                 throw new IllegalArgumentException("Asset UUID is already reserved");
             }
             return false;
@@ -569,15 +580,33 @@ public final class SimulationData {
             throw new IllegalArgumentException("Site cannot reserve new assets");
         }
         State next = new State(state);
-        next.assets.put(entityId, new Asset(entityId, siteId, dimension, AssetState.RESERVED));
+        AssetState phase = revision == null ? AssetState.RESERVED : AssetState.PREPARED;
+        next.assets.put(entityId, new Asset(entityId, siteId, dimension, phase, null, null, null, null, revision));
+        commit(next, false);
+        return true;
+    }
+
+    public boolean advanceDeployment(UUID id, UUID revision, AssetState target) throws IOException {
+        requireWritable();
+        Asset prior = state.assets.get(id);
+        if (prior == null || revision == null || !revision.equals(prior.deploymentRevision)) {
+            throw new IllegalArgumentException("Deployment intent does not match the pinned slot");
+        }
+        boolean submit = target == AssetState.SUBMITTED && prior.status == AssetState.PREPARED
+                && canOperate(requireSite(prior.siteId));
+        boolean reconcile = target == AssetState.RECONCILE_NEEDED && prior.status == AssetState.SUBMITTED;
+        if (prior.owner != null || (!submit && !reconcile)) return false;
+        State next = new State(state);
+        next.assets.put(id, new Asset(id, prior.siteId, prior.dimension, target, null, null, null, null, revision));
         commit(next, false);
         return true;
     }
 
     public boolean observeAsset(UUID id, int dimension, AssetState observation) throws IOException {
         requireWritable();
-        if (observation == AssetState.RESERVED) {
-            throw new IllegalArgumentException("Reservation requires reserveAsset");
+        if (observation != AssetState.ACTIVE && observation != AssetState.UNLOADED
+                && observation != AssetState.RETIRED) {
+            throw new IllegalArgumentException("Expected an observed asset lifecycle state");
         }
         State next = new State(state);
         if (reconcileAsset(next, id, dimension, observation) == 0) return false;
@@ -1326,6 +1355,7 @@ public final class SimulationData {
         public final String owner;
         public final String role;
         public final UUID operator;
+        public final UUID deploymentRevision;
 
         private Asset(UUID id, UUID siteId, int dimension, AssetState status) {
             this(id, siteId, dimension, status, null, null, null, null);
@@ -1333,6 +1363,11 @@ public final class SimulationData {
 
         private Asset(UUID id, UUID siteId, int dimension, AssetState status, String registryId,
                       String owner, String role, UUID operator) {
+            this(id, siteId, dimension, status, registryId, owner, role, operator, null);
+        }
+
+        private Asset(UUID id, UUID siteId, int dimension, AssetState status, String registryId,
+                      String owner, String role, UUID operator, UUID deploymentRevision) {
             this.id = Objects.requireNonNull(id, "id");
             this.siteId = siteId;
             this.dimension = dimension;
@@ -1345,6 +1380,16 @@ public final class SimulationData {
             this.owner = owner == null ? null : FactionIds.requireValid(owner);
             this.role = role;
             this.operator = operator;
+            this.deploymentRevision = deploymentRevision;
+            if ((status == AssetState.PREPARED || status == AssetState.SUBMITTED
+                    || status == AssetState.RECONCILE_NEEDED) && (deploymentRevision == null || operator != null)) {
+                throw new IllegalArgumentException("Invalid pending deployment record");
+            }
+        }
+
+        private boolean awaitingBinding() {
+            return status == AssetState.RESERVED || status == AssetState.SUBMITTED
+                    || status == AssetState.RECONCILE_NEEDED;
         }
 
         private NBTTagCompound write() {
@@ -1353,6 +1398,7 @@ public final class SimulationData {
             tag.setUniqueId("Site", siteId);
             tag.setInteger("Dimension", dimension);
             tag.setString("Status", status.name());
+            if (deploymentRevision != null) tag.setUniqueId("DeploymentRevision", deploymentRevision);
             if (operator != null) {
                 tag.setString("RegistryId", registryId);
                 tag.setString("Owner", owner);
@@ -1696,11 +1742,13 @@ public final class SimulationData {
                 UUID siteId = requireUuid(row, "Site");
                 int dimension = requireInt(row, "Dimension");
                 AssetState status = AssetState.valueOf(row.getString("Status"));
+                UUID deployment = row.hasKey("DeploymentRevisionMost") || row.hasKey("DeploymentRevisionLeast")
+                        ? requireUuid(row, "DeploymentRevision") : null;
                 Asset asset = row.hasKey("RegistryId") || row.hasKey("Owner") || row.hasKey("Role")
                         || row.hasKey("OperatorMost") || row.hasKey("OperatorLeast")
                         ? new Asset(id, siteId, dimension, status, row.getString("RegistryId"),
-                        row.getString("Owner"), row.getString("Role"), requireUuid(row, "Operator"))
-                        : new Asset(id, siteId, dimension, status);
+                        row.getString("Owner"), row.getString("Role"), requireUuid(row, "Operator"), deployment)
+                        : new Asset(id, siteId, dimension, status, null, null, null, null, deployment);
                 if (!loaded.sites.containsKey(asset.siteId)) {
                     throw new IllegalArgumentException("Asset references a missing site " + asset.id);
                 }

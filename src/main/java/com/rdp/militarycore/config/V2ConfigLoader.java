@@ -47,8 +47,12 @@ public final class V2ConfigLoader {
 
     public ConfigSnapshot reload() throws IOException {
         ConfigSnapshot candidate = validate();
-        current = candidate;
+        publish(candidate);
         return candidate;
+    }
+
+    public void publish(ConfigSnapshot candidate) {
+        current = java.util.Objects.requireNonNull(candidate, "candidate");
     }
 
     public ConfigSnapshot validate() throws IOException {
