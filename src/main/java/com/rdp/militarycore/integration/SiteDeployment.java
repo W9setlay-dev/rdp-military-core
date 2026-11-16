@@ -122,14 +122,8 @@ final class SiteDeployment {
                 runtime.submit(() -> data.prepareDeployment(id, site.id, site.bounds.dimension, revision));
                 return false;
             }
-            if (existing.status == SimulationData.AssetState.PREPARED) {
-                runtime.submit(() -> data.advanceDeployment(id, revision, SimulationData.AssetState.SUBMITTED))
-                        .thenAccept(submitted -> {
-                            if (submitted) authorizedSpawns.add(id);
-                        });
-                return false;
-            }
-            if (existing.status != SimulationData.AssetState.SUBMITTED || !authorizedSpawns.contains(id)) {
+            if (existing.status != SimulationData.AssetState.PREPARED
+                    && (existing.status != SimulationData.AssetState.SUBMITTED || !authorizedSpawns.contains(id))) {
                 if (existing.status == SimulationData.AssetState.SUBMITTED) {
                     runtime.submit(() -> data.advanceDeployment(id, revision,
                             SimulationData.AssetState.RECONCILE_NEEDED));
@@ -150,6 +144,13 @@ final class SiteDeployment {
             BlockPos waypoint = slot.waypoint == null ? null : provider.position(placement, slot.waypoint, size);
             if (!clear(world, entity, pos, waypoint == null) || (waypoint != null && !world.isBlockLoaded(waypoint))) {
                 lastStatus = "Blocked slot " + slot.id + " at " + pos;
+                return false;
+            }
+            if (existing.status == SimulationData.AssetState.PREPARED) {
+                runtime.submit(() -> data.advanceDeployment(id, revision, SimulationData.AssetState.SUBMITTED))
+                        .thenAccept(submitted -> {
+                            if (submitted) authorizedSpawns.add(id);
+                        });
                 return false;
             }
             authorizedSpawns.remove(id);
