@@ -53,7 +53,10 @@ public final class SimulationData {
 
     public boolean serviceAvailable(UUID siteId) {
         Site site = state.sites.get(siteId);
-        return site != null && canOperate(site) && site.condition != SiteCondition.DAMAGED;
+        CheckpointRecord checkpoint = getCheckpoint(siteId);
+        return site != null && canOperate(site) && site.condition != SiteCondition.DAMAGED
+                && (checkpoint == null || checkpoint.commissioned
+                && site.owner.equals(requireSquad(checkpoint.challenger).faction));
     }
 
     private final DurableSimulationFile file;
@@ -462,6 +465,7 @@ public final class SimulationData {
     public boolean setSquadMember(UUID squadId, UUID entity, boolean join) throws IOException {
         requireWritable();
         SquadRecord squad = requireSquad(squadId);
+        if (checkpointLeases(squadId)) throw new IllegalArgumentException("Checkpoint has reserved this squad");
         UUID prior = state.actorSquads.get(entity);
         Asset asset = getAsset(entity);
         if (join && (!squadCanOperate(squad) || getActor(entity) == null || asset.status == AssetState.RETIRED
@@ -482,6 +486,9 @@ public final class SimulationData {
     public boolean orderSquad(UUID squadId, SquadRecord.Order order) throws IOException {
         requireWritable();
         SquadRecord squad = requireSquad(squadId);
+        if (order != SquadRecord.Order.STAND_DOWN && checkpointLeases(squadId)) {
+            throw new IllegalArgumentException("Checkpoint has reserved this squad");
+        }
         if (order != SquadRecord.Order.STAND_DOWN && !squadCanOperate(squad)) {
             throw new IllegalArgumentException("Squad site is unavailable or no longer under faction control");
         }
@@ -654,18 +661,251 @@ public final class SimulationData {
             return true;
         }
         State next = new State(state);
-        next.sites.put(siteId, site.withState(nextOwner, site.stock, site.condition));
-        next.siteGrants.values().removeIf(grant -> grant.site.equals(siteId));
-        next.experience.remove(siteId);
-        next.accessEvidence.replaceAll((id, evidence) -> next.operations.get(id).site.equals(siteId)
-                ? evidence.withState(AccessEvidence.State.AUTHORITY_CHANGED) : evidence);
-        invalidateSiteWork(next, changed -> changed.id.equals(siteId), now, "ownership_changed");
+        transferAuthority(next, site, nextOwner, site.condition, now);
         commit(next, true);
         LOGGER.info("Transferred site {} in dimension {} from {} to {}", site.id, site.bounds.dimension,
                 expectedOwner, nextOwner);
         return true;
     }
 
+    private static void transferAuthority(State next, Site site, String owner, SiteCondition condition, long now) {
+        UUID siteId = site.id;
+        next.sites.put(siteId, site.withState(owner, site.stock, condition));
+        next.siteGrants.values().removeIf(grant -> grant.site.equals(siteId));
+        next.experience.remove(siteId);
+        next.accessEvidence.replaceAll((id, evidence) -> next.operations.get(id).site.equals(siteId)
+                ? evidence.withState(AccessEvidence.State.AUTHORITY_CHANGED) : evidence);
+        invalidateSiteWork(next, changed -> changed.id.equals(siteId), now, "ownership_changed");
+    }
+
+    boolean checkpointHostile(String defender, String challenger) {
+        ConfigSnapshot config = configuration.get();
+        FactionRelation fallback = config == null ? FactionRelation.NEUTRAL : config.initialRelation(defender, challenger);
+        return getRelation(defender, challenger, fallback) == FactionRelation.HOSTILE;
+    }
+
+    private boolean checkpointLeases(UUID squad) {
+        return state.checkpoints.values().stream().anyMatch(row -> !row.phase.terminal() && row.involves(squad));
+    }
+
+    public CheckpointRecord getCheckpoint(UUID site) {
+        return state.checkpoints.get(site);
+    }
+
+    public List<CheckpointRecord> checkpoints() {
+        return new ArrayList<>(state.checkpoints.values());
+    }
+
+    public boolean stageCheckpoint(CheckpointRecord record) throws IOException {
+        requireWritable();
+        Site site = requireSite(record.site);
+        SquadRecord defense = requireSquad(record.defender);
+        SquadRecord challenge = requireSquad(record.challenger);
+        Site defenseHome = requireSite(defense.site);
+        Site challengeHome = requireSite(challenge.site);
+        if (state.checkpoints.containsKey(site.id)) return false;
+        if (state.checkpoints.size() >= CheckpointRecord.LIMIT || !canOperate(site)
+                || !squadCanOperate(defense) || !squadCanOperate(challenge)
+                || !site.owner.equals(defense.faction) || defense.faction.equals(challenge.faction)
+                || site.id.equals(defenseHome.id) || site.id.equals(challengeHome.id)
+                || defenseHome.id.equals(challengeHome.id)
+                || site.bounds.dimension != record.dimension || defenseHome.bounds.dimension != record.dimension
+                || challengeHome.bounds.dimension != record.dimension || !site.bounds.contains(record.objective)
+                || !site.bounds.contains(record.objective.down()) || !site.bounds.contains(record.relay)
+                || !defenseHome.bounds.contains(record.defensePost)
+                || !challengeHome.bounds.contains(record.challengePost)
+                || state.checkpoints.values().stream().anyMatch(row -> !row.phase.terminal()
+                && (row.involves(defense.id) || row.involves(challenge.id)))) {
+            throw new IllegalArgumentException("Checkpoint, faction and squad home assignments must agree");
+        }
+        State next = new State(state);
+        next.checkpoints.put(site.id, record);
+        commit(next, false);
+        return true;
+    }
+
+    boolean acknowledgeCheckpointOrder(CheckpointRecord current, CheckpointOrder order, UUID officer,
+                                       CheckpointReport.Channel channel, long now) throws IOException {
+        requireWritable();
+        if (getCheckpoint(current.site) != current || current.phase.terminal()
+                || order.phase.ordinal() >= CheckpointOrder.Phase.STARTED.ordinal()
+                || (order != current.defenseOrder && order != current.challengeOrder)) return false;
+        SquadRecord squad = requireSquad(order.squad);
+        Asset actor = getAsset(officer);
+        if (!squad.members.contains(officer) || actor == null || actor.status != AssetState.ACTIVE
+                || !("officer".equals(actor.role) || "deputy".equals(actor.role))
+                || !squadCanOperate(squad)) return false;
+        CheckpointOrder updated = order.advance(CheckpointOrder.Phase.values()[order.phase.ordinal() + 1],
+                officer, channel, now);
+        State next = new State(state);
+        next.checkpoints.put(current.site, current.update(current.phase, now,
+                order == current.defenseOrder ? updated : current.defenseOrder,
+                order == current.challengeOrder ? updated : current.challengeOrder,
+                current.contact, current.handover, current.reason, current.alternative));
+        commit(next, false);
+        return true;
+    }
+
+    boolean reviseCheckpointOrderAfterLoss(CheckpointRecord current, CheckpointOrder order, long now) throws IOException {
+        requireWritable();
+        if (getCheckpoint(current.site) != current || current.phase.terminal() || now >= order.expires
+                || order.phase.ordinal() > CheckpointOrder.Phase.STARTED.ordinal()
+                || (order != current.defenseOrder && order != current.challengeOrder)) return false;
+        Asset officer = order.officer == null ? null : getAsset(order.officer);
+        if (officer == null || officer.status != AssetState.RETIRED) return false;
+        CheckpointOrder replacement = order.revise(current.site, order.task, now);
+        State next = new State(state);
+        next.checkpoints.put(current.site, current.update(current.phase, now,
+                order == current.defenseOrder ? replacement : current.defenseOrder,
+                order == current.challengeOrder ? replacement : current.challengeOrder,
+                current.contact, current.handover, "command_loss_reissue", "continue_superseded_order"));
+        commit(next, false);
+        return true;
+    }
+
+    boolean recordCheckpointContact(CheckpointRecord current, CheckpointReport report, long now) throws IOException {
+        requireWritable();
+        if (getCheckpoint(current.site) != current || current.phase != CheckpointRecord.Phase.ENGAGING
+                || !report.freshAt(now) || report.localAt > now || report.commandChannel != null || (current.contact != null
+                && current.contact.observedAt >= report.observedAt)) return false;
+        State next = new State(state);
+        next.checkpoints.put(current.site, current.update(current.phase, now, current.defenseOrder,
+                current.challengeOrder, report, current.handover, current.reason, current.alternative));
+        commit(next, false);
+        return true;
+    }
+
+    boolean relayCheckpointReport(CheckpointRecord current, CheckpointReport report, long now) throws IOException {
+        requireWritable();
+        if (getCheckpoint(current.site) != current || current.contact == null
+                || !current.contact.id.equals(report.id) || current.contact.commandChannel != null
+                || report.commandChannel == null || report.commandAt != now || !current.contact.freshAt(now)
+                || !current.contact.atCommand(now, report.commandChannel).write().equals(report.write())) return false;
+        State next = new State(state);
+        next.checkpoints.put(current.site, current.update(current.phase, now, current.defenseOrder,
+                current.challengeOrder, report, current.handover, current.reason, current.alternative));
+        commit(next, false);
+        return true;
+    }
+
+    boolean advanceCheckpoint(CheckpointRecord current, CheckpointRecord.Phase phase,
+                              long now, String reason, String alternative) throws IOException {
+        requireWritable();
+        if (getCheckpoint(current.site) != current || current.phase.terminal()
+                || (phase != CheckpointRecord.Phase.INTERRUPTED && phase.ordinal() != current.phase.ordinal() + 1)
+                || now < current.changedAt || (now >= current.deadline() && phase != CheckpointRecord.Phase.INTERRUPTED)) {
+            return false;
+        }
+        Site site = requireSite(current.site);
+        SquadRecord defense = requireSquad(current.defender);
+        SquadRecord challenge = requireSquad(current.challenger);
+        Site depot = requireSite(challenge.site);
+        CheckpointOrder defenseOrder = current.defenseOrder;
+        CheckpointOrder challengeOrder = current.challengeOrder;
+        UUID handover = current.handover;
+        OperationRecord operation = current.operation(depot.id);
+        OperationRecord resupply = handover == null ? null : current.resupply(depot.id, current.createdAt);
+        State next = new State(state);
+        boolean siteChanged = false;
+        switch (phase) {
+            case ENGAGING: {
+                Site home = requireSite(defense.site);
+                if (!squadCanOperate(defense) || !squadCanOperate(challenge)
+                        || home.stock < CheckpointRecord.ORDER_STOCK || depot.stock < CheckpointRecord.ORDER_STOCK
+                        || !site.owner.equals(defense.faction)
+                        || !checkpointHostile(defense.faction, challenge.faction)) return false;
+                next.sites.put(home.id, home.withState(home.owner, home.stock - CheckpointRecord.ORDER_STOCK,
+                        home.condition));
+                next.sites.put(depot.id, depot.withState(depot.owner, depot.stock - CheckpointRecord.ORDER_STOCK,
+                        depot.condition));
+                if (state.operations.containsKey(operation.id)) return false;
+                next.operations.put(operation.id, operation.advance(OperationRecord.Phase.VALIDATED, now, "eligible")
+                        .advance(OperationRecord.Phase.RESERVED, now, "funded")
+                        .advance(OperationRecord.Phase.MATERIALIZING, now, "rosters_admitted")
+                        .advance(OperationRecord.Phase.ACTIVE, now, "orders_issued"));
+                defenseOrder = new CheckpointOrder(site.id, defense.id, home.id, 1, CheckpointOrder.Task.HOLD,
+                        now, current.deadline());
+                challengeOrder = new CheckpointOrder(site.id, challenge.id, depot.id, 1, CheckpointOrder.Task.CONTEST,
+                        now, current.deadline());
+                siteChanged = true;
+                break;
+            }
+            case WITHDRAWING:
+                if (current.contact == null || requireSite(defense.site).stock != 0
+                        || !current.contact.freshAt(now) || !defenseOrder.started() || !challengeOrder.started()) return false;
+                // The current officer already received and accepted the local fallback in the hold order.
+                defenseOrder = defenseOrder.revise(site.id, CheckpointOrder.Task.WITHDRAW, now);
+                break;
+            case CAPTURED:
+                if (!site.owner.equals(defense.faction) || !canOperate(site) || !squadCanOperate(challenge)
+                        || !checkpointHostile(defense.faction, challenge.faction)) return false;
+                handover = UUID.nameUUIDFromBytes((site.id + "/handover/" + current.createdAt)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                transferAuthority(next, site, challenge.faction, SiteCondition.CAPTURED, now);
+                OperationRecord active = state.operations.get(operation.id);
+                if (active == null || active.phase != OperationRecord.Phase.ACTIVE) return false;
+                next.operations.put(operation.id, active.advance(OperationRecord.Phase.RESOLVING, now, "handover_verified")
+                        .advance(OperationRecord.Phase.COMPLETED, now, "control_transferred"));
+                challengeOrder = challengeOrder.revise(site.id, CheckpointOrder.Task.COMMISSION_RELAY, now);
+                if (defenseOrder.started()) {
+                    defenseOrder = defenseOrder.advance(CheckpointOrder.Phase.COMPLETED, defenseOrder.officer,
+                            defenseOrder.channel, now);
+                }
+                siteChanged = true;
+                break;
+            case COMMISSIONED:
+                if (!challengeOrder.started()) return false;
+                break;
+            case COLLECTING:
+                if (resupply == null || state.operations.containsKey(resupply.id) || !canOperate(depot)
+                        || !depot.owner.equals(challenge.faction) || depot.stock < 1) return false;
+                OperationRecord proposal = current.resupply(depot.id, now);
+                next.operations.put(proposal.id, proposal.advance(OperationRecord.Phase.VALIDATED, now, "relay_available")
+                        .advance(OperationRecord.Phase.RESERVED, now, "depot_stock_reserved"));
+                next.sites.put(depot.id, depot.withState(depot.owner, depot.stock - 1, depot.condition));
+                challengeOrder = challengeOrder.revise(site.id, CheckpointOrder.Task.RESUPPLY, now);
+                siteChanged = true;
+                break;
+            case DELIVERING:
+                OperationRecord reserved = state.operations.get(resupply.id);
+                if (!challengeOrder.started() || reserved == null || reserved.phase != OperationRecord.Phase.RESERVED) {
+                    return false;
+                }
+                next.operations.put(resupply.id, reserved.advance(OperationRecord.Phase.MATERIALIZING, now, "engineer_at_depot")
+                        .advance(OperationRecord.Phase.ACTIVE, now, "in_transit"));
+                break;
+            case COMPLETE:
+                if (!site.owner.equals(challenge.faction) || !serviceAvailable(site.id) || site.stock >= 4096
+                        || !challengeOrder.started()) return false;
+                OperationRecord resolving = state.operations.get(resupply.id);
+                if (resolving == null || resolving.phase != OperationRecord.Phase.ACTIVE) return false;
+                next.operations.put(resupply.id, resolving.advance(OperationRecord.Phase.RESOLVING, now, "observed_handover")
+                        .advance(OperationRecord.Phase.COMPLETED, now, "supply_delivered"));
+                next.sites.put(site.id, site.withState(site.owner, site.stock + 1, site.condition));
+                challengeOrder = challengeOrder.advance(CheckpointOrder.Phase.COMPLETED, challengeOrder.officer,
+                        challengeOrder.channel, now);
+                siteChanged = true;
+                break;
+            case INTERRUPTED:
+                OperationRecord open = state.operations.get(resupply == null ? operation.id : resupply.id);
+                if (open != null && !open.phase.isTerminal()) {
+                    next.operations.put(open.id, open.advance(now >= open.deadline ? OperationRecord.Phase.EXPIRED
+                            : OperationRecord.Phase.CANCELLED, now, reason));
+                }
+                if (current.phase == CheckpointRecord.Phase.COLLECTING && depot.owner.equals(challenge.faction)
+                        && depot.stock < 4096) {
+                    next.sites.put(depot.id, depot.withState(depot.owner, depot.stock + 1, depot.condition));
+                    siteChanged = true;
+                }
+                break;
+            default:
+                break;
+        }
+        next.checkpoints.put(site.id, current.update(phase, now, defenseOrder, challengeOrder,
+                current.contact, handover, reason, alternative));
+        commit(next, siteChanged);
+        return true;
+    }
     public FactionExperienceLedger getSiteExperience(UUID site) {
         return state.experience.get(site);
     }
@@ -1560,6 +1800,7 @@ public final class SimulationData {
         final Map<UUID, SiteRepair> siteRepairs = new TreeMap<>();
         final Map<UUID, FactionExperienceLedger> experience = new TreeMap<>();
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
+        final Map<UUID, CheckpointRecord> checkpoints = new TreeMap<>();
         final Map<UUID, AccessEvidence> accessEvidence = new TreeMap<>();
         final Map<String, FactionStatus> factionStatuses = new TreeMap<>();
         final Map<UUID, SiteIncident> siteIncidents = new TreeMap<>();
@@ -1586,6 +1827,7 @@ public final class SimulationData {
             siteRepairs.putAll(old.siteRepairs);
             experience.putAll(old.experience);
             operations.putAll(old.operations);
+            checkpoints.putAll(old.checkpoints);
             accessEvidence.putAll(old.accessEvidence);
             factionStatuses.putAll(old.factionStatuses);
             siteIncidents.putAll(old.siteIncidents);
@@ -1659,6 +1901,11 @@ public final class SimulationData {
             NBTTagList siteRows = new NBTTagList();
             sites.values().forEach(site -> siteRows.appendTag(site.write()));
             root.setTag("Sites", siteRows);
+            if (!checkpoints.isEmpty()) {
+                NBTTagList rows = new NBTTagList();
+                checkpoints.values().forEach(checkpoint -> rows.appendTag(checkpoint.write()));
+                root.setTag("Checkpoints", rows);
+            }
             if (!siteSupplies.isEmpty()) {
                 NBTTagList supplies = new NBTTagList();
                 siteSupplies.values().forEach(supply -> supplies.appendTag(supply.write()));
@@ -1768,6 +2015,19 @@ public final class SimulationData {
                         version == 2 ? SiteCondition.PLACED : SiteCondition.valueOf(row.getString("Condition")),
                         row.getString("AuthoredTemplate"));
                 putUnique(loaded.sites, site.id, site);
+            }
+            if (root.hasKey("Checkpoints")) {
+                NBTTagList rows = requireList(root, "Checkpoints");
+                if (rows.tagCount() > CheckpointRecord.LIMIT) throw new IllegalArgumentException("Too many checkpoints");
+                for (int i = 0; i < rows.tagCount(); i++) {
+                    CheckpointRecord row = CheckpointRecord.read(rows.getCompoundTagAt(i));
+                    Site site = loaded.sites.get(row.site);
+                    if (site == null || site.bounds.dimension != row.dimension || !site.bounds.contains(row.objective)
+                            || !site.bounds.contains(row.relay)) {
+                        throw new IllegalArgumentException("Checkpoint references a missing or invalid site");
+                    }
+                    putUnique(loaded.checkpoints, row.site, row);
+                }
             }
             loaded.readSiteRecovery(root);
             NBTTagList assetRows = requireList(root, "Assets");
@@ -1943,6 +2203,11 @@ public final class SimulationData {
                 loaded.readDirector(root.getCompoundTag("AiDirector"));
             }
             loaded.rebuildIndex();
+            for (CheckpointRecord checkpoint : loaded.checkpoints.values()) {
+                if (!loaded.squads.containsKey(checkpoint.defender) || !loaded.squads.containsKey(checkpoint.challenger)) {
+                    throw new IllegalArgumentException("Checkpoint references missing squads");
+                }
+            }
             return loaded;
         }
 

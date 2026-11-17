@@ -15,7 +15,8 @@
     "MixinHbmSatelliteDesignator",
     "MixinWarTechPlanningTerminal",
     "MixinWarTechParkedVehicle",
-    "MixinWarTechSiteDefense"
+    "MixinWarTechSiteDefense",
+    "MixinTechgunsCheckpointDamage"
   ],
   "client": [],
   "server": [],

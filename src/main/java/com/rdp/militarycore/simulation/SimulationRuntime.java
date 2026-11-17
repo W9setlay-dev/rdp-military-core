@@ -1,11 +1,19 @@
 package com.rdp.militarycore.simulation;
 
+import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.faction.FactionIds;
+import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.ai.actor.ActorLoss;
+import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.ai.actor.ActorTaskArbiter;
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import net.minecraft.entity.EntityLiving;
+import net.minecraft.util.math.BlockPos;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingSetAttackTargetEvent;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
 import com.rdp.militarycore.ai.adapters.NativeActorProviders;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
@@ -15,6 +23,7 @@ import com.rdp.militarycore.integration.RegisteredSites;
 import com.rdp.militarycore.integration.CivilizationPhaseBridge;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.projectile.EntityArrow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.DamageSource;
@@ -51,6 +60,7 @@ public final class SimulationRuntime {
     private SimulationData data;
     private final V2ConfigLoader config;
     private final ActorTaskArbiter actorTasks = new ActorTaskArbiter();
+    private final DecisionDirector decisions = new DecisionDirector(this);
     private AiDirectorConfig aiConfig;
     private final StructurePlacementBridge placement;
     private final RegisteredSites registeredSites;
@@ -232,6 +242,113 @@ public final class SimulationRuntime {
         return asset != null && asset.status == SimulationData.AssetState.ACTIVE ? asset : null;
     }
 
+    EntityLiving loadedActor(UUID id) {
+        Entity entity = loadedAssets.get(id);
+        return entity instanceof EntityLiving && !entity.isDead && activeAsset(entity) != null
+                && data.getActor(id) != null
+                && data.getActor(id).provenance.providerSha256.equals(actorProviders.verifiedHash(entity))
+                ? (EntityLiving) entity : null;
+    }
+
+    WorldServer checkpointWorld(int dimension) {
+        WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dimension);
+        return world != null && belongsToServer(world) ? world : null;
+    }
+
+    public CompletableFuture<Boolean> stageCheckpoint(UUID site, UUID defender, UUID challenger,
+                                                       BlockPos objective, BlockPos relay,
+                                                       BlockPos defensePost, BlockPos challengePost) {
+        requireServerThread();
+        SimulationData.Site location = data.getSite(site);
+        if (location == null || aiConfig == null) throw new IllegalArgumentException("Unknown site or unavailable AI profile");
+        WorldServer world = checkpointWorld(location.bounds.dimension);
+        if (world == null || !location.bounds.contains(objective.down()) || !location.bounds.contains(relay)
+                || !world.isBlockLoaded(objective.down(), false) || !world.isBlockLoaded(relay, false)
+                || world.isAirBlock(objective.down()) || world.isAirBlock(relay)) {
+            throw new IllegalArgumentException("Checkpoint requires loaded control and relay blocks inside the site");
+        }
+        CheckpointRecord record = new CheckpointRecord(site, defender, challenger, location.bounds.dimension,
+                objective, relay, defensePost, challengePost, DecisionDirector.blockId(world, objective.down()),
+                DecisionDirector.blockId(world, relay), aiConfig.revision, server.getWorld(0).getTotalWorldTime());
+        return submit(() -> data.stageCheckpoint(record));
+    }
+
+    public String checkpointStatus(CheckpointRecord checkpoint) {
+        return decisions.status(checkpoint);
+    }
+
+    public String checkpointBriefing(EntityPlayerMP player, BlockPos console) {
+        if (data == null || player instanceof FakePlayer || player.isSpectator()) return null;
+        WorldServer world = player.getServerWorld();
+        SimulationData.Site site = data.findSite(world.provider.getDimension(), console);
+        CheckpointRecord row = site == null ? null : data.getCheckpoint(site.id);
+        if (row == null || !row.relay.equals(console) || player.getDistanceSqToCenter(console) > 36) return null;
+        String denial = FactionCore.INSTANCE.getSiteAuthorization().denial(player, world, console, SiteAction.USE_NETWORK);
+        if (denial != null) return denial;
+        String owner = FactionIds.RDUC.equals(site.owner) ? "RDUC" : "rdp:chaos_insurgency".equals(site.owner)
+                ? "Chaos Insurgency" : site.owner;
+        return owner + " checkpoint relay online. " + (row.phase == CheckpointRecord.Phase.COMPLETE
+                ? "Supply handover confirmed." : "Crossing services available.");
+    }
+
+    public boolean checkpointServiceReady(UUID site) {
+        CheckpointRecord row = data.getCheckpoint(site);
+        if (row == null) return true;
+        WorldServer world = checkpointWorld(row.dimension);
+        return world != null && checkpointServiceReady(world, site);
+    }
+
+    public boolean checkpointServiceReady(WorldServer world, UUID site) {
+        CheckpointRecord row = data.getCheckpoint(site);
+        if (row == null) return true;
+        SquadRecord owner = data.getSquad(row.challenger);
+        return owner != null && owner.faction.equals(data.getSite(site).owner) && DecisionDirector.serviceReady(world, row);
+    }
+
+    public boolean isCheckpointRelay(WorldServer world, BlockPos pos) {
+        if (data == null || data.getReadError() != null) return false;
+        SimulationData.Site site = data.findSite(world.provider.getDimension(), pos);
+        CheckpointRecord row = site == null ? null : data.getCheckpoint(site.id);
+        return row != null && row.relay.equals(pos);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onCheckpointTarget(LivingSetAttackTargetEvent event) {
+        EntityLivingBase actor = event.getEntityLiving();
+        if (data != null && actor instanceof EntityLiving && belongsToServer(actor.world)
+                && server.isCallingFromMinecraftThread() && event.getTarget() != null
+                && decisions.deniesTarget(actor, event.getTarget())) {
+            ((EntityLiving) actor).setAttackTarget(null);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void onCheckpointAttack(LivingAttackEvent event) {
+        if (data != null && belongsToServer(event.getEntityLiving().world) && server.isCallingFromMinecraftThread()
+                && decisions.deniesImpact(event.getSource().getTrueSource(), event.getEntityLiving())) {
+            event.setCanceled(true);
+        }
+    }
+
+    public boolean permitsCheckpointGunfire(Entity victim, DamageSource shot) {
+        return data != null && belongsToServer(victim.world) && server.isCallingFromMinecraftThread()
+                && "techguns.damagesystem.TGDamageSource".equals(shot.getClass().getName())
+                && verifiedActorHash(victim) != null
+                && shot.getTrueSource() != null && verifiedActorHash(shot.getTrueSource()) != null
+                && decisions.permitsCombat(shot.getTrueSource(), victim);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onCheckpointDamage(LivingDamageEvent event) {
+        if (data != null && !event.isCanceled() && event.getAmount() > 0
+                && "techguns.damagesystem.TGDamageSource".equals(event.getSource().getClass().getName())
+                && belongsToServer(event.getEntityLiving().world)
+                && server.isCallingFromMinecraftThread()) {
+            decisions.observeDamage(event.getSource().getTrueSource(), event.getEntityLiving(),
+                    server.getWorld(0).getTotalWorldTime());
+        }
+    }
+
     public RegisteredSites registeredSites() { return registeredSites; }
 
     public String verifiedActorHash(Entity entity) { return actorProviders.verifiedHash(entity); }
@@ -278,7 +395,9 @@ public final class SimulationRuntime {
         publishAcknowledgments();
         if (data.requiresMigration() || data.getReadError() != null) return;
         confirmNativeDeaths();
-        actorTasks.tick(data, aiConfig, server.getWorld(0).getTotalWorldTime());
+        long tick = server.getWorld(0).getTotalWorldTime();
+        if (aiConfig != null) actorTasks.assignments(decisions.tick(tick));
+        actorTasks.tick(data, aiConfig, tick);
         if (data.isWritePending() || !actorProviders.isReady()) return;
         Map<UUID, Entity> joins = new LinkedHashMap<>();
         Map<UUID, Integer> active = new LinkedHashMap<>();

@@ -93,6 +93,17 @@ public final class FactionCommand extends CommandBase {
                     !(source instanceof EntityPlayer) && sender.canUseCommand(2, "faction")));
             return;
         }
+        if ("checkpoint".equals(args[0]) && args.length == 1) {
+            EntityPlayerMP player = getCommandSenderAsPlayer(sender);
+            SimulationRuntime runtime = simulation();
+            SimulationData.Site local = runtime.data().findSite(player.dimension, player.getPosition());
+            com.rdp.militarycore.simulation.CheckpointRecord checkpoint =
+                    local == null ? null : runtime.data().getCheckpoint(local.id);
+            String briefing = checkpoint == null ? null : runtime.checkpointBriefing(player, checkpoint.relay);
+            if (briefing == null) throw new CommandException("Approach the registered checkpoint relay.");
+            send(sender, briefing);
+            return;
+        }
         if ("ai".equals(args[0])) {
             requirePermission(sender, 2);
             if (args.length >= 2 && "config".equals(args[1])) {
@@ -576,6 +587,9 @@ public final class FactionCommand extends CommandBase {
                         + " can operate " + data.canUseSite(site.id)
                         + " services available " + data.serviceAvailable(site.id)
                         + " dimension " + site.bounds.dimension + " bounds " + site.bounds.min + " to " + site.bounds.max);
+                if (data.getCheckpoint(site.id) != null) {
+                    send(sender, "Checkpoint relay " + (runtime.checkpointServiceReady(site.id) ? "available" : "unavailable"));
+                }
                 if (!site.authoredTemplate.isEmpty()) send(sender, "Rewriter committed template " + site.authoredTemplate);
                 com.rdp.militarycore.simulation.SiteRepair repair = data.getSiteRepair(site.id);
                 if (repair != null) {

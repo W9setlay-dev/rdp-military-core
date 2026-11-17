@@ -30,6 +30,9 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             String descriptor = "(Lnet/minecraft/entity/player/EntityPlayer;)Z";
             return hasNativeMethod(targetClassName, "func_75145_c", descriptor);
         }
+        if (mixinClassName.endsWith(".MixinTechgunsCheckpointDamage")) {
+            return hasNativeMethod(targetClassName, "isFriendlyDamage", "(Lnet/minecraft/util/DamageSource;)Z");
+        }
         return true;
     }
 

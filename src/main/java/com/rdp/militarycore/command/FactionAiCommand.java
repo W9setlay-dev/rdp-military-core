@@ -5,6 +5,7 @@ import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
 import net.minecraft.util.math.BlockPos;
 import com.rdp.militarycore.ai.squad.SquadRecord;
+import com.rdp.militarycore.simulation.CheckpointRecord;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.command.CommandBase;
@@ -21,7 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 final class FactionAiCommand {
-    private static final String USAGE = "/faction ai <status|actor|enroll|squad|routine|intel|learning|config>";
+    private static final String USAGE = "/faction ai <status|actor|enroll|squad|routine|checkpoint|intel|learning|config>";
 
     static void execute(SimulationRuntime runtime, ICommandSender sender, String[] args) throws CommandException {
         requirePermission(sender, 2);
@@ -45,6 +46,9 @@ final class FactionAiCommand {
                     return;
                 case "squad":
                     squad(runtime, sender, args);
+                    return;
+                case "checkpoint":
+                    checkpoint(runtime, sender, args);
                     return;
                 case "routine":
                     routine(runtime, sender, args);
@@ -97,9 +101,9 @@ final class FactionAiCommand {
                 + " dimension " + asset.dimension + " loaded=" + runtime.isActorLoaded(id));
         send(sender, "Admission " + actor.provenance.receipt + " by " + actor.provenance.operator + " provider "
                 + actor.provenance.providerClass + " SHA-256 " + actor.provenance.providerSha256);
-        if (actor.schedule != null) {
-            send(sender, "Routine " + runtime.actorTaskStatus(id) + " duty " + actor.schedule.duty
-                    + " rest " + actor.schedule.rest);
+        if (actor.schedule != null || data.getActorSquad(id) != null) {
+            send(sender, "Task " + runtime.actorTaskStatus(id) + (actor.schedule == null ? ""
+                    : " duty " + actor.schedule.duty + " rest " + actor.schedule.rest));
         }
         SquadRecord squad = data.getActorSquad(id);
         if (squad != null) send(sender, "Squad " + squad.id + " " + squad.order);
@@ -140,6 +144,29 @@ final class FactionAiCommand {
         if (!role.matches("[a-z][a-z0-9_]{0,31}")) throw new CommandException("Invalid actor role.");
         report(sender, runtime.enrollLoadedActor(entity, site, args[3], role, operator),
                 "Enrollment receipt for " + id);
+    }
+
+    private static void checkpoint(SimulationRuntime runtime, ICommandSender sender, String[] args)
+            throws CommandException {
+        String usage = "/faction ai checkpoint show <site> | stage <site> <defender> <challenger> "
+                + "<objective xyz> <relay xyz> <defense post xyz> <challenge post xyz>";
+        if (args.length < 4) throw new WrongUsageException(usage);
+        UUID site = UUID.fromString(args[3]);
+        if (args.length == 4 && "show".equals(args[2])) {
+            CheckpointRecord record = runtime.data().getCheckpoint(site);
+            if (record == null) throw new CommandException("Unknown checkpoint " + site);
+            send(sender, record.describe());
+            send(sender, "Current " + runtime.checkpointStatus(record));
+            if (record.defenseOrder != null) send(sender, "Defense " + record.defenseOrder);
+            if (record.challengeOrder != null) send(sender, "Challenge " + record.challengeOrder);
+            if (record.contact != null) send(sender, "Contact " + record.contact);
+            return;
+        }
+        requirePermission(sender, 4);
+        if (args.length != 18 || !"stage".equals(args[2])) throw new WrongUsageException(usage);
+        report(sender, runtime.stageCheckpoint(site, UUID.fromString(args[4]), UUID.fromString(args[5]),
+                position(args, 6), position(args, 9), position(args, 12), position(args, 15)),
+                "Checkpoint " + site + " staged");
     }
 
     private static void routine(SimulationRuntime runtime, ICommandSender sender, String[] args)

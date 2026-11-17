@@ -51,7 +51,7 @@ public final class SiteAuthorization {
             return "Site authority is inactive";
         }
         if ((action == SiteAction.USE_TILE || action == SiteAction.USE_NETWORK)
-                && !data.serviceAvailable(site.id)) {
+                && (!data.serviceAvailable(site.id) || !runtime.checkpointServiceReady(world, site.id))) {
             return "Site service is unavailable";
         }
         return data.hasSiteGrant(site.id, player.getUniqueID(), action, zone == null ? null : zone.id)
@@ -118,8 +118,15 @@ public final class SiteAuthorization {
     public void onUse(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getWorld() instanceof WorldServer)) return;
         WorldServer world = (WorldServer) event.getWorld();
-        SiteAction action = world.isBlockLoaded(event.getPos()) && world.getTileEntity(event.getPos()) != null
-                ? SiteAction.USE_TILE : SiteAction.USE_BLOCK;
+        BlockPos position = event.getPos();
+        SimulationRuntime runtime = core.getSimulation();
+        SiteAction action;
+        if (event.getItemStack().isEmpty() && runtime != null && runtime.isCheckpointRelay(world, position)) {
+            action = SiteAction.USE_NETWORK;
+        } else {
+            action = world.isBlockLoaded(position) && world.getTileEntity(position) != null
+                    ? SiteAction.USE_TILE : SiteAction.USE_BLOCK;
+        }
         if (denied(event.getEntityPlayer(), event.getPos(), action)) event.setCanceled(true);
     }
 

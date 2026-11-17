@@ -1,0 +1,179 @@
+package com.rdp.militarycore.simulation;
+
+import com.rdp.militarycore.ai.actor.SpawnProvenance;
+import com.rdp.militarycore.claims.SiteAction;
+import com.rdp.militarycore.faction.FactionRelation;
+import net.minecraft.util.math.BlockPos;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.IOException;
+import java.util.UUID;
+
+import static com.rdp.militarycore.simulation.CheckpointRecord.Phase.*;
+import static org.junit.Assert.*;
+
+public class CheckpointTest {
+    private static final String DEFENSE = "rdp:rpuc";
+    private static final String CHALLENGE = "rdp:chaos_insurgency";
+    private static final String REVISION = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    @Rule public TemporaryFolder world = new TemporaryFolder();
+
+    private final UUID target = UUID.randomUUID();
+    private final UUID defenseHome = UUID.randomUUID();
+    private final UUID challengeHome = UUID.randomUUID();
+    private final UUID defense = UUID.randomUUID();
+    private final UUID challenge = UUID.randomUUID();
+    private final UUID officer = UUID.randomUUID();
+    private final UUID challenger = UUID.randomUUID();
+    private final UUID permit = UUID.randomUUID();
+    private long now = 100;
+
+    @Test
+    public void captureAndSupplySettlementSurviveReopen() throws Exception {
+        SimulationData data = open();
+        setup(data);
+        assertTrue(advance(data, ENGAGING));
+        assertEquals(0, data.getSite(defenseHome).stock);
+        assertEquals(3, data.getSite(challengeHome).stock);
+        assertFalse(advance(data, CAPTURED));
+        assertFalse(data.stageCheckpoint(get(data)));
+        assertThrows(IllegalArgumentException.class, () -> data.setSquadMember(defense, officer, false));
+
+        acknowledge(data, true);
+        acknowledge(data, false);
+        CheckpointReport report = new CheckpointReport(UUID.randomUUID(), challenger, officer,
+                new BlockPos(0, 64, 0), now, now + 1, CheckpointReport.Channel.DIRECT_RADIO, -1, null);
+        now += 2;
+        assertTrue(data.recordCheckpointContact(get(data), report, now));
+        assertFalse(data.recordCheckpointContact(get(data), report, now));
+        assertTrue(advance(data, WITHDRAWING));
+        assertFalse(data.acknowledgeCheckpointOrder(get(data), get(data).challengeOrder, officer,
+                CheckpointReport.Channel.DIRECT_RADIO, ++now));
+
+        acknowledge(data, true);
+        CheckpointRecord before = get(data);
+        assertTrue(advance(data, CAPTURED));
+        assertFalse(data.advanceCheckpoint(before, CAPTURED, ++now, "replay", "hold"));
+        SimulationData reopened = open();
+        CheckpointRecord captured = get(reopened);
+        assertEquals(CAPTURED, captured.phase);
+        assertNotNull(captured.handover);
+        assertFalse(captured.commissioned);
+        assertFalse(reopened.serviceAvailable(target));
+        assertEquals(report.id, captured.contact.id);
+        assertEquals(report.observedAt, captured.contact.observedAt);
+        assertNull(captured.contact.commandChannel);
+        assertTrue(reopened.relayCheckpointReport(captured, captured.contact.atCommand(++now,
+                CheckpointReport.Channel.COURIER), now));
+        assertEquals(CHALLENGE, reopened.getSite(target).owner);
+        assertFalse(reopened.hasSiteGrant(target, permit, SiteAction.USE_NETWORK));
+
+        acknowledge(reopened, false);
+        assertTrue(advance(reopened, COMMISSIONED));
+        assertTrue(reopened.serviceAvailable(target));
+        assertTrue(advance(reopened, COLLECTING));
+        assertEquals(2, reopened.getSite(challengeHome).stock);
+        acknowledge(reopened, false);
+        assertTrue(advance(reopened, DELIVERING));
+        assertTrue(advance(reopened, COMPLETE));
+        assertFalse(advance(reopened, COMPLETE));
+
+        SimulationData settled = open();
+        CheckpointRecord finished = get(settled);
+        assertEquals(1, settled.getSite(target).stock);
+        assertEquals(2, settled.getSite(challengeHome).stock);
+        assertEquals(captured.handover, finished.handover);
+        assertTrue(finished.commissioned);
+        assertEquals(CheckpointOrder.Phase.COMPLETED, finished.challengeOrder.phase);
+        assertEquals(OperationRecord.Phase.COMPLETED, settled.getOperation(finished.operation(challengeHome).id).phase);
+        assertEquals(OperationRecord.Phase.COMPLETED,
+                settled.getOperation(finished.resupply(challengeHome, finished.createdAt).id).phase);
+    }
+
+    @Test
+    public void expiredOrSupersededOrderCannotBeStarted() throws Exception {
+        SimulationData data = open();
+        setup(data);
+        assertTrue(advance(data, ENGAGING));
+        CheckpointRecord stale = get(data);
+        CheckpointOrder order = stale.defenseOrder;
+        assertTrue(data.acknowledgeCheckpointOrder(stale, order, officer, CheckpointReport.Channel.FACE_TO_FACE, ++now));
+        assertFalse(data.acknowledgeCheckpointOrder(get(data), order, officer, CheckpointReport.Channel.FACE_TO_FACE, ++now));
+        assertThrows(IllegalArgumentException.class, () -> data.acknowledgeCheckpointOrder(get(data),
+                get(data).defenseOrder, officer, CheckpointReport.Channel.FACE_TO_FACE, order.expires));
+        now = order.expires;
+        assertTrue(advance(data, INTERRUPTED));
+        assertEquals(OperationRecord.Phase.EXPIRED, open().getOperation(stale.operation(challengeHome).id).phase);
+    }
+
+    @Test
+    public void staleReportCannotTriggerWithdrawalOrReachCommand() throws Exception {
+        SimulationData data = open();
+        setup(data);
+        assertTrue(advance(data, ENGAGING));
+        acknowledge(data, true);
+        acknowledge(data, false);
+        CheckpointReport report = new CheckpointReport(UUID.randomUUID(), challenger, officer,
+                new BlockPos(0, 64, 0), now, now, CheckpointReport.Channel.FACE_TO_FACE, -1, null);
+        assertTrue(data.recordCheckpointContact(get(data), report, now));
+        now += CheckpointReport.LIFETIME;
+        CheckpointRecord current = get(data);
+        assertFalse(data.relayCheckpointReport(current, report.atCommand(now, CheckpointReport.Channel.COURIER), now));
+        assertFalse(advance(data, WITHDRAWING));
+        assertEquals(ENGAGING, open().getCheckpoint(target).phase);
+    }
+
+    private void setup(SimulationData data) throws IOException {
+        register(data, defenseHome, -24, DEFENSE, 1);
+        register(data, challengeHome, 8, CHALLENGE, 4);
+        register(data, target, -8, DEFENSE, 0);
+        data.setRelation(DEFENSE, CHALLENGE, FactionRelation.HOSTILE);
+        data.createSquad(defense, defenseHome);
+        data.createSquad(challenge, challengeHome);
+        enroll(data, officer, defenseHome, defense, DEFENSE);
+        enroll(data, challenger, challengeHome, challenge, CHALLENGE);
+        assertTrue(data.setSiteGrant(target, permit, SiteAction.USE_NETWORK, true));
+        assertTrue(data.stageCheckpoint(new CheckpointRecord(target, defense, challenge, 0,
+                new BlockPos(0, 64, 0), new BlockPos(1, 63, 0),
+                new BlockPos(-16, 64, 0), new BlockPos(16, 64, 0),
+                "minecraft:gold_block", "minecraft:iron_block", REVISION, now)));
+    }
+
+    private void register(SimulationData data, UUID id, int x, String faction, int stock) throws IOException {
+        data.registerSite(new SimulationData.Site(id,
+                new SiteBounds(0, new BlockPos(x, 63, -5), new BlockPos(x + 15, 66, 5)),
+                "rpuc_forward_base", faction, stock));
+    }
+
+    private void enroll(SimulationData data, UUID actor, UUID home, UUID squad, String faction) throws IOException {
+        data.enrollActor(actor, home, 0, "customnpcs:customnpc", faction, "officer",
+                new SpawnProvenance(UUID.randomUUID(), permit, "noppes.npcs.entity.EntityCustomNpc", REVISION));
+        data.setSquadMember(squad, actor, true);
+    }
+
+    private void acknowledge(SimulationData data, boolean defending) throws IOException {
+        for (int i = 0; i < 4; i++) {
+            CheckpointRecord record = get(data);
+            CheckpointOrder order = defending ? record.defenseOrder : record.challengeOrder;
+            assertTrue(data.acknowledgeCheckpointOrder(record, order, defending ? officer : challenger,
+                    CheckpointReport.Channel.FACE_TO_FACE, ++now));
+        }
+    }
+
+    private CheckpointRecord get(SimulationData data) {
+        return data.getCheckpoint(target);
+    }
+
+    private boolean advance(SimulationData data, CheckpointRecord.Phase phase) throws IOException {
+        return data.advanceCheckpoint(get(data), phase, ++now, "observed", "hold");
+    }
+
+    private SimulationData open() {
+        SimulationData data = new SimulationData(new DurableSimulationFile(world.getRoot().toPath()));
+        assertNull(data.getReadError());
+        return data;
+    }
+}

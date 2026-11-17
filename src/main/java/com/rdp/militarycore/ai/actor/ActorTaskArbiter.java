@@ -6,16 +6,23 @@ import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.ai.EntityAITasks;
+import net.minecraft.entity.ai.EntityAIWander;
 import net.minecraft.pathfinding.Path;
 import net.minecraft.pathfinding.PathNavigate;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -24,11 +31,63 @@ public final class ActorTaskArbiter {
     private final Map<UUID, Candidate> rotation = new LinkedHashMap<>();
     private final Map<Integer, Integer> activePaths = new HashMap<>();
 
+    private final Set<UUID> assignedActors = new HashSet<>();
+
+    public void assignments(Map<UUID, BlockPos> assignments) {
+        assignedActors.removeIf(id -> {
+            if (assignments.containsKey(id)) return false;
+            setAssignment(rotation.get(id), false, null);
+            return true;
+        });
+        assignments.forEach((id, destination) -> {
+            setAssignment(rotation.get(id), true, destination);
+            assignedActors.add(id);
+        });
+    }
+
+    private void setAssignment(Candidate actor, boolean leased, BlockPos destination) {
+        if (actor == null || (actor.leased == leased && Objects.equals(actor.destination, destination))) return;
+        release(actor);
+        actor.nextEvaluation = 0;
+        if (!leased) restoreIdleTasks(actor);
+        actor.leased = leased;
+        actor.destination = destination;
+    }
+
+    private static void suspendIdleTasks(Candidate actor) {
+        List<EntityAITasks.EntityAITaskEntry> conflicts = null;
+        for (EntityAITasks.EntityAITaskEntry task : actor.entity.tasks.taskEntries) {
+            Class<?> type = task.action.getClass();
+            if (type != EntityAIWander.class && !type.getName().equals("noppes.npcs.ai.EntityAIWander")
+                    && !type.getName().equals("noppes.npcs.ai.movement.EntityAIReturn")) continue;
+            if (conflicts == null) conflicts = new ArrayList<>();
+            conflicts.add(task);
+        }
+        if (conflicts == null) return;
+        for (EntityAITasks.EntityAITaskEntry task : conflicts) {
+            actor.suspendedIdle.removeIf(prior -> prior.action.getClass() == task.action.getClass());
+            actor.suspendedIdle.add(task);
+            actor.entity.tasks.removeTask(task.action);
+        }
+    }
+
+    private static void restoreIdleTasks(Candidate actor) {
+        for (EntityAITasks.EntityAITaskEntry task : actor.suspendedIdle) {
+            boolean providerRestored = actor.entity.tasks.taskEntries.stream()
+                    .anyMatch(current -> current.action.getClass() == task.action.getClass());
+            if (!providerRestored) actor.entity.tasks.addTask(task.priority, task.action);
+        }
+        actor.suspendedIdle.clear();
+    }
+
     public void track(EntityLiving entity, BooleanSupplier nativeBusy) {
         UUID id = entity.getUniqueID();
         Candidate prior = rotation.get(id);
         if (prior != null && prior.entity == entity) return;
-        if (prior != null) release(prior);
+        if (prior != null) {
+            release(prior);
+            restoreIdleTasks(prior);
+        }
         rotation.put(id, new Candidate(entity, nativeBusy));
     }
 
@@ -37,6 +96,7 @@ public final class ActorTaskArbiter {
         if (prior != null && prior.entity == entity) {
             rotation.remove(entity.getUniqueID());
             release(prior);
+            restoreIdleTasks(prior);
         }
     }
 
@@ -69,6 +129,7 @@ public final class ActorTaskArbiter {
             entries.remove();
             if (!present(actor.entity)) {
                 release(actor);
+                restoreIdleTasks(actor);
                 continue;
             }
             rotation.put(id, actor);
@@ -80,12 +141,11 @@ public final class ActorTaskArbiter {
     private boolean evaluate(SimulationData data, AiDirectorConfig config, Candidate actor, UUID id,
                              long tick, boolean canStart) {
         EntityLiving entity = actor.entity;
-        PathNavigate nav = entity.getNavigator();
         WorldServer world = (WorldServer) entity.world;
         FactionActorRecord record = data.getActor(id);
         SimulationData.Asset asset = data.getAsset(id);
-        boolean report = actor.reportUntil > world.getTotalWorldTime();
-        if (config == null || record == null || asset == null || (!report && record.schedule == null)
+        boolean report = !actor.leased && actor.reportUntil > world.getTotalWorldTime();
+        if (config == null || record == null || asset == null || (!actor.leased && !report && record.schedule == null)
                 || asset.status != SimulationData.AssetState.ACTIVE) {
             pause(actor, "NO_ACTIVE_ROUTINE");
             return false;
@@ -93,16 +153,25 @@ public final class ActorTaskArbiter {
         AiDirectorConfig.Shift shift = config.roles.get(asset.role);
         SimulationData.Site site = data.getSite(asset.siteId);
         SquadRecord squad = data.getActorSquad(id);
-        if ((!report && shift == null) || site == null || site.bounds.dimension != entity.dimension
+        if (!actor.leased && ((!report && shift == null) || site == null || site.bounds.dimension != entity.dimension
                 || !site.bounds.contains(entity.getPosition()) || !site.owner.equals(asset.owner)
-                || !data.canUseSite(site.id) || (squad != null && squad.order != SquadRecord.Order.ROUTINE)) {
+                || !data.canUseSite(site.id) || (squad != null && squad.order != SquadRecord.Order.ROUTINE))) {
             pause(actor, "ROUTINE_PAUSED_BY_SITE_ROLE_OR_ORDER");
             return false;
         }
         if (entity.getAttackTarget() != null || entity.isRiding() || entity.isInWater()
                 || entity.isBurning() || entity.isAIDisabled() || actor.nativeBusy.getAsBoolean()) {
             pause(actor, "NATIVE_ACTIVITY");
+            restoreIdleTasks(actor);
             return false;
+        }
+        if (actor.leased) {
+            suspendIdleTasks(actor);
+            if (actor.destination == null) {
+                pause(actor, "CHECKPOINT_HOLD");
+                return false;
+            }
+            return move(config, actor, tick, canStart, actor.destination, "CHECKPOINT_ORDER", true);
         }
         long time = world.getWorldTime();
         FactionExperienceLedger experience = data.getSiteExperience(site.id);
@@ -115,7 +184,15 @@ public final class ActorTaskArbiter {
                     entity.getPosition().getY(), Math.max(site.bounds.min.getZ(), Math.min(site.bounds.max.getZ(), anchor.getZ())));
         }
         String phase = report ? "INVESTIGATING_REPORT" : ordinaryDuty ? "DUTY" : duty ? "MAINTENANCE_DUTY" : "REST";
-        if (!report && !routineAnchorClear(world, entity, anchor)) {
+        return move(config, actor, tick, canStart, anchor, phase, !report);
+    }
+
+    private boolean move(AiDirectorConfig config, Candidate actor, long tick, boolean canStart,
+                         BlockPos anchor, String phase, boolean checkAnchor) {
+        EntityLiving entity = actor.entity;
+        PathNavigate nav = entity.getNavigator();
+        WorldServer world = (WorldServer) entity.world;
+        if (checkAnchor && !routineAnchorClear(world, entity, anchor)) {
             pause(actor, "WAITING_FOR_CLEAR_ANCHOR " + phase + " " + anchor);
             actor.nextEvaluation = tick + config.intervalTicks;
             return false;
@@ -207,6 +284,9 @@ public final class ActorTaskArbiter {
         int dimension;
         Path path;
         BlockPos target;
+        final List<EntityAITasks.EntityAITaskEntry> suspendedIdle = new ArrayList<>();
+        boolean leased;
+        BlockPos destination;
         UUID reportSubject;
         BlockPos reportPosition;
         long reportUntil;

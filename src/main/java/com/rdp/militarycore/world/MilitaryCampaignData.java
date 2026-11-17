@@ -26,7 +26,7 @@ public final class MilitaryCampaignData extends WorldSavedData {
 
     public enum Faction {
         FOUNDATION("rdp.faction.foundation"),
-        RDUC("rdp.faction.rduc"),
+        RDUC(FactionIds.CAMPAIGN_RDUC),
         CHAOS("rdp.faction.chaos"),
         CULTISTS("rdp.faction.cultists");
 

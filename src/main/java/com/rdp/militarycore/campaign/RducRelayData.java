@@ -13,7 +13,7 @@ import java.util.UUID;
 public final class RducRelayData extends WorldSavedData {
     static final String NAME = "rdp_military_rduc_relay";
     static final String SITE = "rdp.site.rduc_relay";
-    static final String OWNER = "rdp.faction.rduc";
+    static final String OWNER = com.rdp.militarycore.faction.FactionIds.CAMPAIGN_RDUC;
     static final String FOUNDATION_MESSAGE = "rdp.comm.foundation_field.02";
     static final String RDUC_MESSAGE = "rdp.comm.rduc_operations.02";
     private NBTTagCompound unreadable;

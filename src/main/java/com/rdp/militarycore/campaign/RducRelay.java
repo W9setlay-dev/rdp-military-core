@@ -1,5 +1,9 @@
 package com.rdp.militarycore.campaign;
 
+import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.faction.FactionIds;
+import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
@@ -120,9 +124,20 @@ public final class RducRelay extends CommandBase {
         WorldServer world = (WorldServer) event.getWorld();
         BlockPos pos = event.getPos();
         if (player instanceof FakePlayer || player.isSpectator() || player.getDistanceSqToCenter(pos) > 36
-                || !world.isBlockLoaded(pos) || world.getBlockState(pos).getBlock() != Blocks.IRON_BLOCK) return;
+                || !world.isBlockLoaded(pos)) return;
+        SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
+        String briefing = runtime == null ? null : runtime.checkpointBriefing(player, pos);
+        if (briefing != null) {
+            event.setCancellationResult(EnumActionResult.SUCCESS);
+            event.setCanceled(true);
+            player.sendMessage(new TextComponentString(briefing));
+            return;
+        }
+        if (world.getBlockState(pos).getBlock() != Blocks.IRON_BLOCK) return;
         RducRelayData data = RducRelayData.get(world);
         if (!data.complete() || data.dimension() != world.provider.getDimension() || !CampaignTemplate.anchor(world, RducRelayData.SITE, data.facility(), "console", console(data.origin())).equals(pos)) return;
+        SimulationData.Site site = runtime == null || !runtime.isLoaded() ? null : runtime.data().getSite(data.facility());
+        if (site != null && !FactionIds.campaignOwnerForMilitary(RducRelayData.OWNER).equals(site.owner)) return;
         event.setCancellationResult(EnumActionResult.SUCCESS);
         event.setCanceled(true);
         if (!world.isBlockPowered(pos)) {

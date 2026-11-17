@@ -4,9 +4,16 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 public final class FactionIds {
+    public static final String RDUC = "rdp:rpuc";
+    public static final String CAMPAIGN_RDUC = "rdp.faction.rduc";
     private static final Pattern VALID_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
     private FactionIds() {
+    }
+
+    /** Translate at the campaign boundary while retaining each domain's saved identifiers. */
+    public static String campaignOwnerForMilitary(String campaignOwner) {
+        return CAMPAIGN_RDUC.equals(campaignOwner) ? RDUC : requireValid(campaignOwner);
     }
 
     public static String requireValid(String factionId) {
