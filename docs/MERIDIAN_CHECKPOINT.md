@@ -14,7 +14,7 @@ Meridian uses existing Recurrent Complex site and actor enrollment receipts. A c
    /faction ai checkpoint stage <site> <defender> <challenger> <objective xyz> <relay xyz> <defense post xyz> <challenge post xyz>
    ```
 
-Use `/faction ai checkpoint show <site>` for the current decision and alternative, pinned AI revision, review tick, separate order revisions, native contact timestamp and delivery channel, and control handover UUID. `/faction ai actor <entity>` shows the current native navigation disposition and the saved lifecycle. `/faction site describe <site>` shows ownership, stock, and relay status. An authorized player at the endpoint can use `/faction checkpoint` or interact empty-handed with the relay. The interaction uses the current owner's `USE_NETWORK` grant.
+Use `/faction ai checkpoint show <site>` for the current decision and alternative, pinned AI revision, review tick, separate order revisions, native contact timestamp and delivery channel, and control handover UUID. `/faction ai actor <entity>` shows the current native navigation disposition and the saved lifecycle. `/faction site describe <site>` shows ownership, stock, and relay status. An authorized player at the endpoint can use `/rdpcheckpoint` or interact empty-handed with the relay. Both use the current owner's `USE_NETWORK` grant.
 
 Operators can use `/faction ai capacity <faction>` to inspect each dimension's recorded sites, serviceable stock, powered checkpoints, and confirmed, committed, unconfirmed or retired roles. The query accepts the RDUC campaign ID and reports the same Military roster as `rdp:rpuc`.
 

@@ -161,6 +161,7 @@ public final class FactionCore {
             MinecraftForge.EVENT_BUS.register(incidentReactions);
         }
         event.registerServerCommand(new FactionCommand(this));
+        event.registerServerCommand(new com.rdp.militarycore.command.CheckpointCommand(this));
         event.registerServerCommand(new CampaignRegistryCommand());
         fieldStation = new FieldStation();
         MinecraftForge.EVENT_BUS.register(fieldStation);

@@ -94,14 +94,7 @@ public final class FactionCommand extends CommandBase {
             return;
         }
         if ("checkpoint".equals(args[0]) && args.length == 1) {
-            EntityPlayerMP player = getCommandSenderAsPlayer(sender);
-            SimulationRuntime runtime = simulation();
-            SimulationData.Site local = runtime.data().findSite(player.dimension, player.getPosition());
-            com.rdp.militarycore.simulation.CheckpointRecord checkpoint =
-                    local == null ? null : runtime.data().getCheckpoint(local.id);
-            String briefing = checkpoint == null ? null : runtime.checkpointBriefing(player, checkpoint.relay);
-            if (briefing == null) throw new CommandException("Approach the registered checkpoint relay.");
-            send(sender, briefing);
+            CheckpointCommand.read(simulation(), getCommandSenderAsPlayer(sender));
             return;
         }
         if ("ai".equals(args[0])) {
