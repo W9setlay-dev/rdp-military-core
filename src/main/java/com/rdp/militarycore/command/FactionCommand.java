@@ -2,6 +2,7 @@ package com.rdp.militarycore.command;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.config.ConfigSnapshot;
+import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import com.rdp.militarycore.config.V3Profile;
 import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.claims.SiteAction;
@@ -76,6 +77,11 @@ public final class FactionCommand extends CommandBase {
         }
         if ("ai".equals(args[0])) {
             requirePermission(sender, 2);
+            if (args.length >= 2 && "config".equals(args[1])) {
+                if (args.length != 3) throw new WrongUsageException("/faction ai config <validate|reload>");
+                config(sender, args[2]);
+                return;
+            }
             FactionAiCommand.execute(simulation(), sender, args);
             return;
         }
@@ -436,15 +442,11 @@ public final class FactionCommand extends CommandBase {
         try {
             V3Profile profile = core.readV3Profile();
             ConfigSnapshot snapshot = core.getV2Config().validate();
+            AiDirectorConfig ai = core.readAiConfiguration();
+            core.applyConfiguration(snapshot, profile, ai, reload);
             SimulationRuntime runtime = core.getSimulation();
-            if (runtime != null) {
-                runtime.registeredSites().configure(snapshot, reload);
-            }
-            if (reload) {
-                core.getV2Config().publish(snapshot);
-                core.publishV3Profile(profile);
-            }
-            if (runtime != null) send(sender, runtime.registeredSites().status());
+            if (runtime != null && reload) send(sender, runtime.registeredSites().status());
+            send(sender, "AI revision " + ai.revision);
             sender.sendMessage(new TextComponentString((reload ? "Loaded" : "Validated")
                     + " v2 configuration " + snapshot.revision + " with " + snapshot.factions.size() + " factions."));
             send(sender, profile == null ? "V3 access-response profile is absent."

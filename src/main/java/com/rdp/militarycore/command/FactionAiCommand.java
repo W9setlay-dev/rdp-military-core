@@ -77,15 +77,6 @@ final class FactionAiCommand {
                     history.describeEvidence().forEach(row -> send(sender, row));
                     return;
                 }
-                case "config":
-                    if (args.length != 3 || (!"validate".equals(args[2]) && !"reload".equals(args[2]))) {
-                        throw new WrongUsageException("/faction ai config <validate|reload>");
-                    }
-                    boolean reload = "reload".equals(args[2]);
-                    if (reload) requirePermission(sender, 4);
-                    report(sender, runtime.reloadAiConfig(reload).thenApply(config -> config.revision),
-                            reload ? "Activated AI revision" : "Validated AI revision");
-                    return;
                 default:
                     throw new WrongUsageException(USAGE);
             }

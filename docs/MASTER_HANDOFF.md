@@ -8,7 +8,7 @@ Use branch `codex/rdp-military-core-v3-master` in the isolated worktree. Commit 
 
 Build with Java 8 and the pinned inputs listed in the city integration snapshot's `build-args-mcp.txt`. Use the Core development API for compilation and tests. Run the wrapper with those input properties and `test reobfJar`. The reconstructed baseline passed 114 tests. The current suite covers deployment recovery, authored schedules and durable roster loss.
 
-See [deployment and rollback](DEPLOYMENT_RUNBOOK.md) for the staged profile and matched save backup. See [Recurrent Complex sites](RECURRENT_COMPLEX_SITES.md) for slot config and recovery behavior. The diagnostic package contains existing Outpost and HostileOutpost templates and their exact mappings. Those mappings require the matching provider registries and are intended for a disposable world.
+See [configuration and profiles](CONFIGURATION.md) for the supported settings and unified reload. See [deployment and rollback](DEPLOYMENT_RUNBOOK.md) for the staged profile and matched save backup. See [Recurrent Complex sites](RECURRENT_COMPLEX_SITES.md) for slot config and recovery behavior. The diagnostic package contains existing Outpost and HostileOutpost templates and their exact mappings. Those mappings require the matching provider registries and are intended for a disposable world.
 
 The initial RDUC field station uses the diagnostic Outpost. The original Lab military base export is 88 × 114 × 38 blocks and contains 367 tile entities and 54 entity payloads, including native spawners, mines, and vehicles. Commissioning that export requires a prepared layout with verified pads and explicit roster enrollment.
 

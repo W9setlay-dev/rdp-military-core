@@ -57,6 +57,7 @@ public final class SimulationData {
     }
 
     private final DurableSimulationFile file;
+    private final java.util.function.Supplier<ConfigSnapshot> configuration;
     private final Thread owner = Thread.currentThread();
     private State state = new State();
     private String readError;
@@ -66,7 +67,12 @@ public final class SimulationData {
     private boolean writePending;
 
     SimulationData(DurableSimulationFile file) {
+        this(file, () -> null);
+    }
+
+    SimulationData(DurableSimulationFile file, java.util.function.Supplier<ConfigSnapshot> configuration) {
         this.file = file;
+        this.configuration = configuration;
         try {
             NBTTagCompound saved = file.read();
             if (saved == null) {
@@ -755,7 +761,12 @@ public final class SimulationData {
     }
 
     public Standing getStanding(UUID player, String faction) {
-        return state.standings.getOrDefault(standingKey(player, faction), Standing.INITIAL);
+        Standing existing = state.standings.get(standingKey(player, faction));
+        if (existing != null) return existing;
+        ConfigSnapshot snapshot = configuration.get();
+        ConfigSnapshot.Faction defaults = snapshot == null || !faction.startsWith("rdp:")
+                ? null : snapshot.factions.get(faction.substring(4));
+        return defaults == null ? Standing.INITIAL : new Standing(defaults.defaultReputation, defaults.defaultTrust, 0);
     }
 
     public FactionRelation getRelation(String first, String second) {
@@ -1026,11 +1037,12 @@ public final class SimulationData {
     public boolean offersMission(UUID player, Site site, ConfigSnapshot config, String definition, long now) {
         ConfigSnapshot.Mission rules = config.missions.get(definition);
         ConfigSnapshot.Facility facility = config.facilities.get(site.archetype);
-        if (rules == null || facility == null || !MissionContract.supports(rules) || !canOperate(site)
-                || !site.owner.equals("rdp:" + rules.owner) || !rules.siteCategories.contains(facility.category)
-                || getStanding(player, site.owner).reputation < rules.minimumReputation) {
+        if (rules == null || !rules.enabled || facility == null || !MissionContract.supports(rules) || !canOperate(site)
+                || !site.owner.equals("rdp:" + rules.owner) || !rules.siteCategories.contains(facility.category)) {
             return false;
         }
+        Standing standing = getStanding(player, site.owner);
+        if (standing.reputation < rules.minimumReputation || standing.trust < rules.minimumTrust) return false;
         return state.missions.values().stream().noneMatch(mission -> mission.player.equals(player)
                 && ((mission.isOpen() && now < mission.deadline)
                 || (mission.phase == MissionContract.Phase.COMPLETED && mission.site.equals(site.id)

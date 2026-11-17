@@ -23,6 +23,8 @@ public class AiDirectorConfigTest {
         assertTrue(config.roles.get("medic").onDuty(27_000));
         assertFalse(config.roles.get("guard").onDuty(27_000));
         assertEquals(1_500, config.budgetMicros);
+        assertEquals(8, config.evaluationsPerTick);
+        assertEquals(200, config.pathTimeoutTicks);
     }
 
     @Test

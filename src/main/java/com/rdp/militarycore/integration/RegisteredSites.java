@@ -3,6 +3,8 @@ package com.rdp.militarycore.integration;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.config.ConfigSnapshot;
+import com.rdp.militarycore.config.V3Profile.SiteSettings;
+import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import com.rdp.militarycore.integration.RecurrentComplexProvider.Placement;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
@@ -48,6 +50,7 @@ public final class RegisteredSites {
     private final Map<WorldServer, Iterator<net.minecraft.world.chunk.Chunk>> scans = new HashMap<>();
     private final Map<WorldServer, LinkedHashMap<UUID, Placement>> naturalSites = new HashMap<>();
     private final Map<String, int[]> sizes = new HashMap<>();
+    private SiteSettings settings = SiteSettings.DEFAULTS;
     private RcSiteConfig config = new RcSiteConfig();
     private RecurrentComplexProvider provider;
     private String status = "No Recurrent Complex mappings";
@@ -55,8 +58,8 @@ public final class RegisteredSites {
     public RegisteredSites(SimulationRuntime runtime, Path directory) {
         this.runtime = runtime;
         this.path = directory.resolve(RcSiteConfig.FILE);
-        this.deployment = new SiteDeployment(runtime);
-        this.operations = new SiteOperations(runtime, deployment);
+        this.deployment = new SiteDeployment(runtime, () -> settings);
+        this.operations = new SiteOperations(runtime, deployment, () -> settings);
     }
 
     public String status() {
@@ -84,7 +87,8 @@ public final class RegisteredSites {
         return operations.permits(launcher, target);
     }
 
-    public void configure(ConfigSnapshot factions, boolean publish) throws IOException {
+    public void configure(ConfigSnapshot factions, AiDirectorConfig ai, SiteSettings settings,
+                          boolean publish) throws IOException {
         RcSiteConfig candidate;
         try {
             candidate = RcSiteConfig.load(path);
@@ -121,11 +125,11 @@ public final class RegisteredSites {
                     }
                 }
                 for (RcSiteConfig.Slot slot : site.slots) {
-                    String problem = deployment.diagnose(slot);
+                    String problem = diagnose(slot, ai);
                     if (problem != null) candidate.errors.add(site.id + "/" + slot.id + ": " + problem);
                 }
                 site.launches.values().forEach(event -> event.slots.forEach(slot -> {
-                    String problem = deployment.diagnose(slot);
+                    String problem = diagnose(slot, ai);
                     if (problem != null) candidate.errors.add(site.id + "/" + event.id + "/" + slot.id + ": " + problem);
                 }));
                 accepted.put(site.id, size);
@@ -140,7 +144,9 @@ public final class RegisteredSites {
         if (publish) {
             candidate.sites.keySet().retainAll(enabled.keySet());
             candidate.campaign.values().retainAll(enabled.values());
+            this.settings = settings;
             config = candidate;
+            discovery.clear();
             provider = rc;
             sizes.clear();
             sizes.putAll(accepted);
@@ -150,6 +156,13 @@ public final class RegisteredSites {
             deployment.clear();
             status = "RC site mappings " + accepted.size() + ", diagnostics " + candidate.errors.size();
         }
+    }
+
+    private String diagnose(RcSiteConfig.Slot slot, AiDirectorConfig ai) {
+        if (slot.routine != null && !ai.roles.containsKey(slot.role)) {
+            return "Unknown AI routine role " + slot.role;
+        }
+        return deployment.diagnose(slot);
     }
 
     /** First placement of a campaign site. The controller retains its existing action and proof logic. */
@@ -303,7 +316,7 @@ public final class RegisteredSites {
     private void enqueue(World world, ChunkPos pos) {
         if (world instanceof WorldServer) {
             LinkedHashSet<ChunkPos> queue = discovery.computeIfAbsent((WorldServer) world, ignored -> new LinkedHashSet<>());
-            if (queue.size() < 4096) queue.add(pos);
+            if (queue.size() < settings.discoveryQueueLimit) queue.add(pos);
         }
     }
 
@@ -328,7 +341,7 @@ public final class RegisteredSites {
             if (config.sites.values().stream().noneMatch(site -> site.natural)) return;
             LinkedHashMap<UUID, Placement> known = naturalSites.computeIfAbsent(world,
                     ignored -> new LinkedHashMap<>());
-            int budget = Math.min(8, known.size());
+            int budget = Math.min(settings.naturalSitesPerTick, known.size());
             for (int i = 0; i < budget; i++) {
                 Iterator<Map.Entry<UUID, Placement>> next = known.entrySet().iterator();
                 Map.Entry<UUID, Placement> row = next.next();

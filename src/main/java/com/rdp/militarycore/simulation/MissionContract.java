@@ -33,7 +33,7 @@ public final class MissionContract {
     MissionContract(UUID player, SimulationData.Site site, String definition, String revision,
                     ConfigSnapshot.Mission rules, long now) {
         this(UUID.randomUUID(), player, site.id, definition, site.owner, revision, rules.reputationReward,
-                rules.trustReward, rules.creditReward, rules.cooldownTicks, Math.addExact(now, 12_000L),
+                rules.trustReward, rules.creditReward, rules.cooldownTicks, Math.addExact(now, rules.deadlineTicks),
                 now, Phase.ACCEPTED);
     }
 

@@ -57,7 +57,7 @@ public final class ActorTaskArbiter {
     }
 
     public void tick(SimulationData data, AiDirectorConfig config, long tick) {
-        int count = Math.min(rotation.size(), 8);
+        int count = Math.min(rotation.size(), config == null ? 8 : config.evaluationsPerTick);
         long budget = (config == null ? 1_500 : config.budgetMicros) * 1_000L;
         long started = System.nanoTime();
         boolean attemptedPath = false;
@@ -148,7 +148,7 @@ public final class ActorTaskArbiter {
                 && nav.getPath() != null && !nav.noPath()) {
             actor.path = nav.getPath();
             actor.target = anchor;
-            actor.deadline = tick + 200;
+            actor.deadline = tick + config.pathTimeoutTicks;
             actor.dimension = entity.dimension;
             activePaths.merge(actor.dimension, 1, Integer::sum);
             actor.reason = "TRAVELING " + phase + " " + anchor;

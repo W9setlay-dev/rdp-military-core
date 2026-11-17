@@ -87,6 +87,9 @@ public final class ConfigSnapshot {
         public final String owner;
         public final String type;
         public final int minimumReputation;
+        public final int minimumTrust;
+        public final int deadlineTicks;
+        public final boolean enabled;
         public final List<String> siteCategories;
         public final List<String> objectives;
         public final int reputationReward;
@@ -94,11 +97,15 @@ public final class ConfigSnapshot {
         public final int creditReward;
         public final int cooldownTicks;
 
-        Mission(String owner, String type, int minimumReputation, List<String> siteCategories,
+        Mission(String owner, String type, int minimumReputation, int minimumTrust, int deadlineTicks,
+                boolean enabled, List<String> siteCategories,
                 List<String> objectives, int reputationReward, int trustReward, int creditReward, int cooldownTicks) {
             this.owner = owner;
             this.type = type;
             this.minimumReputation = minimumReputation;
+            this.minimumTrust = minimumTrust;
+            this.deadlineTicks = deadlineTicks;
+            this.enabled = enabled;
             this.siteCategories = Collections.unmodifiableList(new ArrayList<>(siteCategories));
             this.objectives = Collections.unmodifiableList(new ArrayList<>(objectives));
             this.reputationReward = reputationReward;

@@ -2,5 +2,15 @@
   "schema_version": 3,
   "profile": "debug-fixture",
   "notice_cooldown_ticks": 100,
-  "notice_lifetime_ticks": 50
+  "notice_lifetime_ticks": 50,
+  "sites": {
+    "natural_sites_per_tick": 8,
+    "discovery_queue_limit": 4096,
+    "spawn_retry_ticks": 20,
+    "launch_window_ticks": 1200,
+    "report_recipient_limit": 16,
+    "cross_site_reports": true,
+    "manual_launches": true,
+    "native_defense": true
+  }
 }

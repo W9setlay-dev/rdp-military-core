@@ -179,7 +179,10 @@ public final class V2ConfigLoader {
             }
             JsonObject rewards = row.getAsJsonObject("rewards");
             result.put(entry.getKey(), new ConfigSnapshot.Mission(reference(row, "owner", factions),
-                    id(requiredString(row, "type")), integer(row, "minReputation", -100, 100), allowed, objectives,
+                    id(requiredString(row, "type")), integer(row, "minReputation", -100, 100),
+                    row.has("minTrust") ? integer(row, "minTrust", -100, 100) : -100,
+                    row.has("deadlineTicks") ? integer(row, "deadlineTicks", 1, 144_000) : 12_000,
+                    !row.has("enabled") || row.get("enabled").getAsBoolean(), allowed, objectives,
                     integer(rewards, "reputation", -100, 100), integer(rewards, "trust", -100, 100),
                     integer(rewards, "resourceCredits", 0, Integer.MAX_VALUE),
                     integer(row, "cooldownTicks", 0, 144_000)));
@@ -491,6 +494,8 @@ public final class V2ConfigLoader {
 
     private static boolean optional(String path, String key) {
         return "$comment".equals(key)
+                || path.equals("missions.json.missionDefinitions[]")
+                && ("minTrust".equals(key) || "deadlineTicks".equals(key) || "enabled".equals(key))
                 || path.equals("structures.json.bindings[]") && "requireExplicitWorldgenCallbackOrMarker".equals(key);
     }
 

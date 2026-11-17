@@ -3,6 +3,7 @@ package com.rdp.militarycore.integration;
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
+import com.rdp.militarycore.config.V3Profile.SiteSettings;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
@@ -26,6 +27,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** Spawns finite, explicitly enrolled entities from a committed site placement. */
 final class SiteDeployment {
@@ -35,13 +37,17 @@ final class SiteDeployment {
             org.apache.logging.log4j.LogManager.getLogger("rdp_military_registered_sites");
     private static final UUID CONFIG_OPERATOR = RegisteredSites.uuid("rdp:registered_site_config");
     private final SimulationRuntime runtime;
+    private final Supplier<SiteSettings> settings;
     private final Map<UUID, Entity> liveVehicles = new HashMap<>();
     private final Map<UUID, Radio> radios = new HashMap<>();
     private final Map<WorldServer, Map<UUID, Long>> attempts = new HashMap<>();
     private final Set<UUID> authorizedSpawns = new HashSet<>();
     private String lastStatus = "";
 
-    SiteDeployment(SimulationRuntime runtime) { this.runtime = runtime; }
+    SiteDeployment(SimulationRuntime runtime, Supplier<SiteSettings> settings) {
+        this.runtime = runtime;
+        this.settings = settings;
+    }
 
     String status() { return lastStatus; }
 
@@ -126,7 +132,7 @@ final class SiteDeployment {
             long now = world.getTotalWorldTime();
             Map<UUID, Long> next = attempts.computeIfAbsent(world, ignored -> new HashMap<>());
             if (now < next.getOrDefault(id, 0L)) return false;
-            next.put(id, now + 20);
+            next.put(id, now + settings.get().spawnRetryTicks);
             BlockPos pos = provider.position(placement, slot.offset, size);
             if (!world.isBlockLoaded(pos) || !site.bounds.contains(pos)) return false;
             String problem = diagnose(slot);
@@ -239,6 +245,8 @@ final class SiteDeployment {
     }
 
     void report(WorldServer world, EntityLiving witness, Entity source) {
+        SiteSettings policy = settings.get();
+        if (policy.reportRecipientLimit == 0) return;
         SimulationData.Asset actor = activeTechguns(witness);
         Radio radio = actor == null ? null : radios.get(actor.siteId);
         if (radio == null || source == null || source.world != world || !witness.canEntityBeSeen(source)) return;
@@ -246,7 +254,7 @@ final class SiteDeployment {
         if (sourceAsset != null && actor.owner.equals(sourceAsset.owner)) return;
         long now = world.getTotalWorldTime();
         int range = radio.mapping.reportRange;
-        boolean linked = radio.powered(world);
+        boolean linked = policy.crossSiteReports && radio.powered(world);
         int delivered = 0;
         for (EntityLiving other : world.getEntities(EntityLiving.class, entity -> entity != null && entity != witness
                 && entity.isEntityAlive() && entity.getClass().getName().startsWith("techguns.entities.npcs."))) {
@@ -254,12 +262,14 @@ final class SiteDeployment {
             if (recipient == null || !actor.owner.equals(recipient.owner)) continue;
             Radio destination = radios.get(recipient.siteId);
             if (destination == null) continue;
-            boolean local = actor.siteId.equals(recipient.siteId) && other.getDistanceSq(witness) <= range * range;
-            if (!local && !(linked && radio.mapping.link.equals(destination.mapping.link)
-                    && destination.powered(world))) continue;
+            if (actor.siteId.equals(recipient.siteId)) {
+                if (other.getDistanceSq(witness) > range * range) continue;
+            } else if (!linked || !radio.mapping.link.equals(destination.mapping.link) || !destination.powered(world)) {
+                continue;
+            }
             runtime.receiveActorReport(other.getUniqueID(), source.getUniqueID(), source.getPosition(),
                     now + Math.min(radio.mapping.reportTicks, destination.mapping.reportTicks));
-            if (++delivered >= 16) break;
+            if (++delivered >= policy.reportRecipientLimit) break;
         }
     }
 

@@ -174,14 +174,37 @@ if ($manifest.profiles) {
     if ($profileHash -ne $match[0].sha256) { throw "Invalid profile hash: $profileSource" }
     $document = Get-Content -LiteralPath $profileSource -Raw | ConvertFrom-Json
     $expectedFields = @('schema_version','profile','notice_cooldown_ticks','notice_lifetime_ticks')
-    if (@($document.PSObject.Properties.Name).Count -ne $expectedFields.Count -or
-        @($document.PSObject.Properties.Name | Where-Object { $_ -cnotin $expectedFields }).Count -or
+    $allowedFields = $expectedFields + 'sites'
+    if (@($expectedFields | Where-Object { $_ -cnotin $document.PSObject.Properties.Name }).Count -or
+        @($document.PSObject.Properties.Name | Where-Object { $_ -cnotin $allowedFields }).Count -or
         $document.schema_version -ne 3 -or $document.profile -cne $Profile -or
         ($document.notice_cooldown_ticks -isnot [int] -and $document.notice_cooldown_ticks -isnot [long]) -or
         ($document.notice_lifetime_ticks -isnot [int] -and $document.notice_lifetime_ticks -isnot [long]) -or
         $document.notice_cooldown_ticks -lt 20 -or $document.notice_cooldown_ticks -gt 72000 -or
         $document.notice_lifetime_ticks -lt 10 -or $document.notice_lifetime_ticks -gt $document.notice_cooldown_ticks) {
         throw "Invalid V3 profile $Profile"
+    }
+    if ('sites' -cin $document.PSObject.Properties.Name) {
+        if ($document.sites -isnot [pscustomobject]) { throw "Expected sites object in $Profile" }
+        $siteRanges = @{
+            natural_sites_per_tick = @(1,32)
+            discovery_queue_limit = @(4,4096)
+            spawn_retry_ticks = @(1,1200)
+            launch_window_ticks = @(20,72000)
+            report_recipient_limit = @(0,32)
+        }
+        $siteFlags = @('cross_site_reports','manual_launches','native_defense')
+        foreach ($setting in $document.sites.PSObject.Properties) {
+            if ($setting.Name -cin $siteRanges.Keys) {
+                $range = $siteRanges[$setting.Name]
+                if (($setting.Value -isnot [int] -and $setting.Value -isnot [long]) -or
+                        $setting.Value -lt $range[0] -or $setting.Value -gt $range[1]) {
+                    throw "Invalid $($setting.Name) in $Profile"
+                }
+            } elseif ($setting.Name -cnotin $siteFlags -or $setting.Value -isnot [bool]) {
+                throw "Invalid site setting $($setting.Name) in $Profile"
+            }
+        }
     }
     $previousProfile = if (Test-Path -LiteralPath $profileDestination) {
         (Get-FileHash -LiteralPath $profileDestination).Hash

@@ -21,14 +21,18 @@ public final class AiDirectorConfig {
     public final int intervalTicks;
     public final int actorsPerDimension;
     public final int budgetMicros;
+    public final int evaluationsPerTick;
+    public final int pathTimeoutTicks;
     public final Map<String, Shift> roles;
 
     private AiDirectorConfig(String revision, int intervalTicks, int actorsPerDimension, int budgetMicros,
-                             Map<String, Shift> roles) {
+                             int evaluationsPerTick, int pathTimeoutTicks, Map<String, Shift> roles) {
         this.revision = revision;
         this.intervalTicks = intervalTicks;
         this.actorsPerDimension = actorsPerDimension;
         this.budgetMicros = budgetMicros;
+        this.evaluationsPerTick = evaluationsPerTick;
+        this.pathTimeoutTicks = pathTimeoutTicks;
         this.roles = Collections.unmodifiableMap(roles);
     }
 
@@ -36,9 +40,16 @@ public final class AiDirectorConfig {
         Path path = directory.resolve(FILE);
         byte[] bytes = Files.exists(path) ? StrictJson.readBytes(path) : defaults();
         JsonObject root = StrictJson.parseObject(bytes, path.toString());
-        if (root.entrySet().size() != 6 || !root.has("profile") || !root.get("profile").isJsonPrimitive()
+        for (Map.Entry<String, JsonElement> field : root.entrySet()) {
+            if (!java.util.Arrays.asList("schemaVersion", "profile", "evaluationIntervalTicks",
+                    "maxNativeActorsPerDimension", "tickBudgetMicros", "roles", "evaluationsPerTick",
+                    "pathTimeoutTicks").contains(field.getKey())) {
+                throw new IOException("Unknown director setting " + field.getKey());
+            }
+        }
+        if (!root.has("profile") || !root.get("profile").isJsonPrimitive()
                 || !root.getAsJsonPrimitive("profile").isString()
-                || !"balanced_post_harvest".equals(root.get("profile").getAsString())) {
+                || !root.get("profile").getAsString().matches("[a-z][a-z0-9_-]{0,47}")) {
             throw new IOException("Invalid director settings or unknown profile");
         }
         integer(root, "schemaVersion", 1, 1);
@@ -60,7 +71,9 @@ public final class AiDirectorConfig {
             roles.put(entry.getKey(), new Shift(integer(row, "dutyStart", 0, 23_999),
                     integer(row, "dutyDuration", 1, 23_999)));
         }
-        return new AiDirectorConfig(hash(bytes), interval, cap, budget, roles);
+        int evaluations = root.has("evaluationsPerTick") ? integer(root, "evaluationsPerTick", 1, 32) : 8;
+        int timeout = root.has("pathTimeoutTicks") ? integer(root, "pathTimeoutTicks", 20, 1200) : 200;
+        return new AiDirectorConfig(hash(bytes), interval, cap, budget, evaluations, timeout, roles);
     }
 
     private static int integer(JsonObject row, String field, int min, int max) throws IOException {

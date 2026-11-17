@@ -17,12 +17,14 @@ public final class V3Profile {
     public final String revision;
     public final int noticeCooldown;
     public final int noticeLifetime;
+    public final SiteSettings sites;
 
-    private V3Profile(String name, String revision, int noticeCooldown, int noticeLifetime) {
+    private V3Profile(String name, String revision, int noticeCooldown, int noticeLifetime, SiteSettings sites) {
         this.name = name;
         this.revision = revision;
         this.noticeCooldown = noticeCooldown;
         this.noticeLifetime = noticeLifetime;
+        this.sites = sites;
     }
 
     public static V3Profile load(Path file) throws IOException {
@@ -32,18 +34,74 @@ public final class V3Profile {
         Set<String> keys = new java.util.HashSet<>(java.util.Arrays.asList(
                 "schema_version", "profile", "notice_cooldown_ticks", "notice_lifetime_ticks"));
         for (java.util.Map.Entry<String, JsonElement> entry : document.entrySet()) {
+            if ("sites".equals(entry.getKey())) continue;
             if (!keys.remove(entry.getKey())) throw new IOException("Unknown V3 profile field " + entry.getKey());
         }
         if (!keys.isEmpty()) throw new IOException("Missing V3 profile fields " + keys);
         integer(document, "schema_version", 3, 3);
         JsonElement profile = document.get("profile");
         if (!profile.isJsonPrimitive() || !profile.getAsJsonPrimitive().isString()
-                || !profile.getAsString().matches("balanced-post-harvest|hardcore-ongoing-collapse|story|debug-fixture|minimal-safe")) {
+                || !profile.getAsString().matches("[a-z][a-z0-9-]{0,47}")) {
             throw new IOException("Unknown V3 profile");
         }
         int cooldown = integer(document, "notice_cooldown_ticks", 20, 72000);
         int lifetime = integer(document, "notice_lifetime_ticks", 10, cooldown);
-        return new V3Profile(profile.getAsString(), hash(bytes), cooldown, lifetime);
+        JsonElement settings = document.get("sites");
+        if (settings != null && !settings.isJsonObject()) throw new IOException("Expected sites object");
+        return new V3Profile(profile.getAsString(), hash(bytes), cooldown, lifetime,
+                settings == null ? SiteSettings.DEFAULTS : new SiteSettings(settings.getAsJsonObject()));
+    }
+
+    public static final class SiteSettings {
+        public static final SiteSettings DEFAULTS = defaults();
+        public final int naturalSitesPerTick;
+        public final int discoveryQueueLimit;
+        public final int spawnRetryTicks;
+        public final int launchWindowTicks;
+        public final int reportRecipientLimit;
+        public final boolean crossSiteReports;
+        public final boolean manualLaunches;
+        public final boolean nativeDefense;
+
+        private SiteSettings(JsonObject settings) throws IOException {
+            for (java.util.Map.Entry<String, JsonElement> entry : settings.entrySet()) {
+                String key = entry.getKey();
+                if (!java.util.Arrays.asList("natural_sites_per_tick", "discovery_queue_limit",
+                        "spawn_retry_ticks", "launch_window_ticks", "report_recipient_limit",
+                        "cross_site_reports", "manual_launches", "native_defense").contains(key)) {
+                    throw new IOException("Unknown V3 sites setting " + key);
+                }
+            }
+            naturalSitesPerTick = setting(settings, "natural_sites_per_tick", 8, 1, 32);
+            discoveryQueueLimit = setting(settings, "discovery_queue_limit", 4096, 4, 4096);
+            spawnRetryTicks = setting(settings, "spawn_retry_ticks", 20, 1, 1200);
+            launchWindowTicks = setting(settings, "launch_window_ticks", 600, 20, 72000);
+            reportRecipientLimit = setting(settings, "report_recipient_limit", 16, 0, 32);
+            crossSiteReports = flag(settings, "cross_site_reports");
+            manualLaunches = flag(settings, "manual_launches");
+            nativeDefense = flag(settings, "native_defense");
+        }
+
+        private static SiteSettings defaults() {
+            try {
+                return new SiteSettings(new JsonObject());
+            } catch (IOException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+
+        private static int setting(JsonObject row, String key, int fallback, int low, int high) throws IOException {
+            return row.has(key) ? integer(row, key, low, high) : fallback;
+        }
+
+        private static boolean flag(JsonObject row, String key) throws IOException {
+            JsonElement value = row.get(key);
+            if (value == null) return true;
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+                throw new IOException(key + " must be a boolean");
+            }
+            return value.getAsBoolean();
+        }
     }
 
     private static int integer(JsonObject document, String key, int low, int high) throws IOException {

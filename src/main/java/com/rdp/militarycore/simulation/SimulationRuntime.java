@@ -50,7 +50,6 @@ public final class SimulationRuntime {
     private final MinecraftServer server;
     private SimulationData data;
     private final V2ConfigLoader config;
-    private final java.nio.file.Path aiConfigPath;
     private final ActorTaskArbiter actorTasks = new ActorTaskArbiter();
     private AiDirectorConfig aiConfig;
     private final StructurePlacementBridge placement;
@@ -74,30 +73,16 @@ public final class SimulationRuntime {
     public SimulationRuntime(MinecraftServer server, V2ConfigLoader config, java.nio.file.Path aiConfigPath) {
         this.server = server;
         this.config = config;
-        this.aiConfigPath = aiConfigPath;
         placement = new StructurePlacementBridge();
         registeredSites = new RegisteredSites(this, aiConfigPath.getParent());
         java.nio.file.Path rewriter = ProviderArchive.sourceOf("rdpchunkrewriter");
         repairProvider = CompletableFuture.supplyAsync(() -> ProviderArchive.matches(rewriter,
                 "0012990e0a9f27059012259718005cf3328af68cf4599a3f1f728421a5a2317d"), writer);
-        reloadAiConfig(true).whenComplete((loaded, failure) -> {
-            if (failure == null) LOGGER.info("Loaded military AI config revision {}", loaded.revision);
-            else LOGGER.error("Failed to load military AI config. Routines disabled until valid reload.", failure);
-        });
     }
 
-    public CompletableFuture<AiDirectorConfig> reloadAiConfig(boolean publish) {
-        return CompletableFuture.supplyAsync(() -> {
-            try {
-                return AiDirectorConfig.load(aiConfigPath);
-            } catch (java.io.IOException failure) {
-                throw new java.util.concurrent.CompletionException(failure);
-            }
-        }, writer).handleAsync((candidate, failure) -> {
-            if (failure != null) throw new java.util.concurrent.CompletionException(failure);
-            if (publish) aiConfig = candidate;
-            return candidate;
-        }, acknowledgments::add);
+    public void publishAiConfig(AiDirectorConfig candidate) {
+        requireServerThread();
+        aiConfig = candidate;
     }
 
     public boolean isRepairProviderVerified() {
@@ -268,7 +253,7 @@ public final class SimulationRuntime {
         if (data == null && belongsToServer(event.getWorld())
                 && event.getWorld().provider.getDimension() == 0) {
             data = new SimulationData(new DurableSimulationFile(
-                    event.getWorld().getSaveHandler().getWorldDirectory().toPath()));
+                    event.getWorld().getSaveHandler().getWorldDirectory().toPath()), config::current);
             if (data.getReadError() == null) {
                 LOGGER.info("Opened military simulation before overworld chunk loading");
             }

@@ -14,6 +14,7 @@ import com.rdp.militarycore.campaign.OldFactory;
 import com.rdp.militarycore.campaign.RducRelay;
 import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.config.ConfigSnapshot;
+import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import com.rdp.militarycore.config.V3Profile;
 import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.handler.SiteAuthorization;
@@ -104,7 +105,6 @@ public final class FactionCore {
         PROXY.registerRenderers();
         File eventDirectory = JsonEventScheduler.getEventsDirectory(
                 event.getModConfigurationDirectory());
-        v2Config = new V2ConfigLoader(eventDirectory.getParentFile().toPath().resolve("v2"));
         v3ProfilePath = eventDirectory.getParentFile().toPath().resolve("v3").resolve("profile.json");
         try {
             JsonEventScheduler.installDefaultFiles(eventDirectory);
@@ -128,6 +128,7 @@ public final class FactionCore {
 
     @Mod.EventHandler
     public void serverAboutToStart(FMLServerAboutToStartEvent event) {
+        v2Config = new V2ConfigLoader(v3ProfilePath.getParent().resolveSibling("v2"));
         simulation = new SimulationRuntime(event.getServer(), v2Config,
                 v3ProfilePath.getParent().resolve("ai"));
         MinecraftForge.EVENT_BUS.register(simulation);
@@ -138,14 +139,12 @@ public final class FactionCore {
     public void serverStarting(FMLServerStartingEvent event) {
         v3Profile = null;
         try {
-            publishV3Profile(readV3Profile());
-        } catch (IOException error) {
-            LOGGER.error("Military V3 profile rejected", error);
-        }
-        try {
-            ConfigSnapshot snapshot = v2Config.reload();
-            LOGGER.info("Loaded military v2 config revision {}", snapshot.revision);
-            simulation.registeredSites().configure(snapshot, true);
+            V3Profile profile = readV3Profile();
+            ConfigSnapshot snapshot = v2Config.validate();
+            AiDirectorConfig ai = readAiConfiguration();
+            applyConfiguration(snapshot, profile, ai, true);
+            LOGGER.info("Loaded military configuration {}, AI {}, {}", snapshot.revision, ai.revision,
+                    simulation.registeredSites().status());
         } catch (IOException error) {
             LOGGER.error("Military site or faction configuration rejected. Review config/rdp-military-core.", error);
         }
@@ -257,7 +256,22 @@ public final class FactionCore {
         return V3Profile.load(v3ProfilePath);
     }
 
-    public void publishV3Profile(V3Profile profile) {
+    public AiDirectorConfig readAiConfiguration() throws IOException {
+        return AiDirectorConfig.load(v3ProfilePath.getParent().resolve("ai"));
+    }
+
+    public void applyConfiguration(ConfigSnapshot snapshot, V3Profile profile, AiDirectorConfig ai,
+                                   boolean publish) throws IOException {
+        simulation.registeredSites().configure(snapshot, ai,
+                profile == null ? V3Profile.SiteSettings.DEFAULTS : profile.sites, publish);
+        if (publish) {
+            v2Config.publish(snapshot);
+            publishV3Profile(profile);
+            simulation.publishAiConfig(ai);
+        }
+    }
+
+    private void publishV3Profile(V3Profile profile) {
         v3Profile = profile;
         if (profile != null) LOGGER.info("Loaded Military V3 profile {} revision {}", profile.name, profile.revision);
     }

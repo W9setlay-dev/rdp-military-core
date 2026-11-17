@@ -33,6 +33,7 @@ final class RcSiteConfig {
         RcSiteConfig config = new RcSiteConfig();
         if (!Files.exists(path)) return config;
         JsonObject root = StrictJson.parseObject(StrictJson.readBytes(path), path.toString());
+        checkFields(root, "version", "sites");
         if (integer(root.get("version")) != 1 || !root.has("sites") || !root.get("sites").isJsonArray()
                 || root.getAsJsonArray("sites").size() > 128) {
             throw new IOException("Expected version 1 and at most 128 sites in " + path);
@@ -78,12 +79,16 @@ final class RcSiteConfig {
         final String link;
 
         Site(JsonObject row) {
+            checkFields(row, "id", "faction", "facility", "campaign", "natural", "dimensions", "anchors",
+                    "techguns", "wartech", "launches", "defense", "reports");
             id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
             faction = string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}");
             archetype = string(row, "facility", "[a-z][a-z0-9_]{0,47}");
             campaign = row.has("campaign") ? string(row, "campaign", "rdp\\.site\\.[a-z_]+") : "";
             natural = bool(row, "natural");
-            for (JsonElement dimension : row.getAsJsonArray("dimensions")) dimensions.add(integer(dimension));
+            for (JsonElement dimension : row.getAsJsonArray("dimensions")) {
+                if (!dimensions.add(integer(dimension))) throw new IllegalArgumentException("Duplicate dimension");
+            }
             if (dimensions.isEmpty() || dimensions.size() > 32 || (!natural && campaign.isEmpty())) {
                 throw new IllegalArgumentException("Specify dimensions and at least one placement source");
             }
@@ -122,6 +127,7 @@ final class RcSiteConfig {
             }
             defense = row.has("defense") ? new Defense(row.getAsJsonObject("defense"), slots) : null;
             JsonObject reports = row.has("reports") ? row.getAsJsonObject("reports") : new JsonObject();
+            checkFields(reports, "range", "ticks", "link");
             reportRange = bounded(reports, "range", 0, 64);
             reportTicks = bounded(reports, "ticks", reportRange == 0 ? 0 : 200, 1200);
             link = reports.has("link") ? string(reports, "link", "[a-z0-9_.-]{1,48}") : "";
@@ -155,6 +161,9 @@ final class RcSiteConfig {
         }
 
         Slot(JsonObject row, boolean vehicle, boolean drone) {
+            if (drone) checkFields(row, "id", "offset", "facing", "waypoint");
+            else if (vehicle) checkFields(row, "id", "type", "offset", "facing", "initialPower", "interceptors", "routine");
+            else checkFields(row, "id", "type", "role", "offset", "facing", "routine");
             this.vehicle = vehicle || drone;
             waypoint = drone ? position(row.get("waypoint")) : null;
             id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
@@ -193,6 +202,7 @@ final class RcSiteConfig {
         final Set<String> pads = new LinkedHashSet<>();
 
         Defense(JsonObject row, List<Slot> slots) {
+            checkFields(row, "network", "territoryRadius", "linkRange", "pads");
             network = string(row, "network", "[a-z][a-z0-9_]{0,31}");
             territoryRadius = bounded(row, "territoryRadius", 0, 512);
             linkRange = positive(row, "linkRange", 512, 1024);
@@ -213,15 +223,18 @@ final class RcSiteConfig {
         final int radius;
         final int maxWaves;
         final int cooldown;
+        final int windowTicks;
         final List<Slot> slots = new ArrayList<>();
         final String signature;
 
         Launch(JsonObject row) {
+            checkFields(row, "id", "trigger", "radius", "maxWaves", "cooldownTicks", "windowTicks", "troops", "drones");
             id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
             intrusion = "intrusion".equals(string(row, "trigger", "manual|intrusion"));
             radius = positive(row, "radius", 64, 128);
             maxWaves = positive(row, "maxWaves", 1, 16);
             cooldown = positive(row, "cooldownTicks", 1200, 72000);
+            windowTicks = row.has("windowTicks") ? positive(row, "windowTicks", 600, 72000) : 0;
             Set<String> ids = new LinkedHashSet<>();
             for (String kind : new String[]{"troops", "drones"}) {
                 if (!row.has(kind)) continue;
@@ -233,6 +246,16 @@ final class RcSiteConfig {
             }
             if (slots.isEmpty() || slots.size() > 8) throw new IllegalArgumentException("Launch events need 1 to 8 slots");
             signature = RegisteredSites.uuid(row.toString()).toString();
+        }
+    }
+
+    private static void checkFields(JsonObject row, String... allowed) {
+        for (Map.Entry<String, JsonElement> entry : row.entrySet()) {
+            if ("$comment".equals(entry.getKey())) {
+                string(row, "$comment", "(?s).*");
+            } else if (!java.util.Arrays.asList(allowed).contains(entry.getKey())) {
+                throw new IllegalArgumentException("Unknown RC setting " + entry.getKey());
+            }
         }
     }
 

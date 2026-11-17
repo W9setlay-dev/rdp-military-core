@@ -2,6 +2,7 @@ package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.claims.SiteAction;
+import com.rdp.militarycore.config.V3Profile.SiteSettings;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.simulation.SimulationData;
@@ -19,16 +20,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** Runs finite launch events and authorizes native WarTech engagements for registered sites. */
 final class SiteOperations {
     private final SimulationRuntime runtime;
     private final SiteDeployment deployment;
+    private final Supplier<SiteSettings> settings;
     private final Map<UUID, ActiveSite> active = new HashMap<>();
 
-    SiteOperations(SimulationRuntime runtime, SiteDeployment deployment) {
+    SiteOperations(SimulationRuntime runtime, SiteDeployment deployment, Supplier<SiteSettings> settings) {
         this.runtime = runtime;
         this.deployment = deployment;
+        this.settings = settings;
     }
 
     void clear() { active.clear(); }
@@ -50,7 +54,7 @@ final class SiteOperations {
             active.put(site.id, point);
         }
         point.seen = world.getTotalWorldTime();
-        if (mapping.defense != null && point.seen >= point.nextDefense) {
+        if (settings.get().nativeDefense && mapping.defense != null && point.seen >= point.nextDefense) {
             point.nextDefense = point.seen + 20;
             configureDefense(point, provider, placement, size);
         }
@@ -60,7 +64,8 @@ final class SiteOperations {
         for (RcSiteConfig.Launch event : mapping.launches.values()) {
             NBTTagCompound entry = journal.operation(site.id, event.id, false);
             if (entry.getLong("Until") > now) {
-                if (!event.signature.equals(entry.getString("Config")) || !stillAuthorized(point, entry)) {
+                if (!settings.get().manualLaunches || !event.signature.equals(entry.getString("Config"))
+                        || !stillAuthorized(point, entry)) {
                     entry.setLong("Until", 0);
                     journal.markDirty();
                     continue;
@@ -81,6 +86,7 @@ final class SiteOperations {
     }
 
     String command(WorldServer world, String selector, String name, EntityPlayer player, boolean admin) {
+        if (!settings.get().manualLaunches) return "Manual launches disabled by the active profile.";
         if (selector.matches("rdp:[a-z][a-z0-9_]{0,47}")) {
             List<ActiveSite> points = new ArrayList<>();
             for (ActiveSite point : active.values()) {
@@ -152,7 +158,8 @@ final class SiteOperations {
         long now = point.world.getTotalWorldTime();
         entry.setInteger("Wave", entry.getInteger("Wave") + 1);
         entry.setLong("Next", now + event.cooldown);
-        entry.setLong("Until", now + 600);
+        int window = event.windowTicks == 0 ? settings.get().launchWindowTicks : event.windowTicks;
+        entry.setLong("Until", now + window);
         entry.setString("Config", event.signature);
         entry.setBoolean("OperatorApproved", admin);
         if (!admin) entry.setUniqueId("RequestedBy", player.getUniqueID());
@@ -193,7 +200,7 @@ final class SiteOperations {
     }
 
     boolean permits(Entity vehicle, Entity target) {
-        if (!(vehicle.world instanceof WorldServer) || target == null || target.world != vehicle.world
+        if (!settings.get().nativeDefense || !(vehicle.world instanceof WorldServer) || target == null || target.world != vehicle.world
                 || target.isDead || vehicle.isBeingRidden()) return false;
         WorldServer world = (WorldServer) vehicle.world;
         SimulationData.Asset asset = runtime.activeAsset(vehicle);

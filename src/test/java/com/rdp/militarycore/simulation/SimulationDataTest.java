@@ -455,6 +455,22 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void factionDefaultsApplyUntilStandingIsRecorded() throws IOException {
+        V2ConfigLoader config = new V2ConfigLoader(world.newFolder("profile").toPath());
+        config.reload();
+        SimulationData data = new SimulationData(file(), config::current);
+        UUID chaosSite = UUID.randomUUID();
+        data.registerSite(new SimulationData.Site(chaosSite,
+                new SiteBounds(0, new BlockPos(32, 1, 32), new BlockPos(47, 20, 47)),
+                "rpuc_manufacturing", "rdp:chaos_insurgency", 0));
+        assertEquals(-30, data.getStanding(player, "rdp:chaos_insurgency").trust);
+        data.completeContract(UUID.randomUUID(), player, chaosSite, "rdp:chaos_insurgency", 0, 4, 7, 0);
+        SimulationData reopened = new SimulationData(file(), config::current);
+        assertEquals(-26, reopened.getStanding(player, "rdp:chaos_insurgency").reputation);
+        assertEquals(-23, reopened.getStanding(player, "rdp:chaos_insurgency").trust);
+    }
+
+    @Test
     public void inspectionResumesAndSettlesPinnedRewardsOnce() throws IOException {
         Path profile = world.newFolder("profile").toPath();
         V2ConfigLoader loader = new V2ConfigLoader(profile);
@@ -475,10 +491,15 @@ public class SimulationDataTest {
                 "docs/rdp-military-core-v2/config/rdp-military-core/missions.json")),
                 java.nio.charset.StandardCharsets.UTF_8);
         Files.write(profile.resolve("missions.json"), source.replace("\"resourceCredits\": 3", "\"resourceCredits\": 77")
+                .replace("\"deadlineTicks\": 12000", "\"deadlineTicks\": 25")
+                .replace("\"minTrust\": -100", "\"minTrust\": 30")
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        assertEquals(77, loader.reload().missions.get("rpuc_site_inspection").creditReward);
+        ConfigSnapshot updated = loader.reload();
+        assertEquals(77, updated.missions.get("rpuc_site_inspection").creditReward);
+        assertEquals(25, updated.missions.get("rpuc_site_inspection").deadlineTicks);
         data = open();
         assertEquals(accepted.id, data.currentMission(player).id);
+        assertEquals(12_010, data.currentMission(player).deadline);
         assertEquals(MissionContract.Phase.INSPECTED, data.currentMission(player).phase);
         assertEquals(MissionContract.Phase.COMPLETED,
                 data.progressMission(player, site, 14, MissionContract.Phase.COMPLETED).phase);
@@ -487,6 +508,7 @@ public class SimulationDataTest {
         assertEquals(3, data.getStanding(player, "rdp:rpuc").credits);
         assertFalse(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 15));
         assertTrue(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 12_014));
+        assertFalse(data.offersMission(player, data.getSite(site), updated, "rpuc_site_inspection", 12_014));
     }
 
     @Test

@@ -4,6 +4,8 @@
   "evaluationIntervalTicks": 20,
   "maxNativeActorsPerDimension": 32,
   "tickBudgetMicros": 1500,
+  "evaluationsPerTick": 8,
+  "pathTimeoutTicks": 200,
   "roles": {
     "guard": {"dutyStart": 12000, "dutyDuration": 12000},
     "engineer": {"dutyStart": 1000, "dutyDuration": 10000},
