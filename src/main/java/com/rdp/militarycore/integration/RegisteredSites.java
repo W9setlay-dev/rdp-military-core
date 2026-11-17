@@ -46,6 +46,7 @@ public final class RegisteredSites {
     private final Path path;
     private final SiteDeployment deployment;
     private final SiteOperations operations;
+    private final NuclearEscalation nuclear;
     private final Map<WorldServer, LinkedHashSet<ChunkPos>> discovery = new HashMap<>();
     private final Map<WorldServer, Iterator<net.minecraft.world.chunk.Chunk>> scans = new HashMap<>();
     private final Map<WorldServer, LinkedHashMap<UUID, Placement>> naturalSites = new HashMap<>();
@@ -60,6 +61,7 @@ public final class RegisteredSites {
         this.path = directory.resolve(RcSiteConfig.FILE);
         this.deployment = new SiteDeployment(runtime, () -> settings);
         this.operations = new SiteOperations(runtime, deployment, () -> settings);
+        this.nuclear = new NuclearEscalation(runtime);
     }
 
     public String status() {
@@ -69,6 +71,17 @@ public final class RegisteredSites {
     public String launch(WorldServer world, String site, String event,
                          net.minecraft.entity.player.EntityPlayer player, boolean admin) {
         return operations.command(world, site, event, player, admin);
+    }
+
+    public String nuclear(WorldServer world, UUID origin, UUID target, net.minecraft.command.ICommandSender sender) {
+        if (target == null) return nuclear.status(world, origin);
+        if (!settings.nuclearEscalation) return "Nuclear escalation is disabled by the active profile.";
+        return nuclear.launch(world, origin, target, sender);
+    }
+
+    @SubscribeEvent
+    public void onNuclearMissileJoin(net.minecraftforge.event.entity.EntityJoinWorldEvent event) {
+        nuclear.observe(event.getEntity());
     }
 
     public boolean permitsTroopTarget(net.minecraft.entity.Entity troop, net.minecraft.entity.Entity target) {
@@ -112,6 +125,17 @@ public final class RegisteredSites {
                         || !factions.facilities.containsKey(site.archetype)) {
                     throw new IllegalArgumentException("Unknown faction or facility");
                 }
+                if (site.nuclear != null) {
+                    RcSiteConfig.Site target = candidate.sites.get(site.nuclear.targetTemplate);
+                    if (target == null || target.faction.equals(site.faction) || !target.anchors.containsKey("nuclear_target")
+                            || java.util.Collections.disjoint(site.dimensions, target.dimensions)) {
+                        throw new IllegalArgumentException("Nuclear target needs a different faction, a nuclear_target "
+                                + "anchor and a shared dimension");
+                    }
+                    if (settings.nuclearEscalation && !NuclearEscalation.providerAvailable()) {
+                        throw new IllegalArgumentException("Verified HBM nuclear launch provider unavailable");
+                    }
+                }
                 int[] size = rc.size(site.id);
                 if (size.length != 3 || size[0] < 1 || size[1] < 1 || size[2] < 1
                         || size[0] > 512 || size[1] > 256 || size[2] > 512
@@ -153,6 +177,7 @@ public final class RegisteredSites {
             scans.clear();
             naturalSites.clear();
             operations.clear();
+            nuclear.clear();
             deployment.clear();
             status = "RC site mappings " + accepted.size() + ", diagnostics " + candidate.errors.size();
         }
@@ -309,6 +334,7 @@ public final class RegisteredSites {
         naturalSites.remove(event.getWorld());
         if (event.getWorld() instanceof WorldServer) {
             operations.unload((WorldServer) event.getWorld());
+            nuclear.unload((WorldServer) event.getWorld());
             deployment.unload((WorldServer) event.getWorld());
         }
     }
@@ -324,6 +350,7 @@ public final class RegisteredSites {
         if (provider == null || runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
         try {
             operations.prune(world);
+            nuclear.prune(world);
             deployment.reconcile(world);
             if (runtime.isWritePending()) return;
             Journal journal = Journal.get(world);
@@ -402,6 +429,7 @@ public final class RegisteredSites {
         if (site != null && placement.complete && mapping != null && site.owner.equals(mapping.faction)
                 && runtime.data().canUseSite(id) && loaded(world, placement.bounds)) {
             int[] size = sizes.get(mapping.id);
+            if (settings.nuclearEscalation) nuclear.track(world, provider, placement, mapping, size, site);
             operations.tick(world, provider, placement, mapping, size, site);
             deployment.tick(world, provider, placement, mapping, size, site);
         }

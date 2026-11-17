@@ -58,6 +58,19 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void nuclearPolicyRequiresAnAuthoredSiloAndBoundsTheLaunchLimit() throws Exception {
+        String policy = ",\"nuclear\":{\"targetTemplate\":\"HostileOutpost\",\"maxLaunches\":";
+        RcSiteConfig config = read(site("Prepared", ",\"anchors\":{\"nuclear_silo\":[8,13,8]}" + policy + "2}")
+                + "," + site("NoSilo", policy + "1}")
+                + "," + site("OverLimit", ",\"anchors\":{\"nuclear_silo\":[8,13,8]}" + policy + "9}"));
+        RcSiteConfig.Nuclear nuclear = config.sites.get("Prepared").nuclear;
+        assertEquals("HostileOutpost", nuclear.targetTemplate);
+        assertEquals(2, nuclear.maxLaunches);
+        assertEquals(24_000, nuclear.cooldownTicks);
+        assertEquals(2, config.errors.size());
+    }
+
+    @Test
     public void operationJournalKeepsWaveAndCooldownAcrossReload() {
         UUID site = UUID.randomUUID();
         RegisteredSites.Journal data = new RegisteredSites.Journal("test");

@@ -62,13 +62,14 @@ public final class V3Profile {
         public final boolean crossSiteReports;
         public final boolean manualLaunches;
         public final boolean nativeDefense;
+        public final boolean nuclearEscalation;
 
         private SiteSettings(JsonObject settings) throws IOException {
             for (java.util.Map.Entry<String, JsonElement> entry : settings.entrySet()) {
                 String key = entry.getKey();
                 if (!java.util.Arrays.asList("natural_sites_per_tick", "discovery_queue_limit",
                         "spawn_retry_ticks", "launch_window_ticks", "report_recipient_limit",
-                        "cross_site_reports", "manual_launches", "native_defense").contains(key)) {
+                        "cross_site_reports", "manual_launches", "native_defense", "nuclear_escalation").contains(key)) {
                     throw new IOException("Unknown V3 sites setting " + key);
                 }
             }
@@ -80,6 +81,7 @@ public final class V3Profile {
             crossSiteReports = flag(settings, "cross_site_reports");
             manualLaunches = flag(settings, "manual_launches");
             nativeDefense = flag(settings, "native_defense");
+            nuclearEscalation = settings.has("nuclear_escalation") && flag(settings, "nuclear_escalation");
         }
 
         private static SiteSettings defaults() {

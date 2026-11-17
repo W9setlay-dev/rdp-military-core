@@ -32,6 +32,7 @@ The optional sites object in schema version 3 inherits balanced values for omitt
 | cross_site_reports | true | Both sites must have active, loaded, powered anchors on a matching link. Existing report assignments expire at their original deadline. |
 | manual_launches | true | Disabling suspends new waves and cancels still-queued native dispatch work when reconciled. The wave ledger retains prior admissions. |
 | native_defense | true | Disabling withdraws Military Core's permission for automatic engagement from managed pads. |
+| nuclear_escalation | false | Enables [authored HBM nuclear orders](NUCLEAR_ESCALATION.md) through the level 4 operator command. |
 
 An individual launch can set windowTicks to 1–72000 to override the profile default. A wave's absolute expiry is written at admission. Changing only the profile default affects new waves. Changing the authored launch definition requires a new eligible request. Canonical site owner and facility definition can differ because a captured or authored installation can use another faction's facility catalog entry.
 

@@ -53,7 +53,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|launch|mission|config|site|ai|lifecycle|diagnostics|adapter status>";
+        return "/faction <status|events|launch|nuclear|mission|config|site|ai|lifecycle|diagnostics|adapter status>";
     }
 
     @Override
@@ -65,6 +65,24 @@ public final class FactionCommand extends CommandBase {
     public void execute(MinecraftServer server, ICommandSender sender, String[] args)
             throws CommandException {
         if (args.length == 0) throw new WrongUsageException(getUsage(sender));
+        if ("nuclear".equals(args[0])) {
+            requirePermission(sender, 4);
+            if (!(sender.getEntityWorld() instanceof WorldServer)
+                    || !(args.length == 3 && "status".equals(args[1])
+                    || args.length == 4 && "launch".equals(args[1]))) {
+                throw new WrongUsageException("/faction nuclear status <silo-site-uuid> | launch <silo-site-uuid> <target-site-uuid>");
+            }
+            UUID origin;
+            UUID target;
+            try {
+                origin = UUID.fromString(args[2]);
+                target = args.length == 4 ? UUID.fromString(args[3]) : null;
+            } catch (IllegalArgumentException invalid) {
+                throw new CommandException("Expected site UUIDs.");
+            }
+            send(sender, simulation().registeredSites().nuclear((WorldServer) sender.getEntityWorld(), origin, target, sender));
+            return;
+        }
         if ("launch".equals(args[0])) {
             if (args.length < 2 || args.length > 3 || !(sender.getEntityWorld() instanceof WorldServer)) {
                 throw new WrongUsageException("/faction launch <faction ID|site UUID> [event]");
@@ -297,6 +315,9 @@ public final class FactionCommand extends CommandBase {
                     "site", "lifecycle", "diagnostics", "doctor", "adapter", "entity", "entities",
                     "operations", "incidents", "access", "native")
                     : getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "access");
+        }
+        if (args.length == 2 && "nuclear".equals(args[0]) && sender.canUseCommand(4, getName())) {
+            return getListOfStringsMatchingLastWord(args, "status", "launch");
         }
         if (args.length == 2 && "config".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
             return sender.canUseCommand(4, getName())

@@ -74,13 +74,14 @@ final class RcSiteConfig {
         final List<Slot> slots = new ArrayList<>();
         final Map<String, Launch> launches = new LinkedHashMap<>();
         final Defense defense;
+        final Nuclear nuclear;
         final int reportRange;
         final int reportTicks;
         final String link;
 
         Site(JsonObject row) {
             checkFields(row, "id", "faction", "facility", "campaign", "natural", "dimensions", "anchors",
-                    "techguns", "wartech", "launches", "defense", "reports");
+                    "techguns", "wartech", "launches", "defense", "reports", "nuclear");
             id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
             faction = string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}");
             archetype = string(row, "facility", "[a-z][a-z0-9_]{0,47}");
@@ -124,6 +125,10 @@ final class RcSiteConfig {
                         throw new IllegalArgumentException("Duplicate launch event " + launch.id);
                     }
                 }
+            }
+            nuclear = row.has("nuclear") ? new Nuclear(row.getAsJsonObject("nuclear")) : null;
+            if (nuclear != null && !anchors.containsKey("nuclear_silo")) {
+                throw new IllegalArgumentException("Nuclear site requires a nuclear_silo anchor");
             }
             defense = row.has("defense") ? new Defense(row.getAsJsonObject("defense"), slots) : null;
             JsonObject reports = row.has("reports") ? row.getAsJsonObject("reports") : new JsonObject();
@@ -192,6 +197,19 @@ final class RcSiteConfig {
                 result.add(routine.duty);
                 result.add(routine.rest);
             }
+        }
+    }
+
+    static final class Nuclear {
+        final String targetTemplate;
+        final int maxLaunches;
+        final int cooldownTicks;
+
+        Nuclear(JsonObject row) {
+            checkFields(row, "targetTemplate", "maxLaunches", "cooldownTicks");
+            targetTemplate = string(row, "targetTemplate", "[A-Za-z0-9_./:-]{1,192}");
+            maxLaunches = positive(row, "maxLaunches", 1, 8);
+            cooldownTicks = positive(row, "cooldownTicks", 24_000, 1_728_000);
         }
     }
 

@@ -193,7 +193,7 @@ if ($manifest.profiles) {
             launch_window_ticks = @(20,72000)
             report_recipient_limit = @(0,32)
         }
-        $siteFlags = @('cross_site_reports','manual_launches','native_defense')
+        $siteFlags = @('cross_site_reports','manual_launches','native_defense','nuclear_escalation')
         foreach ($setting in $document.sites.PSObject.Properties) {
             if ($setting.Name -cin $siteRanges.Keys) {
                 $range = $siteRanges[$setting.Name]
