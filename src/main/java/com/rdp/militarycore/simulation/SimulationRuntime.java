@@ -111,6 +111,16 @@ public final class SimulationRuntime {
         return actorTasks.status(id);
     }
 
+    public java.util.List<String> factionCapacity(String faction) {
+        requireServerThread();
+        String id = FactionIds.campaignOwnerForMilitary(faction);
+        if (!id.startsWith("rdp:") || config.current() == null || !config.current().factions.containsKey(id.substring(4))) {
+            throw new IllegalArgumentException("Unknown configured faction " + faction);
+        }
+        return FactionCapacity.inspect(data, id, server.getWorld(0).getTotalWorldTime(),
+                actor -> loadedActor(actor) != null, this::checkpointServiceReady);
+    }
+
     public SimulationData data() {
         requireServerThread();
         return data;

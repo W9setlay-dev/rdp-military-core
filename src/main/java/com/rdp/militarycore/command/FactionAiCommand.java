@@ -22,7 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 final class FactionAiCommand {
-    private static final String USAGE = "/faction ai <status|actor|enroll|squad|routine|checkpoint|intel|learning|config>";
+    private static final String USAGE = "/faction ai <status|capacity|actor|enroll|squad|routine|checkpoint|intel|learning|config>";
 
     static void execute(SimulationRuntime runtime, ICommandSender sender, String[] args) throws CommandException {
         requirePermission(sender, 2);
@@ -40,6 +40,10 @@ final class FactionAiCommand {
                 case "actor":
                     if (args.length != 3) throw new WrongUsageException("/faction ai actor <entity-uuid>");
                     actor(runtime, sender, UUID.fromString(args[2]));
+                    return;
+                case "capacity":
+                    if (args.length != 3) throw new WrongUsageException("/faction ai capacity <faction>");
+                    runtime.factionCapacity(args[2]).forEach(line -> send(sender, line));
                     return;
                 case "enroll":
                     enroll(runtime, sender, args);

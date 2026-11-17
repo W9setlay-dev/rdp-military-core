@@ -688,6 +688,12 @@ public final class SimulationData {
         return state.checkpoints.values().stream().anyMatch(row -> !row.phase.terminal() && row.involves(squad));
     }
 
+    boolean isActorCommitted(UUID actor) {
+        SquadRecord squad = getActorSquad(actor);
+        return squad != null && (checkpointLeases(squad.id)
+                || squad.order == SquadRecord.Order.RELIEF || squad.order == SquadRecord.Order.EVACUATE);
+    }
+
     public CheckpointRecord getCheckpoint(UUID site) {
         return state.checkpoints.get(site);
     }

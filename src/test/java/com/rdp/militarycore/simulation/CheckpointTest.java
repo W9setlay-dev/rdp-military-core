@@ -126,6 +126,21 @@ public class CheckpointTest {
         assertEquals(ENGAGING, open().getCheckpoint(target).phase);
     }
 
+    @Test
+    public void capacityKeepsSeparateFactionStockAndConfirmedCommandAfterLocalLoss() throws Exception {
+        SimulationData data = open();
+        setup(data);
+        assertTrue(data.applySiteIncident(UUID.randomUUID(), target, SimulationData.SiteCondition.DESTROYED, 0, ++now));
+        SimulationData loaded = open();
+        java.util.List<String> defenseCapacity = FactionCapacity.inspect(loaded, DEFENSE, now, officer::equals, id -> true);
+        java.util.List<String> opposingCapacity = FactionCapacity.inspect(loaded, CHALLENGE, now, officer::equals, id -> true);
+        assertTrue(defenseCapacity.get(0).contains("status ACTIVE"));
+        assertTrue(defenseCapacity.get(1).contains("operating sites 1/2, serviceable ledger stock 1/1"));
+        assertTrue(defenseCapacity.get(2).contains("officer present and uncommitted 0, committed 1"));
+        assertTrue(opposingCapacity.get(1).contains("operating sites 1/1, serviceable ledger stock 4/4"));
+        assertTrue(opposingCapacity.get(2).contains("unconfirmed 1"));
+    }
+
     private void setup(SimulationData data) throws IOException {
         register(data, defenseHome, -24, DEFENSE, 1);
         register(data, challengeHome, 8, CHALLENGE, 4);
