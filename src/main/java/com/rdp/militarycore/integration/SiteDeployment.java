@@ -1,6 +1,7 @@
 package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
+import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
@@ -89,9 +90,24 @@ final class SiteDeployment {
             if (slot.vehicle && entity != null) liveVehicles.put(id, entity);
             return slot.vehicle || data.getActor(id) != null;
         }
+        RoutineSchedule schedule = null;
+        String routineRevision = "";
+        if (slot.routine != null) {
+            if (!runtime.hasRoutineRole(slot.role)) {
+                lastStatus = "Routine role unavailable for " + slot.id + ": " + slot.role;
+                return false;
+            }
+            schedule = new RoutineSchedule(provider.position(placement, slot.routine.duty, size),
+                    provider.position(placement, slot.routine.rest, size));
+            if (!site.bounds.contains(schedule.duty) || !site.bounds.contains(schedule.rest)) {
+                lastStatus = "Routine leaves site bounds for " + slot.id;
+                return false;
+            }
+            routineRevision = "|" + schedule.duty.toLong() + "|" + schedule.rest.toLong();
+        }
         UUID revision = RegisteredSites.uuid(site.id + "|" + site.owner + "|" + placement.id + "|" + slot.id
                 + "|" + slot.type + "|" + slot.role + "|" + slot.offset + "|" + slot.facing
-                + "|" + slot.waypoint + "|" + slot.initialPower + "|" + slot.interceptors);
+                + "|" + slot.waypoint + "|" + slot.initialPower + "|" + slot.interceptors + routineRevision);
         UUID recordedRevision = existing == null ? null : existing.deploymentRevision;
         if (recordedRevision != null && !revision.equals(recordedRevision)) {
             lastStatus = "Slot definition changed since deployment was prepared: " + slot.id;
@@ -192,7 +208,7 @@ final class SiteDeployment {
             liveVehicles.put(id, entity);
             runtime.bindLoadedAsset(entity, site.id, slot.role, CONFIG_OPERATOR);
         } else {
-            runtime.enrollRosterActor(entity, site.id, site.owner, slot.role, id, CONFIG_OPERATOR);
+            runtime.enrollRosterActor(entity, site.id, site.owner, slot.role, id, CONFIG_OPERATOR, schedule);
         }
         lastStatus = "Deployed " + slot.id + " for " + site.owner + " " + id;
         LOG.info(lastStatus);

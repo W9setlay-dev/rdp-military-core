@@ -2,6 +2,7 @@ package com.rdp.militarycore.integration;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.config.StrictJson;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -131,11 +132,8 @@ final class RcSiteConfig {
 
         List<BlockPos> offsets() {
             List<BlockPos> result = new ArrayList<>(anchors.values());
-            slots.forEach(slot -> result.add(slot.offset));
-            launches.values().forEach(launch -> launch.slots.forEach(slot -> {
-                result.add(slot.offset);
-                if (slot.waypoint != null) result.add(slot.waypoint);
-            }));
+            slots.forEach(slot -> slot.addOffsets(result));
+            launches.values().forEach(launch -> launch.slots.forEach(slot -> slot.addOffsets(result)));
             return Collections.unmodifiableList(result);
         }
     }
@@ -148,6 +146,7 @@ final class RcSiteConfig {
         final EnumFacing facing;
         final boolean vehicle;
         final BlockPos waypoint;
+        final RoutineSchedule routine;
         final int initialPower;
         final int interceptors;
 
@@ -168,6 +167,22 @@ final class RcSiteConfig {
             }
             offset = position(row.get("offset"));
             facing = EnumFacing.byName(string(row, "facing", "north|south|east|west"));
+            JsonObject schedule = row.has("routine") ? row.getAsJsonObject("routine") : null;
+            if (schedule != null && (this.vehicle || schedule.entrySet().size() != 2
+                    || !schedule.has("duty") || !schedule.has("rest"))) {
+                throw new IllegalArgumentException("Actor routine requires exactly duty and rest offsets");
+            }
+            routine = schedule == null ? null
+                    : new RoutineSchedule(position(schedule.get("duty")), position(schedule.get("rest")));
+        }
+
+        void addOffsets(List<BlockPos> result) {
+            result.add(offset);
+            if (waypoint != null) result.add(waypoint);
+            if (routine != null) {
+                result.add(routine.duty);
+                result.add(routine.rest);
+            }
         }
     }
 

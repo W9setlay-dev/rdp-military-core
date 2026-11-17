@@ -1,6 +1,8 @@
 package com.rdp.militarycore.simulation;
 
 import net.minecraft.nbt.NBTTagCompound;
+import com.rdp.militarycore.ai.actor.ActorLoss;
+import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
 import net.minecraft.util.math.BlockPos;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
@@ -524,6 +526,51 @@ public class SimulationDataTest {
         assertFalse(data.canUseSite(site));
         assertTrue(data.transferSite(asset, "rdp:rpuc", "rdp:chaos_insurgency", 30));
         assertEquals(MissionContract.Phase.FAILED, open().getMission(second.id).phase);
+    }
+
+    @Test
+    public void nativeDeathEvidenceSurvivesReopenAndCannotBeReattributedOnReplay() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.enrollActor(asset, site, 0, "techguns:armysoldier", "rdp:rpuc", "guard",
+                provenance(contract, "techguns.entities.npcs.ArmySoldier"));
+        java.util.Map<UUID, Integer> retired = java.util.Collections.singletonMap(asset, 0);
+        BlockPos position = new BlockPos(-4, 63, -5);
+        ActorLoss unknown = new ActorLoss(310, position, "outOfWorld", null, null, ActorLoss.Attribution.UNKNOWN);
+        assertEquals(1, data.reconcileAssets(java.util.Collections.emptyMap(), java.util.Collections.emptyMap(),
+                retired, java.util.Collections.singletonMap(asset, unknown)));
+        SimulationData reopened = open();
+        ActorLoss attributed = new ActorLoss(311, position, "player", player, player, ActorLoss.Attribution.DIRECT);
+        assertEquals(0, reopened.reconcileAssets(java.util.Collections.emptyMap(), java.util.Collections.emptyMap(),
+                retired, java.util.Collections.singletonMap(asset, attributed)));
+        ActorLoss saved = open().getActor(asset).loss;
+        assertEquals(ActorLoss.Attribution.UNKNOWN, saved.attribution);
+        assertEquals(310, saved.tick);
+        assertEquals(position, saved.position);
+        assertNull(saved.author);
+    }
+
+    @Test
+    public void authoredRoutineIsCommittedWithTheActorAndReplaysWithoutOverwritingIt() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        SpawnProvenance admission = provenance(contract, "techguns.entities.npcs.ArmySoldier");
+        BlockPos duty = new BlockPos(-6, 64, -6);
+        BlockPos rest = new BlockPos(-10, 64, -12);
+        try {
+            data.enrollActor(asset, site, 0, "techguns:armysoldier", "rdp:rpuc", "guard", admission,
+                    new RoutineSchedule(new BlockPos(1, 64, 1), rest));
+            fail("Out-of-site routine must not enroll the actor");
+        } catch (IllegalArgumentException expected) {
+            assertNull(data.getAsset(asset));
+        }
+        data.enrollActor(asset, site, 0, "techguns:armysoldier", "rdp:rpuc", "guard", admission,
+                new RoutineSchedule(duty, rest));
+        SimulationData reopened = open();
+        assertEquals(duty, reopened.getActor(asset).schedule.duty);
+        assertEquals(contract, reopened.enrollActor(asset, site, 0, "techguns:armysoldier", "rdp:rpuc",
+                "guard", admission, new RoutineSchedule(rest, duty)));
+        assertEquals(rest, open().getActor(asset).schedule.rest);
     }
 
     @Test

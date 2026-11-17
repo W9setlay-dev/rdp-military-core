@@ -1,7 +1,9 @@
 package com.rdp.militarycore.simulation;
 
+import com.rdp.militarycore.ai.actor.ActorLoss;
 import com.rdp.militarycore.ai.actor.ActorTaskArbiter;
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
+import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import net.minecraft.entity.EntityLiving;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
@@ -12,10 +14,16 @@ import com.rdp.militarycore.integration.StructurePlacementBridge;
 import com.rdp.militarycore.integration.RegisteredSites;
 import com.rdp.militarycore.integration.CivilizationPhaseBridge;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.projectile.EntityArrow;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.DamageSource;
+import net.minecraft.util.EntityDamageSource;
+import net.minecraft.util.EntityDamageSourceIndirect;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -52,6 +60,8 @@ public final class SimulationRuntime {
     private final Map<UUID, Entity> pendingJoins = new LinkedHashMap<>();
     private final Map<UUID, Integer> absences = new LinkedHashMap<>();
     private final Map<UUID, Integer> deaths = new LinkedHashMap<>();
+    private final Map<UUID, PendingDeath> pendingDeaths = new LinkedHashMap<>();
+    private final Map<UUID, ActorLoss> actorLosses = new HashMap<>();
     private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "Military snapshot writer");
         thread.setDaemon(true);
@@ -186,20 +196,21 @@ public final class SimulationRuntime {
         }
         String hash = actorProviders.verifiedHash(entity);
         if (hash == null) throw new IllegalArgumentException("Native actor provider is unavailable or unverified");
-        return enrollActor(entity, siteId, faction, role, UUID.randomUUID(), operator, hash);
+        return enrollActor(entity, siteId, faction, role, UUID.randomUUID(), operator, hash, null);
     }
 
     public CompletableFuture<UUID> enrollRosterActor(Entity entity, UUID siteId, String faction,
-                                                    String role, UUID receiptId, UUID operator) {
+                                                    String role, UUID receiptId, UUID operator, RoutineSchedule schedule) {
         String hash = actorProviders.verifiedHash(entity);
         if (hash == null || !isPresent(entity) || entity.isDead || !belongsToServer(entity.world)) {
             throw new IllegalArgumentException("Native roster actor is not verified in the world");
         }
-        return enrollActor(entity, siteId, faction, role, receiptId, operator, hash);
+        return enrollActor(entity, siteId, faction, role, receiptId, operator, hash, schedule);
     }
 
     private CompletableFuture<UUID> enrollActor(Entity entity, UUID siteId, String faction,
-                                               String role, UUID receiptId, UUID operator, String hash) {
+                                               String role, UUID receiptId, UUID operator, String hash,
+                                               RoutineSchedule schedule) {
         UUID id = entity.getUniqueID();
         int dimension = entity.dimension;
         ResourceLocation type = EntityList.getKey(entity);
@@ -207,7 +218,7 @@ public final class SimulationRuntime {
         verifyDeployment(entity);
         SpawnProvenance provenance = new SpawnProvenance(receiptId, operator, entity.getClass().getName(), hash);
         CompletableFuture<UUID> receipt = submit(
-                () -> data.enrollActor(id, siteId, dimension, type.toString(), faction, role, provenance));
+                () -> data.enrollActor(id, siteId, dimension, type.toString(), faction, role, provenance, schedule));
         receipt.thenAccept(ignored -> {
             if (entity.isDead) deaths.put(id, dimension);
             else if (isPresent(entity)) pendingJoins.putIfAbsent(id, entity);
@@ -281,6 +292,7 @@ public final class SimulationRuntime {
         }
         publishAcknowledgments();
         if (data.requiresMigration() || data.getReadError() != null) return;
+        confirmNativeDeaths();
         actorTasks.tick(data, aiConfig, server.getWorld(0).getTotalWorldTime());
         if (data.isWritePending() || !actorProviders.isReady()) return;
         Map<UUID, Entity> joins = new LinkedHashMap<>();
@@ -294,7 +306,12 @@ public final class SimulationRuntime {
         Map<UUID, Integer> unloaded = takeObservations(absences);
         Map<UUID, Integer> retired = takeObservations(deaths);
         if (joins.isEmpty() && unloaded.isEmpty() && retired.isEmpty()) return;
-        submit(() -> data.reconcileAssets(active, unloaded, retired)).thenAccept(changes -> {
+        Map<UUID, ActorLoss> verifiedLosses = new HashMap<>();
+        retired.keySet().forEach(id -> {
+            ActorLoss loss = actorLosses.get(id);
+            if (loss != null) verifiedLosses.put(id, loss);
+        });
+        submit(() -> data.reconcileAssets(active, unloaded, retired, verifiedLosses)).thenAccept(changes -> {
             joins.forEach((id, entity) -> {
                 pendingJoins.remove(id, entity);
                 if (active.containsKey(id) && !retired.containsKey(id) && isPresent(entity) && !entity.isDead) {
@@ -310,6 +327,7 @@ public final class SimulationRuntime {
             });
             unloaded.forEach((id, dimension) -> absences.remove(id, dimension));
             retired.forEach((id, dimension) -> deaths.remove(id, dimension));
+            verifiedLosses.forEach((id, evidence) -> actorLosses.remove(id, evidence));
         });
     }
 
@@ -351,15 +369,68 @@ public final class SimulationRuntime {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onLivingDeath(LivingDeathEvent event) {
-        Entity entity = event.getEntity();
-        if (data != null && belongsToServer(entity.world) && isPresent(entity)
+        EntityLivingBase entity = event.getEntityLiving();
+        if (data != null && server.isCallingFromMinecraftThread() && belongsToServer(entity.world) && isPresent(entity)
                 && data.getAsset(entity.getUniqueID()) != null
                 && !actorClassMismatch(entity.getUniqueID(), entity)
                 && !conflictsWithLoadedEntity(entity, loadedAssets.get(entity.getUniqueID()))) {
-            deaths.put(entity.getUniqueID(), entity.dimension);
-            loadedAssets.remove(entity.getUniqueID(), entity);
+            ActorLoss evidence = data.getActor(entity.getUniqueID()) == null ? null
+                    : loss(entity, event.getSource(), server.getWorld(0).getTotalWorldTime());
+            pendingDeaths.put(entity.getUniqueID(), new PendingDeath(event, entity.dimension, evidence));
+        }
+    }
+
+    private void confirmNativeDeaths() {
+        java.util.Iterator<Map.Entry<UUID, PendingDeath>> entries = pendingDeaths.entrySet().iterator();
+        for (int remaining = 32; remaining > 0 && entries.hasNext(); remaining--) {
+            Map.Entry<UUID, PendingDeath> entry = entries.next();
+            UUID id = entry.getKey();
+            PendingDeath death = entry.getValue();
+            entries.remove();
+            EntityLivingBase entity = death.event.getEntityLiving();
+            if (death.event.isCanceled() || entity.getHealth() > 0 || entity.isEntityAlive()
+                    || conflictsWithLoadedEntity(entity, loadedAssets.get(id))) continue;
+            deaths.put(id, death.dimension);
+            if (death.evidence != null) actorLosses.put(id, death.evidence);
+            loadedAssets.remove(id, entity);
+            pendingJoins.remove(id, entity);
             actorTasks.remove(entity);
-            pendingJoins.remove(entity.getUniqueID(), entity);
+        }
+    }
+
+    private static ActorLoss loss(EntityLivingBase actor, DamageSource damage, long tick) {
+        Entity immediate = damage.getImmediateSource();
+        Entity source = damage.getTrueSource();
+        String cause = damage.getDamageType();
+        UUID author = null;
+        ActorLoss.Attribution attribution = ActorLoss.Attribution.UNKNOWN;
+        if (source instanceof EntityLivingBase && !(source instanceof FakePlayer) && !damage.isExplosion()
+                && !damage.isMagicDamage()) {
+            if (damage.getClass() == EntityDamageSource.class && source == immediate
+                    && ("mob".equals(cause) || "player".equals(cause))) {
+                attribution = ActorLoss.Attribution.DIRECT;
+                author = source.getUniqueID();
+            } else if ("arrow".equals(cause) && damage.getClass() == EntityDamageSourceIndirect.class
+                    && immediate instanceof EntityArrow
+                    && ((EntityArrow) immediate).shootingEntity == source) {
+                attribution = ActorLoss.Attribution.ARROW;
+                author = source.getUniqueID();
+            }
+        }
+        if (cause == null || cause.isEmpty() || cause.length() > 128) cause = "unclassified";
+        return new ActorLoss(tick, actor.getPosition(), cause, immediate == null ? null : immediate.getUniqueID(),
+                author, attribution);
+    }
+
+    private static final class PendingDeath {
+        final LivingDeathEvent event;
+        final int dimension;
+        final ActorLoss evidence;
+
+        PendingDeath(LivingDeathEvent event, int dimension, ActorLoss evidence) {
+            this.event = event;
+            this.dimension = dimension;
+            this.evidence = evidence;
         }
     }
 

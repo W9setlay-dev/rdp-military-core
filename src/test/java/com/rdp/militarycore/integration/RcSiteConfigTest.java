@@ -43,6 +43,21 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void routineAnchorsAreIncludedInTemplateValidationAndRestrictedToTroops() throws Exception {
+        String anchors = ",\"routine\":{\"duty\":[5,1,4],\"rest\":[4,1,4]}";
+        RcSiteConfig config = read(site("Staffed",
+                ",\"techguns\":[{\"id\":\"sentry\",\"type\":\"techguns:armysoldier\",\"role\":\"guard\","
+                        + "\"offset\":[3,1,4],\"facing\":\"north\"" + anchors + "}]") + ","
+                + site("Vehicle", ",\"wartech\":[{\"id\":\"radar\",\"type\":\"RADAR_9S18\","
+                        + "\"offset\":[3,1,4],\"facing\":\"north\"" + anchors + "}]"));
+        RcSiteConfig.Site staffed = config.sites.get("Staffed");
+        assertTrue(staffed.offsets().contains(staffed.slots.get(0).routine.duty));
+        assertTrue(staffed.offsets().contains(staffed.slots.get(0).routine.rest));
+        assertEquals(1, config.errors.size());
+        assertFalse(config.sites.containsKey("Vehicle"));
+    }
+
+    @Test
     public void operationJournalKeepsWaveAndCooldownAcrossReload() {
         UUID site = UUID.randomUUID();
         RegisteredSites.Journal data = new RegisteredSites.Journal("test");

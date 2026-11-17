@@ -115,6 +115,12 @@ final class FactionAiCommand {
         for (FactionActorRecord.Observation observation : actor.history) {
             send(sender, "Lifecycle " + observation.state + " dimension " + observation.dimension);
         }
+        if (actor.loss != null) {
+            send(sender, "Native death " + actor.loss.cause + " attribution " + actor.loss.attribution
+                    + " at " + actor.loss.position + " tick " + actor.loss.tick
+                    + " author " + (actor.loss.author == null ? "unknown" : actor.loss.author)
+                    + " immediate " + (actor.loss.immediateSource == null ? "unknown" : actor.loss.immediateSource));
+        }
     }
 
     private static void enroll(SimulationRuntime runtime, ICommandSender sender, String[] args)

@@ -8,6 +8,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.pathfinding.Path;
 import net.minecraft.pathfinding.PathNavigate;
+import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 
@@ -114,6 +115,11 @@ public final class ActorTaskArbiter {
                     entity.getPosition().getY(), Math.max(site.bounds.min.getZ(), Math.min(site.bounds.max.getZ(), anchor.getZ())));
         }
         String phase = report ? "INVESTIGATING_REPORT" : ordinaryDuty ? "DUTY" : duty ? "MAINTENANCE_DUTY" : "REST";
+        if (!report && !routineAnchorClear(world, entity, anchor)) {
+            pause(actor, "WAITING_FOR_CLEAR_ANCHOR " + phase + " " + anchor);
+            actor.nextEvaluation = tick + config.intervalTicks;
+            return false;
+        }
         boolean atAnchor = anchor.distanceSq(entity.posX - 0.5, entity.posY, entity.posZ - 0.5) <= 2.25;
         if (actor.path != null) {
             if (nav.getPath() == actor.path && !nav.noPath() && !atAnchor && anchor.equals(actor.target)
@@ -177,6 +183,14 @@ public final class ActorTaskArbiter {
             }
         }
         return true;
+    }
+
+    private static boolean routineAnchorClear(WorldServer world, EntityLiving entity, BlockPos anchor) {
+        AxisAlignedBB target = entity.getEntityBoundingBox().offset(anchor.getX() + 0.5 - entity.posX,
+                anchor.getY() - entity.posY, anchor.getZ() + 0.5 - entity.posZ);
+        BlockPos min = new BlockPos(target.minX, target.minY, target.minZ);
+        BlockPos max = new BlockPos(target.maxX, target.maxY, target.maxZ);
+        return world.isAreaLoaded(min, max, false) && world.getCollisionBoxes(entity, target).isEmpty();
     }
 
     private static boolean present(EntityLiving entity) {

@@ -1,5 +1,6 @@
 package com.rdp.militarycore.simulation;
 
+import com.rdp.militarycore.ai.actor.ActorLoss;
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
@@ -155,11 +156,17 @@ public final class SimulationData {
 
     int reconcileAssets(Map<UUID, Integer> active, Map<UUID, Integer> absent, Map<UUID, Integer> retired)
             throws IOException {
+        return reconcileAssets(active, absent, retired, java.util.Collections.emptyMap());
+    }
+
+    int reconcileAssets(Map<UUID, Integer> active, Map<UUID, Integer> absent, Map<UUID, Integer> retired,
+                        Map<UUID, ActorLoss> nativeLosses) throws IOException {
         requireWritable();
         State next = new State(state);
         int changes = 0;
         for (Map.Entry<UUID, Integer> row : retired.entrySet()) {
-            changes += reconcileAsset(next, row.getKey(), row.getValue(), AssetState.RETIRED);
+            changes += reconcileAsset(next, row.getKey(), row.getValue(), AssetState.RETIRED,
+                    nativeLosses.get(row.getKey()));
         }
         for (Map.Entry<UUID, Integer> row : active.entrySet()) {
             changes += reconcileAsset(next, row.getKey(), row.getValue(), AssetState.ACTIVE);
@@ -174,6 +181,10 @@ public final class SimulationData {
     }
 
     private static int reconcileAsset(State next, UUID id, int dimension, AssetState status) {
+        return reconcileAsset(next, id, dimension, status, null);
+    }
+
+    private static int reconcileAsset(State next, UUID id, int dimension, AssetState status, ActorLoss loss) {
         Asset prior = next.assets.get(id);
         if (prior == null || prior.status == AssetState.RETIRED
                 || (prior.deploymentRevision != null && prior.owner == null && status != AssetState.RETIRED)
@@ -185,7 +196,7 @@ public final class SimulationData {
 
         FactionActorRecord actor = next.actors.get(id);
         if (actor != null) {
-            next.actors.put(id, actor.observe(status, dimension));
+            next.actors.put(id, actor.observe(status, dimension, loss));
             if (status == AssetState.RETIRED) {
                 UUID squadId = next.actorSquads.remove(id);
                 if (squadId != null) {
@@ -365,6 +376,11 @@ public final class SimulationData {
 
     public UUID enrollActor(UUID entity, UUID siteId, int dimension, String registryId,
                             String faction, String role, SpawnProvenance provenance) throws IOException {
+        return enrollActor(entity, siteId, dimension, registryId, faction, role, provenance, null);
+    }
+
+    public UUID enrollActor(UUID entity, UUID siteId, int dimension, String registryId, String faction, String role,
+                            SpawnProvenance provenance, RoutineSchedule schedule) throws IOException {
         requireWritable();
         Site site = requireSite(siteId);
         if (!site.owner.equals(faction) || site.bounds.dimension != dimension || !canOperate(site)) {
@@ -386,11 +402,12 @@ public final class SimulationData {
             }
             return original.receipt;
         }
+        validateRoutineBounds(site, schedule);
         State next = new State(state);
         UUID operator = prior != null && prior.operator != null ? prior.operator : provenance.operator;
         next.assets.put(entity, new Asset(entity, siteId, dimension, AssetState.ACTIVE, registryId, faction,
                 role, operator, prior == null ? null : prior.deploymentRevision));
-        next.actors.put(entity, new FactionActorRecord(entity, provenance, dimension));
+        next.actors.put(entity, new FactionActorRecord(entity, provenance, dimension).withSchedule(schedule));
         commit(next, false);
         return provenance.receipt;
     }
@@ -404,15 +421,21 @@ public final class SimulationData {
         }
         if (schedule != null) {
             Site home = requireSite(asset.siteId);
-            if (!asset.owner.equals(home.owner) || !canOperate(home)
-                    || !home.bounds.contains(schedule.duty) || !home.bounds.contains(schedule.rest)) {
+            if (!asset.owner.equals(home.owner) || !canOperate(home)) {
                 throw new IllegalArgumentException("Routine anchors must be inside the actor's operating home site");
             }
+            validateRoutineBounds(home, schedule);
         }
         State next = new State(state);
         next.actors.put(id, actor.withSchedule(schedule));
         commit(next, false);
         return true;
+    }
+
+    private static void validateRoutineBounds(Site site, RoutineSchedule schedule) {
+        if (schedule != null && (!site.bounds.contains(schedule.duty) || !site.bounds.contains(schedule.rest))) {
+            throw new IllegalArgumentException("Routine anchors must be inside the actor's operating home site");
+        }
     }
 
     public boolean createSquad(UUID id, UUID siteId) throws IOException {

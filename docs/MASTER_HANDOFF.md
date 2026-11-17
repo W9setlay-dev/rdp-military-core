@@ -1,12 +1,12 @@
 # Military V3 master implementation checkpoint
 
-This candidate covers the shipped baseline, RC placement and deployment recovery, configuration validation, and staged installation and rollback. The full Military V3 release remains open.
+This candidate covers the shipped baseline, RC placement and deployment recovery, configuration validation, authored staff routines, native roster loss evidence, and staged installation and rollback. The full Military V3 release remains open.
 
 ## Source and build
 
 Use branch `codex/rdp-military-core-v3-master` in the isolated worktree. Commit `a639cc1` preserves the shipped city logistics and RC source snapshot on top of `a4eee88`. The source for the Lost Cities compatibility build is kept under `integration/rtgc`.
 
-Build with Java 8 and the pinned inputs listed in the city integration snapshot's `build-args-mcp.txt`. Use the Core development API for compilation and tests. Run the wrapper with those input properties and `test reobfJar`. The reconstructed baseline passed 114 tests. The deployment recovery regression extends the suite to 115.
+Build with Java 8 and the pinned inputs listed in the city integration snapshot's `build-args-mcp.txt`. Use the Core development API for compilation and tests. Run the wrapper with those input properties and `test reobfJar`. The reconstructed baseline passed 114 tests. The current suite covers deployment recovery, authored schedules and durable roster loss.
 
 See [deployment and rollback](DEPLOYMENT_RUNBOOK.md) for the staged profile and matched save backup. See [Recurrent Complex sites](RECURRENT_COMPLEX_SITES.md) for slot config and recovery behavior. The diagnostic package contains existing Outpost and HostileOutpost templates and their exact mappings. Those mappings require the matching provider registries and are intended for a disposable world.
 
@@ -31,6 +31,12 @@ The initial RDUC field station uses the diagnostic Outpost. The original Lab mil
 | Recon departure | 12, 14, 4 |
 | Recon waypoint | 14, 15, 15 |
 
+### Staffed Outpost fixture
+
+The separate staffed mapping enrolls a guard and engineer with persisted duty and rest anchors. In the reduced dedicated world, freeze daylight and set time to `13000` and `2000` in turn. Inspect each actor through `/faction ai actor <uuid>` and watch the roles exchange shifts on foot. A solid block in the guard's duty space holds the routine. Clearing that block allows the next evaluation to resume the approach. The saved schedule and actor UUID carry over on restart.
+
+The loss fixture uses a separate copy of that staffed world. The test-only command invokes an actual zombie's vanilla melee attack against the guard. The engineer dies from the server's vanilla `/kill` command. The saved guard record identifies the attacker and the engineer's record keeps an unknown author. Cold reopen shows both actors retired under the original UUIDs. The melee fixture mod belongs only in the isolated test server.
+
 ## Acceptance limits
 
 | Gate | Current result |
@@ -38,6 +44,6 @@ The initial RDUC field station uses the diagnostic Outpost. The original Lab mil
 | G0 baseline | **PARTIAL.** Java 8 build and reduced Forge startup reproduced. Preflight records archive hashes and observed FML IDs. The Lost Cities patch created and reopened a reduced Cleanroom world with the original generator metadata. Full integrated Lab and existing-save terrain comparison remain open. |
 | G1 authority | **PARTIAL.** RC spawn intent and dispatch states persist, and uncertain submissions are held. Invalid RC config is rejected before replacing the active configuration. Broad event migration and crash injection against every native effect remain open. |
 | G2 first site | **PARTIAL.** The reduced fixture placed a real RC Outpost, committed its claim, and recovered the field station on restart. Two native entities were admitted from the manual wave. Complete RDUC HQ, industry and native defense commissioning remain open. |
-| G3–G4 living site and player loop | **NOT_RUN** for full acceptance. Verified physical work routes, separate communications and power graphs, the two-player contractor transaction, evidence-based escalation, and drawdown remain open. |
+| G3–G4 living site and player loop | **PARTIAL.** Two enrolled native actors walked to their work and rest anchors, repeated their shifts after reopen, and resumed after a blocked post was cleared. Direct melee and unknown-source deaths persisted and retired the actors. Communications and power separation, nonlethal damage and projectile acceptance, two-player contractor work, escalation, and drawdown remain open. |
 | G5–G7 expansion | **NOT_RUN** for full acceptance. Material-to-service gameplay, the remaining native task lifecycles, and catastrophe survival continuity remain open. |
 | G8 packaging | **PARTIAL.** The installer backed up and restored matching copied save, profile and JAR hashes on an independent Prism copy. Full-profile reopen, populated V2 migration, two-client acceptance, and the 30-minute scale run remain open. |

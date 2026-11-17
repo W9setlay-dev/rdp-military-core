@@ -18,28 +18,37 @@ public final class FactionActorRecord {
     public final SpawnProvenance provenance;
     public final List<Observation> history;
     public final RoutineSchedule schedule;
+    public final ActorLoss loss;
 
     public FactionActorRecord(UUID entity, SpawnProvenance provenance, int dimension) {
-        this(entity, provenance, Collections.singletonList(new Observation(AssetState.ACTIVE, dimension)), null);
+        this(entity, provenance, Collections.singletonList(new Observation(AssetState.ACTIVE, dimension)), null, null);
     }
 
     private FactionActorRecord(UUID entity, SpawnProvenance provenance, List<Observation> history,
-                               RoutineSchedule schedule) {
+                               RoutineSchedule schedule, ActorLoss loss) {
         this.entity = Objects.requireNonNull(entity);
         this.provenance = Objects.requireNonNull(provenance);
         this.history = Collections.unmodifiableList(history);
         this.schedule = schedule;
+        if (loss != null && history.get(history.size() - 1).state != AssetState.RETIRED) {
+            throw new IllegalArgumentException("Loss evidence requires a retired actor");
+        }
+        this.loss = loss;
     }
 
     public FactionActorRecord observe(AssetState state, int dimension) {
+        return observe(state, dimension, null);
+    }
+
+    public FactionActorRecord observe(AssetState state, int dimension, ActorLoss loss) {
         List<Observation> updated = new ArrayList<>(history);
         if (updated.size() == HISTORY_LIMIT) updated.remove(0);
         updated.add(new Observation(state, dimension));
-        return new FactionActorRecord(entity, provenance, updated, schedule);
+        return new FactionActorRecord(entity, provenance, updated, schedule, loss);
     }
 
     public FactionActorRecord withSchedule(RoutineSchedule next) {
-        return new FactionActorRecord(entity, provenance, history, next);
+        return new FactionActorRecord(entity, provenance, history, next, loss);
     }
 
     public boolean agreesWith(AssetState state, int dimension) {
@@ -60,6 +69,7 @@ public final class FactionActorRecord {
         }
         tag.setTag("History", rows);
         if (schedule != null) tag.setTag("Routine", schedule.write());
+        if (loss != null) tag.setTag("Loss", loss.write());
         return tag;
     }
 
@@ -76,7 +86,8 @@ public final class FactionActorRecord {
             NBTTagCompound row = rows.getCompoundTagAt(i);
             if (!row.hasKey("Dimension", 3)) throw new IllegalArgumentException("Missing actor dimension");
             AssetState state = AssetState.valueOf(row.getString("State"));
-            if (state == AssetState.RESERVED || (!history.isEmpty()
+            if ((state != AssetState.ACTIVE && state != AssetState.UNLOADED && state != AssetState.RETIRED)
+                    || (!history.isEmpty()
                     && history.get(history.size() - 1).state == AssetState.RETIRED)) {
                 throw new IllegalArgumentException("Invalid actor lifecycle");
             }
@@ -84,7 +95,8 @@ public final class FactionActorRecord {
         }
         return new FactionActorRecord(tag.getUniqueId("Entity"),
                 SpawnProvenance.read(tag.getCompoundTag("Provenance")), history, tag.hasKey("Routine")
-                ? RoutineSchedule.read(tag.getCompoundTag("Routine")) : null);
+                ? RoutineSchedule.read(tag.getCompoundTag("Routine")) : null,
+                tag.hasKey("Loss") ? ActorLoss.read(tag.getCompoundTag("Loss")) : null);
     }
 
     public static final class Observation {
