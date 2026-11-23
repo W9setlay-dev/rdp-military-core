@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
+import { stripVTControlCharacters } from 'node:util';
 
 const [rootArg, java, loader = 'forge-2864.jar', resultName = 'forge'] = process.argv.slice(2);
 const evidence = realpathSync(resolve('build/v4-evidence'));
@@ -40,7 +41,7 @@ async function run(label, marker, afterStart) {
         const lines = createInterface({ input: stream });
         lines.on('line', line => {
             out.write(line + '\n');
-            seen.push(line);
+            seen.push(stripVTControlCharacters(line));
             wake?.();
         });
     }
