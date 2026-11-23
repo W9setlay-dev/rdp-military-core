@@ -132,6 +132,7 @@ public final class OldFactory extends CommandBase {
         }
         SimulationData.Site site = runtime.data().getSite(siteId);
         MissionContract mission = runtime.data().currentMission(player.getUniqueID());
+        if (mission != null) runtime.data().requireMissionEligibility(player.getUniqueID(), mission, "EXECUTE");
         if (site == null || mission == null || !siteId.equals(mission.site)
                 || !"rpuc_facility_repair".equals(mission.definition)
                 || mission.phase != MissionContract.Phase.INSPECTED
@@ -149,7 +150,8 @@ public final class OldFactory extends CommandBase {
                 && (prior.status != SiteRepair.Status.RESERVED || !player.getUniqueID().equals(prior.operator))) {
             throw new IllegalStateException("The factory repair is already committed or requires review");
         }
-        runtime.submit(() -> runtime.data().reserveFactoryRepair(siteId, player.getUniqueID()))
+        runtime.submit(() -> runtime.data().reserveMissionRepair(siteId, player.getUniqueID(), mission.id,
+                world.getTotalWorldTime()))
                 .whenComplete((status, failure) -> player.sendMessage(new TextComponentString(failure == null
                         ? "Factory work order repair " + status + ". Report after its verified completion."
                         : "Factory work order repair rejected. " + failure.getMessage())));
@@ -241,9 +243,11 @@ public final class OldFactory extends CommandBase {
                 settleRepair(runtime, facility, SiteRepair.Status.RELEASED, "", false);
                 return;
             }
-            // Re-submit the same plan to have the owner check its hash against any existing job.
-            status = api.submit(world, origin, end(world, data), facility,
-                    OldFactoryData.SITE, 3, cells(world, data, 3));
+            // Revoked work may be observed, but cannot submit another native edit.
+            if (repair.status == SiteRepair.Status.RESERVED) {
+                status = api.submit(world, origin, end(world, data), facility,
+                        OldFactoryData.SITE, 3, cells(world, data, 3));
+            }
             String outcome = status.getString("status");
             String reason = status.getString("reason");
             if ("COMPLETE".equals(outcome)) {

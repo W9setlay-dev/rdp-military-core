@@ -8,6 +8,10 @@ import net.minecraft.util.math.BlockPos;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
 import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.faction.FactionRelation;
+import com.rdp.militarycore.faction.MissionEligibility;
+import com.rdp.militarycore.faction.MissionEligibility.Conflict;
+import com.rdp.militarycore.faction.MissionEligibility.Decision;
+import com.rdp.militarycore.faction.MissionEligibility.Parties;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.claims.SiteAction;
@@ -166,7 +170,7 @@ public class SimulationDataTest {
     public void writerFailureLeavesThePublishedSnapshotIntact() throws Exception {
         SimulationData data = open();
         data.registerSite(site(site, 0));
-        Path snapshot = world.getRoot().toPath().resolve("data").resolve("rdp_military_core_v3.dat");
+        Path snapshot = world.getRoot().toPath().resolve("data").resolve("rdp_military_core_v4.dat");
         Path original = snapshot.resolveSibling("original.dat");
         Files.move(snapshot, original);
         Files.createDirectory(snapshot);
@@ -402,7 +406,7 @@ public class SimulationDataTest {
         unknown.setInteger("SchemaVersion", 4);
         file().replace(unknown);
         SimulationData data = open();
-        assertTrue(data.getReadError().contains("rdp_military_core_v3.dat"));
+        assertTrue(data.getReadError().contains("rdp_military_core_v4.dat"));
         try {
             data.registerSite(site(site, 0));
             fail("Expected future save to block writes");
@@ -423,7 +427,7 @@ public class SimulationDataTest {
         file().replace(legacy);
         Path directory = world.getRoot().toPath().resolve("data");
         Path oldFile = directory.resolve("rdp_military_core_v2.dat");
-        Files.move(directory.resolve("rdp_military_core_v3.dat"), oldFile);
+        Files.move(directory.resolve("rdp_military_core_v4.dat"), oldFile);
         byte[] before = Files.readAllBytes(oldFile);
 
         SimulationData data = open();
@@ -520,6 +524,102 @@ public class SimulationDataTest {
         SimulationData reopened = new SimulationData(file(), config::current);
         assertEquals(-26, reopened.getStanding(player, "rdp:chaos_insurgency").reputation);
         assertEquals(-23, reopened.getStanding(player, "rdp:chaos_insurgency").trust);
+    }
+
+    @Test
+    public void hostilePlayerKeepsHighStandingButCannotAcceptOrCollect() throws IOException {
+        ConfigSnapshot config = new V2ConfigLoader(world.newFolder("profile").toPath()).reload();
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.completeContract(contract, player, site, "rdp:rduc", 0, 80, 80, 1);
+        assertEquals(1, data.setRducConflict(player, Conflict.LOCAL_RESTRICTIONS, "server", 12));
+        assertFalse(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 13));
+        assertDenied("RDUC_HOSTILITY", () -> data.acceptMission(player, site, config, "rpuc_site_inspection", 13));
+        assertDenied("RDUC_HOSTILITY", () ->
+                data.completeContract(UUID.randomUUID(), player, site, "rdp:rduc", 0, 5, 5, 50));
+        assertEquals(80, open().getStanding(player, "rdp:rduc").reputation);
+        assertEquals(1, open().getStanding(player, "rdp:rduc").credits);
+    }
+
+    @Test
+    public void conflictSuspendsExistingWorkAcrossRestartAndTruceDoesNotSettle() throws IOException {
+        ConfigSnapshot config = new V2ConfigLoader(world.newFolder("profile").toPath()).reload();
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        MissionContract mission = data.acceptMission(player, site, config, "rpuc_site_inspection", 10);
+        data.progressMission(player, site, 11, MissionContract.Phase.INSPECTED);
+        data.setRducConflict(player, Conflict.WAR, "server", 12);
+        SimulationData restored = open();
+        assertEquals(MissionContract.Phase.SUSPENDED_HOSTILITY, restored.getMission(mission.id).phase);
+        assertEquals(Decision.RDUC_HOSTILITY, restored.missionEligibility(player, restored.getMission(mission.id)));
+        assertDenied("RDUC_HOSTILITY", () ->
+                restored.progressMission(player, site, 13, MissionContract.Phase.COMPLETED));
+        assertDenied("RDUC_HOSTILITY", () ->
+                restored.completeContract(mission.id, player, site, "rdp:rduc", 0, 5, 5, 50));
+        restored.setRducConflict(player, Conflict.CEASEFIRE_PENDING, "server", 14);
+        restored.setRducConflict(player, Conflict.TRUCE, "server", 15);
+        SimulationData afterTruce = open();
+        assertEquals(3, afterTruce.rducConflictRevision(player));
+        assertEquals(Decision.REVIEW_REQUIRED, afterTruce.missionEligibility(player, afterTruce.getMission(mission.id)));
+        assertDenied("REVIEW_REQUIRED", () ->
+                afterTruce.progressMission(player, site, 16, MissionContract.Phase.COMPLETED));
+        assertEquals(0, afterTruce.getStanding(player, "rdp:rduc").credits);
+    }
+
+    @Test
+    public void independentRpucContractWorksDuringRducWarAndSponsorCannotLaunderIt() throws IOException {
+        Path profile = world.newFolder("profile").toPath();
+        V2ConfigLoader loader = new V2ConfigLoader(profile);
+        ConfigSnapshot config = loader.reload();
+        SimulationData data = open();
+        data.registerSite(new SimulationData.Site(site,
+                new SiteBounds(0, new BlockPos(0, 60, 0), new BlockPos(15, 70, 15)),
+                "rpuc_industrial_service", "rdp:rpuc_industrial", 0));
+        data.setRducConflict(player, Conflict.WAR, "server", 10);
+        MissionContract unrelated = data.acceptMission(player, site, config, "rpuc_industrial_inspection", 11);
+        data.progressMission(player, site, 12, MissionContract.Phase.INSPECTED);
+        assertEquals(MissionContract.Phase.COMPLETED,
+                data.progressMission(player, site, 13, MissionContract.Phase.COMPLETED).phase);
+        assertEquals(Decision.ALLOWED, open().missionEligibility(player, open().getMission(unrelated.id)));
+        Path missions = profile.resolve("missions.json");
+        Path bundledMissions = java.nio.file.Paths.get("docs/rdp-military-core-v2/config/rdp-military-core/missions.json");
+        String definitions = new String(Files.readAllBytes(bundledMissions), java.nio.charset.StandardCharsets.UTF_8);
+        Files.write(missions, definitions.replace("\"owner\": \"rpuc_industrial\",",
+                "\"owner\": \"rpuc_industrial\", \"sponsor\": \"rduc\",")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        ConfigSnapshot proxy = loader.reload();
+        assertDenied("RDUC_HOSTILITY", () ->
+                data.acceptMission(player, site, proxy, "rpuc_industrial_inspection", 13_000));
+        UUID other = UUID.randomUUID();
+        MissionContract sponsored = data.acceptMission(other, site, proxy, "rpuc_industrial_inspection", 13_000);
+        SimulationData restored = open();
+        assertEquals("rdp:rduc", restored.getMission(sponsored.id).parties.sponsor);
+        restored.setRducConflict(other, Conflict.OPEN_CONFLICT, "server", 13_001);
+        assertEquals(MissionContract.Phase.SUSPENDED_HOSTILITY, open().getMission(sponsored.id).phase);
+    }
+
+    @Test
+    public void hostileGateChecksEveryPinnedMissionParty() {
+        String rduc = "rdp:rduc";
+        String other = "rdp:civilian_settlements";
+        for (Conflict status : Arrays.asList(Conflict.LOCAL_RESTRICTIONS, Conflict.OPEN_CONFLICT,
+                Conflict.WAR, Conflict.CEASEFIRE_PENDING)) {
+            for (Parties parties : Arrays.asList(new Parties(rduc, other, other, other),
+                    new Parties(other, rduc, other, other), new Parties(other, other, rduc, other),
+                    new Parties(other, other, other, rduc))) {
+                assertEquals(Decision.RDUC_HOSTILITY, MissionEligibility.decide(status, parties, false));
+            }
+            assertEquals(Decision.ALLOWED, MissionEligibility.decide(status, Parties.single(other), false));
+        }
+    }
+
+    private static void assertDenied(String reason, SimulationData.Mutation<?> action) throws IOException {
+        try {
+            action.apply();
+            fail("Expected denial " + reason);
+        } catch (IllegalArgumentException denied) {
+            assertEquals(reason, denied.getMessage());
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.rdp.militarycore.handler;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.config.V3Profile;
@@ -60,6 +61,9 @@ public final class SiteAuthorization {
 
         SimulationData data = runtime.data();
         SimulationData.Site site = data.findSite(dimension, pos);
+        if ((FactionIds.RDUC.equals(pointOwner)
+                || site != null && FactionIds.RDUC.equals(site.owner))
+                && data.rducConflict(player.getUniqueID()).isActive()) return "RDUC_HOSTILITY";
         if (action == SiteAction.USE_NETWORK
                 && site != null && (!data.serviceAvailable(site.id)
                 || !runtime.checkpointServiceReady(world, site.id))) {

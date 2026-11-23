@@ -7,6 +7,10 @@ import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
 import com.rdp.militarycore.faction.FactionIds;
+import com.rdp.militarycore.faction.MissionEligibility;
+import com.rdp.militarycore.faction.MissionEligibility.Conflict;
+import com.rdp.militarycore.faction.MissionEligibility.Decision;
+import com.rdp.militarycore.faction.MissionEligibility.Parties;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.config.V3Profile;
 import com.rdp.militarycore.faction.FactionRelation;
@@ -35,7 +39,7 @@ import java.util.concurrent.Executor;
  */
 public final class SimulationData {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_simulation");
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
     private static final int MAX_RECORDS = 16_384;
     private static final int MAX_LEARNING_SITES = 512;
 
@@ -77,13 +81,19 @@ public final class SimulationData {
         this.file = file;
         this.configuration = configuration;
         try {
+            int version = VERSION;
             NBTTagCompound saved = file.read();
             if (saved == null) {
+                version = 3;
+                saved = file.readPrevious();
+            }
+            if (saved == null) {
+                version = 2;
                 saved = file.readLegacy();
-                migrationRequired = saved != null;
             }
             if (saved != null) {
-                state = State.read(saved, migrationRequired ? 2 : VERSION);
+                state = State.read(saved, version);
+                migrationRequired = version < VERSION;
             }
         } catch (IOException | RuntimeException error) {
             readError = "Military simulation data could not be read from " + file;
@@ -119,7 +129,7 @@ public final class SimulationData {
         try {
             requireOwner();
             if (migrationRequired && !allowMigration) {
-                throw new IOException("Apply the V2 migration before submitting transactions");
+                throw new IOException("Apply the Military save migration before submitting transactions");
             }
             preparing = true;
             T value;
@@ -273,7 +283,7 @@ public final class SimulationData {
                 && phase.matches("DORMANT|OMEN|CONVERGENCE|INUNDATION|TRANSCENDENCE|AFTERMATH");
     }
 
-    /** Leaves the original V2 snapshot in place for rollback. */
+    /** Leaves the original snapshot in place for rollback. */
     public boolean applyMigration() throws IOException {
         requireOwner();
         if (!migrationRequired) {
@@ -1031,9 +1041,22 @@ public final class SimulationData {
         return true;
     }
 
+    public SiteRepair.Status reserveMissionRepair(UUID siteId, UUID operator, UUID missionId, long now)
+            throws IOException {
+        requireWritable();
+        MissionContract mission = getMission(missionId);
+        if (mission == null) throw new IllegalArgumentException("NO_AUTHORITY");
+        requireMissionEligibility(operator, mission, "EXECUTE");
+        if (!siteId.equals(mission.site) || mission.phase != MissionContract.Phase.INSPECTED
+                || now >= mission.deadline || !"rpuc_facility_repair".equals(mission.definition)
+                || !requireSite(siteId).owner.equals(mission.faction)) throw new IllegalArgumentException("NO_AUTHORITY");
+        return reserveFactoryRepair(siteId, operator);
+    }
+
     public SiteRepair.Status reserveFactoryRepair(UUID siteId, UUID operator) throws IOException {
         requireWritable();
         Site site = requireSite(siteId);
+        requireMissionParties(operator, null, Parties.single(site.owner), "EXECUTE");
         SiteRepair prior = getSiteRepair(siteId);
         if (prior != null && prior.status != SiteRepair.Status.RELEASED) return prior.status;
         if (!"rdp.site.old_factory".equals(site.authoredTemplate) || !canOperate(site)
@@ -1199,6 +1222,10 @@ public final class SimulationData {
                 profile.sites.accessIncidentReputationPenalty, position);
         State next = new State(state);
         next.playerIncidents.put(id, incident);
+        if (FactionIds.RDUC.equals(site.owner) && !next.rducConflicts.containsKey(player)) {
+            next.rducConflicts.put(player, new ConflictRecord(Conflict.INCIDENT_REVIEW, 1,
+                    "incident:" + incident.id, now));
+        }
         Standing old = getStanding(player, site.owner);
         next.standings.put(standingKey(player, site.owner),
                 new Standing(clamp(old.reputation + incident.reputationDelta), old.trust, old.credits));
@@ -1232,6 +1259,10 @@ public final class SimulationData {
                 profile.sites.accessIncidentReputationPenalty, position);
         State next = new State(state);
         next.playerIncidents.put(id, incident);
+        if (FactionIds.RDUC.equals(site.owner) && !next.rducConflicts.containsKey(player)) {
+            next.rducConflicts.put(player, new ConflictRecord(Conflict.INCIDENT_REVIEW, 1,
+                    "incident:" + incident.id, now));
+        }
         Standing old = getStanding(player, site.owner);
         next.standings.put(standingKey(player, site.owner),
                 new Standing(clamp(old.reputation + incident.reputationDelta), old.trust, old.credits));
@@ -1444,6 +1475,80 @@ public final class SimulationData {
         commit(next, false);
     }
 
+    public Conflict rducConflict(UUID player) {
+        return state.rducConflicts.getOrDefault(player, ConflictRecord.PEACE).status;
+    }
+
+    public long rducConflictRevision(UUID player) {
+        return state.rducConflicts.getOrDefault(player, ConflictRecord.PEACE).revision;
+    }
+
+    /** Applies an authenticated political decision and closes the work authorization in the same snapshot. */
+    public long setRducConflict(UUID player, Conflict status, String authority, long now) throws IOException {
+        requireWritable();
+        Objects.requireNonNull(player, "player");
+        ConflictRecord old = state.rducConflicts.getOrDefault(player, ConflictRecord.PEACE);
+        if (old.status == status) return old.revision;
+        if (now < old.changedAt) throw new IllegalArgumentException("STALE_EVIDENCE");
+        if (old.status.isActive() && !status.isActive() && status != Conflict.TRUCE
+                || status == Conflict.TRUCE && old.status != Conflict.CEASEFIRE_PENDING) {
+            throw new IllegalArgumentException("Active conflict closes through CEASEFIRE_PENDING and TRUCE");
+        }
+        ConflictRecord record = new ConflictRecord(status, Math.addExact(old.revision, 1L), authority, now);
+        State next = new State(state);
+        next.rducConflicts.put(player, record);
+        if (status.isActive()) {
+            next.missions.replaceAll((id, mission) -> {
+                if (!mission.player.equals(player) || !mission.isOpen() || !mission.parties.involvesRduc()) {
+                    return mission;
+                }
+                SiteRepair repair = next.siteRepairs.get(mission.site);
+                if (repair != null && repair.operator.equals(player)) interruptRepair(next, mission.site);
+                return mission.advance(MissionContract.Phase.SUSPENDED_HOSTILITY, Math.max(now, mission.changedAt));
+            });
+        }
+        commit(next, false);
+        return record.revision;
+    }
+
+    /** An operator can close suspended work after truce. The old contract can never pay. */
+    public MissionContract closeSuspendedMission(UUID id, long now) throws IOException {
+        requireWritable();
+        MissionContract mission = getMission(id);
+        if (mission == null || mission.phase != MissionContract.Phase.SUSPENDED_HOSTILITY) {
+            throw new IllegalArgumentException("NO_AUTHORITY: no suspended mission to review");
+        }
+        requireMissionParties(mission.player, id, mission.parties, "REVIEW");
+        long reviewedAt = Math.max(now, mission.changedAt);
+        MissionContract reviewed = mission.advance(reviewedAt >= mission.deadline
+                ? MissionContract.Phase.EXPIRED : MissionContract.Phase.ABANDONED, reviewedAt);
+        State next = new State(state);
+        next.missions.put(id, reviewed);
+        commit(next, false);
+        return reviewed;
+    }
+
+    public Decision missionEligibility(UUID player, MissionContract mission) {
+        if (!player.equals(mission.player)) throw new IllegalArgumentException("NO_AUTHORITY");
+        return MissionEligibility.decide(rducConflict(player), mission.parties,
+                mission.phase == MissionContract.Phase.SUSPENDED_HOSTILITY);
+    }
+
+    public void requireMissionEligibility(UUID player, MissionContract mission, String action) {
+        requireMissionDecision(player, mission.id, missionEligibility(player, mission), action);
+    }
+
+    private void requireMissionParties(UUID player, UUID mission, Parties parties, String action) {
+        requireMissionDecision(player, mission, MissionEligibility.decide(rducConflict(player), parties, false), action);
+    }
+
+    private void requireMissionDecision(UUID player, UUID mission, Decision decision, String action) {
+        if (decision == Decision.ALLOWED) return;
+        LOGGER.info("Mission denied {} action={} actor={} mission={} relationshipRevision={}",
+                decision, action, player, mission, rducConflictRevision(player));
+        throw new IllegalArgumentException(decision.name());
+    }
+
     public MissionContract currentMission(UUID player) {
         return state.missions.values().stream()
                 .filter(mission -> mission.player.equals(player) && mission.isOpen())
@@ -1462,7 +1567,8 @@ public final class SimulationData {
         ConfigSnapshot.Mission rules = config.missions.get(definition);
         ConfigSnapshot.Facility facility = config.facilities.get(site.archetype);
         if (rules == null || !rules.enabled || facility == null || !MissionContract.supports(rules) || !canOperate(site)
-                || !site.owner.equals("rdp:" + rules.owner) || !rules.siteCategories.contains(facility.category)) {
+                || !site.owner.equals(rules.parties.issuer) || !rules.siteCategories.contains(facility.category)
+                || MissionEligibility.decide(rducConflict(player), rules.parties, false) != Decision.ALLOWED) {
             return false;
         }
         if ("work_order".equals(rules.type)) {
@@ -1486,6 +1592,8 @@ public final class SimulationData {
             throws IOException {
         requireWritable();
         Site site = requireSite(siteId);
+        ConfigSnapshot.Mission rules = config.missions.get(definition);
+        if (rules != null) requireMissionParties(player, null, rules.parties, "ACCEPT");
         if (!offersMission(player, site, config, definition, now)) {
             throw new IllegalArgumentException("Mission is unavailable at this site");
         }
@@ -1506,7 +1614,14 @@ public final class SimulationData {
         requireWritable();
         MissionContract mission = currentMission(player);
         if (mission == null) {
+            MissionContract last = lastClosedMission(player);
+            if (last != null && last.phase == MissionContract.Phase.SUSPENDED_HOSTILITY) {
+                requireMissionEligibility(player, last, "ADVANCE");
+            }
             throw new IllegalArgumentException("No active mission");
+        }
+        if (action != MissionContract.Phase.ABANDONED) {
+            requireMissionEligibility(player, mission, action == MissionContract.Phase.COMPLETED ? "COMPLETE" : "ADVANCE");
         }
         Site site = requireSite(mission.site);
         MissionContract.Phase nextPhase;
@@ -1521,7 +1636,7 @@ public final class SimulationData {
             nextPhase = action;
         } else if (mission.site.equals(presentSite) && action == MissionContract.Phase.COMPLETED
                 && mission.phase == MissionContract.Phase.INSPECTED
-                && "rpuc_site_inspection".equals(mission.definition)) {
+                && mission.inspection) {
             nextPhase = action;
         } else if (mission.site.equals(presentSite) && action == MissionContract.Phase.COMPLETED
                 && mission.phase == MissionContract.Phase.INSPECTED
@@ -1538,6 +1653,10 @@ public final class SimulationData {
         MissionContract moved = mission.advance(nextPhase, now);
         next.missions.put(mission.id, moved);
         if (nextPhase == MissionContract.Phase.COMPLETED) {
+            requireMissionEligibility(player, mission, "REWARD");
+            if (!site.owner.equals(mission.parties.payoutAuthority)) {
+                throw new IllegalArgumentException("CAPABILITY_DISABLED: external payout authority requires a funded settlement provider");
+            }
             applySettlement(next, site, new Receipt(mission.id, player, site.id, site.owner, 0,
                     mission.reputation, mission.trust, mission.credits));
         }
@@ -1561,6 +1680,13 @@ public final class SimulationData {
                                        int stockDebit, int reputation, int trust, int credits) throws IOException {
         requireWritable();
         String issuer = FactionIds.requireValid(faction);
+        Site site = requireSite(siteId);
+        MissionContract managed = getMission(contract);
+        if (managed != null) {
+            requireMissionEligibility(player, managed, "REWARD");
+            throw new IllegalArgumentException("NO_AUTHORITY: use the managed mission settlement");
+        }
+        requireMissionParties(player, contract, new Parties(issuer, issuer, site.owner, site.owner), "REWARD");
         Receipt receipt = new Receipt(contract, player, siteId, issuer, stockDebit, reputation, trust, credits);
         Receipt prior = state.receipts.get(contract);
         if (prior != null) {
@@ -1569,7 +1695,6 @@ public final class SimulationData {
             }
             return Completion.REPLAYED;
         }
-        Site site = requireSite(siteId);
         if (!site.owner.equals(issuer) || !canOperate(site)) {
             throw new IllegalArgumentException("Contract issuer cannot operate this site");
         }
@@ -1600,7 +1725,7 @@ public final class SimulationData {
     private void requireWritable() throws IOException {
         requireOwner();
         if (migrationRequired) {
-            throw new IOException("Apply the Military V2 save migration before changing simulation state");
+            throw new IOException("Apply the Military save migration before changing simulation state");
         }
     }
 
@@ -1974,6 +2099,42 @@ public final class SimulationData {
         }
     }
 
+    private static final class ConflictRecord {
+        static final ConflictRecord PEACE = new ConflictRecord(Conflict.PEACE, 0, "baseline", 0);
+
+        final Conflict status;
+        final long revision;
+        final String authority;
+        final long changedAt;
+
+        ConflictRecord(Conflict status, long revision, String authority, long changedAt) {
+            if (revision < 0 || changedAt < 0 || authority == null || authority.trim().isEmpty()
+                    || authority.length() > 128) throw new IllegalArgumentException("Invalid political decision");
+            this.status = Objects.requireNonNull(status, "status");
+            this.revision = revision;
+            this.authority = authority;
+            this.changedAt = changedAt;
+        }
+
+        NBTTagCompound write(UUID player) {
+            NBTTagCompound row = new NBTTagCompound();
+            row.setInteger("Version", 1);
+            row.setUniqueId("Player", player);
+            row.setString("Status", status.name());
+            row.setLong("Revision", revision);
+            row.setString("Authority", authority);
+            row.setLong("ChangedAt", changedAt);
+            return row;
+        }
+
+        static ConflictRecord read(NBTTagCompound row) {
+            if (requireInt(row, "Version") != 1 || !row.hasKey("Revision", 4) || row.getLong("Revision") <= 0
+                    || !row.hasKey("ChangedAt", 4)) throw new IllegalArgumentException("Invalid conflict record");
+            return new ConflictRecord(Conflict.valueOf(row.getString("Status")), row.getLong("Revision"),
+                    row.getString("Authority"), row.getLong("ChangedAt"));
+        }
+    }
+
     private static final class SiteGrant {
         final UUID site;
         final UUID player;
@@ -2097,6 +2258,7 @@ public final class SimulationData {
         final Map<String, FactionStatus> factionStatuses = new TreeMap<>();
         final Map<UUID, SiteIncident> siteIncidents = new TreeMap<>();
         final Map<UUID, MissionContract> missions = new TreeMap<>();
+        final Map<UUID, ConflictRecord> rducConflicts = new TreeMap<>();
         final Map<String, SiteGrant> siteGrants = new TreeMap<>();
         final Map<UUID, List<Zone>> zones = new TreeMap<>();
         final Map<String, String> civilizationPhases = new TreeMap<>();
@@ -2126,6 +2288,7 @@ public final class SimulationData {
             factionStatuses.putAll(old.factionStatuses);
             siteIncidents.putAll(old.siteIncidents);
             missions.putAll(old.missions);
+            rducConflicts.putAll(old.rducConflicts);
             siteGrants.putAll(old.siteGrants);
             zones.putAll(old.zones);
             civilizationPhases.putAll(old.civilizationPhases);
@@ -2187,7 +2350,8 @@ public final class SimulationData {
                     || relations.size() > MAX_RECORDS || operations.size() > MAX_RECORDS
                     || factionStatuses.size() > MAX_RECORDS || siteIncidents.size() > MAX_RECORDS
                     || playerIncidents.size() > MAX_RECORDS
-                    || missions.size() > MAX_RECORDS || vehicleOrders.size() > MAX_RECORDS || siteGrants.size() > MAX_RECORDS
+                    || missions.size() > MAX_RECORDS || rducConflicts.size() > MAX_RECORDS
+                    || vehicleOrders.size() > MAX_RECORDS || siteGrants.size() > MAX_RECORDS
                     || siteSupplies.size() > MAX_RECORDS || siteRepairs.size() > MAX_RECORDS) {
                 throw new IOException("Military simulation record limit reached");
             }
@@ -2291,6 +2455,9 @@ public final class SimulationData {
             NBTTagList missionRows = new NBTTagList();
             missions.values().forEach(mission -> missionRows.appendTag(mission.write()));
             root.setTag("MissionContracts", missionRows);
+            NBTTagList conflictRows = new NBTTagList();
+            rducConflicts.forEach((player, conflict) -> conflictRows.appendTag(conflict.write(player)));
+            root.setTag("RducConflicts", conflictRows);
             if (!civilizationPhases.isEmpty()) {
                 NBTTagCompound phases = new NBTTagCompound();
                 phases.setString("Harvest", civilizationPhases.get("harvest"));
@@ -2482,7 +2649,7 @@ public final class SimulationData {
                     putUnique(loaded.playerIncidents, incident.id, incident);
                 }
             }
-            if (version == VERSION) {
+            if (version >= 3) {
                 NBTTagList statusRows = requireList(root, "FactionStatuses");
                 for (int i = 0; i < statusRows.tagCount(); i++) {
                     NBTTagCompound row = statusRows.getCompoundTagAt(i);
@@ -2498,6 +2665,14 @@ public final class SimulationData {
                         throw new IllegalArgumentException("Site incident references a missing site " + incident.id);
                     }
                     putUnique(loaded.siteIncidents, incident.id, incident);
+                }
+                if (root.hasKey("RducConflicts")) {
+                    NBTTagList rows = requireList(root, "RducConflicts");
+                    if (rows.tagCount() > MAX_RECORDS) throw new IllegalArgumentException("Too many conflict cases");
+                    for (int i = 0; i < rows.tagCount(); i++) {
+                        NBTTagCompound row = rows.getCompoundTagAt(i);
+                        putUnique(loaded.rducConflicts, requireUuid(row, "Player"), ConflictRecord.read(row));
+                    }
                 }
                 if (root.hasKey("MissionContracts")) {
                     NBTTagList missionRows = requireList(root, "MissionContracts");
@@ -2532,7 +2707,7 @@ public final class SimulationData {
                 }
             }
             loaded.readExperience(root);
-            if (version == VERSION && root.hasKey("AiDirector")) {
+            if (version >= 3 && root.hasKey("AiDirector")) {
                 loaded.readDirector(root.getCompoundTag("AiDirector"));
             }
             loaded.rebuildIndex();

@@ -743,9 +743,12 @@ public final class SimulationRuntime {
                 && prior.dimension == prior.world.provider.getDimension();
     }
 
-    private boolean belongsToServer(net.minecraft.world.World world) {
-        return world instanceof WorldServer && ((WorldServer) world).getMinecraftServer() == server
-                && server.isCallingFromMinecraftThread();
+    public boolean ownsWorld(net.minecraft.world.World world) {
+        return world instanceof WorldServer && ((WorldServer) world).getMinecraftServer() == server;
+    }
+
+    public boolean belongsToServer(net.minecraft.world.World world) {
+        return ownsWorld(world) && server.isCallingFromMinecraftThread();
     }
 
     private void requireServerThread() {

@@ -22,16 +22,22 @@ final class DurableSimulationFile {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_simulation");
     private static final int MAX_NBT_BYTES = 16 * 1024 * 1024;
     private final Path path;
+    private final Path previous;
     private final Path legacy;
 
     DurableSimulationFile(Path worldDirectory) {
         Path data = worldDirectory.resolve("data");
-        path = data.resolve("rdp_military_core_v3.dat");
+        path = data.resolve("rdp_military_core_v4.dat");
+        previous = data.resolve("rdp_military_core_v3.dat");
         legacy = data.resolve("rdp_military_core_v2.dat");
     }
 
     NBTTagCompound read() throws IOException {
         return read(path);
+    }
+
+    NBTTagCompound readPrevious() throws IOException {
+        return read(previous);
     }
 
     NBTTagCompound readLegacy() throws IOException {

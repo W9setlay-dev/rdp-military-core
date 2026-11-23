@@ -13,6 +13,23 @@ import java.util.Set;
 public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".MixinCustomNpcMissionDialogue")
+                || mixinClassName.endsWith(".MixinCustomNpcNativeQuest")
+                || mixinClassName.endsWith(".MixinCustomNpcNativePayout")) {
+            String player = "Lnet/minecraft/entity/player/EntityPlayer;";
+            String playerMp = "Lnet/minecraft/entity/player/EntityPlayerMP;";
+            String npc = "Lnoppes/npcs/entity/EntityNPCInterface;";
+            String dialog = "Lnoppes/npcs/controllers/data/Dialog;";
+            String quest = "Lnoppes/npcs/controllers/data/Quest;";
+            String controller = "noppes.npcs.controllers.PlayerQuestController";
+            return hasNativeMethod("noppes.npcs.EventHooks", "onNPCDialog", "(" + npc + player + dialog + ")Z")
+                    && hasNativeMethod("noppes.npcs.EventHooks", "onNPCDialogOption", "(" + npc + playerMp + dialog
+                            + "Lnoppes/npcs/controllers/data/DialogOption;)Z")
+                    && hasNativeMethod(controller, "addActiveQuest", "(" + quest + player + "Z)V")
+                    && hasNativeMethod(controller, "setQuestFinished", "(" + quest + player + ")V")
+                    && hasNativeMethod("noppes.npcs.NoppesUtilPlayer", "questCompletion",
+                            "(" + playerMp + "ILnet/minecraft/item/ItemStack;)V");
+        }
         if (mixinClassName.endsWith(".MixinMCHAirTargeting")) {
             return hasNativeMethod(targetClassName, "isValidAATarget", "(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;D)Z");
         }

@@ -10,6 +10,8 @@ import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.integration.GameStagesBridge;
 import com.rdp.militarycore.player.FactionPlayerCapability;
+import com.rdp.militarycore.faction.MissionEligibility.Conflict;
+import com.rdp.militarycore.faction.MissionEligibility.Decision;
 import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.world.EscalationTracker;
 import com.rdp.militarycore.simulation.SimulationData;
@@ -56,7 +58,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|launch|nuclear|mission|config|site|ai|lifecycle|diagnostics|adapter status>";
+        return "/faction <status|events|launch|nuclear|mission|conflict|policy|config|site|ai|lifecycle|diagnostics|adapter status>";
     }
 
     @Override
@@ -68,6 +70,47 @@ public final class FactionCommand extends CommandBase {
     public void execute(MinecraftServer server, ICommandSender sender, String[] args)
             throws CommandException {
         if (args.length == 0) throw new WrongUsageException(getUsage(sender));
+        if ("conflict".equals(args[0])) {
+            rducConflict(sender, args);
+            return;
+        }
+        if ("policy".equals(args[0])) {
+            if (args.length == 3 && "close-suspended".equals(args[1])) {
+                requirePermission(sender, 4);
+                SimulationRuntime runtime = simulation();
+                try {
+                    UUID mission = UUID.fromString(args[2]);
+                    long now = sender.getEntityWorld().getTotalWorldTime();
+                    runtime.submit(() -> runtime.data().closeSuspendedMission(mission, now))
+                            .whenComplete((result, failure) -> {
+                                if (failure == null) {
+                                    LOGGER.info("Suspended mission {} closed by {} as {}", mission, sender.getName(),
+                                            result.phase);
+                                }
+                                send(sender, failure == null ? "Reviewed mission " + result.phase
+                                        : "Review rejected. " + failure.getMessage());
+                            });
+                } catch (IllegalArgumentException failure) {
+                    throw new CommandException(failure.getMessage());
+                }
+                return;
+            }
+            requirePermission(sender, 2);
+            if (args.length != 4 || !"check".equals(args[1])) {
+                throw new WrongUsageException("/faction policy check <player-uuid> <mission-uuid>");
+            }
+            SimulationData data = simulation().data();
+            try {
+                UUID player = UUID.fromString(args[2]);
+                MissionContract mission = data.getMission(UUID.fromString(args[3]));
+                if (mission == null) throw new IllegalArgumentException("Unknown mission");
+                send(sender, data.missionEligibility(player, mission).name()
+                        + " relationship revision " + data.rducConflictRevision(player));
+            } catch (IllegalArgumentException failure) {
+                throw new CommandException(failure.getMessage());
+            }
+            return;
+        }
         if ("nuclear".equals(args[0])) {
             requirePermission(sender, 4);
             if (!(sender.getEntityWorld() instanceof WorldServer)
@@ -122,8 +165,8 @@ public final class FactionCommand extends CommandBase {
             }
             if ("dry-run".equals(args[2])) {
                 send(sender, data.requiresMigration()
-                        ? "V2 snapshot is readable. Apply will write a separate V3 snapshot and retain V2."
-                        : "No V2 save migration is pending.");
+                        ? "Prior Military snapshot is readable. Apply will write a separate V4 snapshot and retain the original."
+                        : "No Military save migration is pending.");
                 return;
             }
             if ("apply".equals(args[2])) {
@@ -133,7 +176,7 @@ public final class FactionCommand extends CommandBase {
                         return;
                     }
                     LOGGER.info("Military save migration requested by {}, applied={}", sender.getName(), applied);
-                    send(sender, applied ? "V3 snapshot written. V2 backup retained." : "No migration is pending.");
+                    send(sender, applied ? "V4 snapshot written. Original snapshot retained." : "No migration is pending.");
                 });
                 return;
             }
@@ -427,6 +470,11 @@ public final class FactionCommand extends CommandBase {
                             }
                             if (mission.phase == MissionContract.Phase.COMPLETED) {
                                 String stage = MISSION_STAGE_PREFIX + mission.definition;
+                                if (runtime.isWritePending() || !player.getServerWorld().playerEntities.contains(player)
+                                        || data.missionEligibility(id, mission) != Decision.ALLOWED) {
+                                    send(sender, mission.definition + " COMPLETED. Mirror update withheld.");
+                                    return;
+                                }
                                 if (!GameStagesBridge.grant(player, stage)) {
                                     LOGGER.error("Military mission {} committed for player {}, but mirror stage {} "
                                                     + "was not granted", mission.id, id, stage);
@@ -456,6 +504,43 @@ public final class FactionCommand extends CommandBase {
             throw new CommandException("Mission action rejected. " + error.getMessage());
         }
         throw new WrongUsageException("/faction mission accept <definition>");
+    }
+
+    private void rducConflict(ICommandSender sender, String[] args) throws CommandException {
+        requirePermission(sender, 4);
+        if (!(sender.getEntityWorld() instanceof WorldServer)
+                || !(args.length == 3 && "status".equals(args[1])
+                || args.length == 4 && "set".equals(args[1]))) {
+            throw new WrongUsageException("/faction conflict status <player-uuid> | set <player-uuid> <state>");
+        }
+        SimulationRuntime runtime = simulation();
+        SimulationData data = runtime.data();
+        try {
+            UUID player = UUID.fromString(args[2]);
+            if (args.length == 3) {
+                send(sender, data.rducConflict(player).name() + " revision " + data.rducConflictRevision(player));
+                return;
+            }
+            if (sender != sender.getServer() && !(sender.getCommandSenderEntity() instanceof EntityPlayerMP)) {
+                throw new IllegalArgumentException("An operator or the dedicated server console is required");
+            }
+            Conflict status = Conflict.valueOf(args[3].toUpperCase(java.util.Locale.ROOT));
+            String authority = sender == sender.getServer() ? "server"
+                    : sender.getCommandSenderEntity().getUniqueID().toString();
+            long now = sender.getEntityWorld().getTotalWorldTime();
+            runtime.submit(() -> data.setRducConflict(player, status, authority, now))
+                    .whenComplete((revision, failure) -> {
+                        if (failure != null) {
+                            send(sender, "Political decision rejected. " + failure.getMessage());
+                        } else {
+                            LOGGER.info("RDUC conflict decision player={} authority={} state={} revision={}",
+                                    player, authority, status, revision);
+                            send(sender, "RDUC conflict " + status + " revision " + revision);
+                        }
+                    });
+        } catch (IllegalArgumentException failure) {
+            throw new CommandException(failure.getMessage());
+        }
     }
 
     private static boolean missionExecutorReady(SimulationRuntime runtime, String definition) {
@@ -548,7 +633,8 @@ public final class FactionCommand extends CommandBase {
                     + " is reputation " + standing.reputation + " and trust " + standing.trust + ".");
             return;
         }
-        if (player.isSpectator() || !player.isEntityAlive() || !world.isBlockLoaded(player.getPosition())) {
+        if (player instanceof net.minecraftforge.common.util.FakePlayer || player.isSpectator()
+                || !player.isEntityAlive() || !world.isBlockLoaded(player.getPosition())) {
             throw new CommandException("Survey requires a living, present player");
         }
         UUID receipt = UUID.nameUUIDFromBytes(("public-survey/" + player.getUniqueID() + "/" + site.id

@@ -86,6 +86,16 @@
       "supportsCapture": true
     },
     {
+      "id": "rpuc_industrial_service",
+      "faction": "rpuc_industrial",
+      "category": "industrial",
+      "services": ["work_orders", "maintenance"],
+      "personnelSlots": 4,
+      "assetSlots": 2,
+      "requiredResources": ["supplies"],
+      "supportsCapture": true
+    },
+    {
       "id": "civilian_shelter",
       "faction": "civilian_settlements",
       "category": "civilian",

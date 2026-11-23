@@ -22,7 +22,8 @@ public class V2ConfigLoaderTest {
     public void bundledSnapshotIsCompleteAndDeterministic() throws IOException {
         V2ConfigLoader loader = new V2ConfigLoader(profile.getRoot().toPath());
         ConfigSnapshot snapshot = loader.reload();
-        assertEquals(5, snapshot.factions.size());
+        assertEquals(6, snapshot.factions.size());
+        assertEquals("RPUC", snapshot.factions.get("rpuc_industrial").displayName);
         assertEquals("rduc", snapshot.normalizeFactionId("rduc"));
         assertEquals("rduc", snapshot.normalizeFactionId("rpuc"));
         assertEquals("rdp:rduc", snapshot.normalizeFactionId("rdp:rpuc"));

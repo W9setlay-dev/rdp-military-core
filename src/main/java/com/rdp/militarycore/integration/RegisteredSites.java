@@ -176,6 +176,8 @@ public final class RegisteredSites {
 
     public boolean permitsTroopTarget(net.minecraft.entity.Entity troop, net.minecraft.entity.Entity target) {
         boolean siteBound = troop.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE);
+        if (!siteBound && !isCustomNpc(troop)) return true;
+        if (!runtime.belongsToServer(troop.world)) return false;
         SimulationData.Asset actor = runtime.activeAsset(troop);
         boolean enrolledCustomNpc = actor != null && "customnpcs:customnpc".equals(actor.registryId)
                 && runtime.isVerifiedCustomNpc(troop);
@@ -515,12 +517,26 @@ public final class RegisteredSites {
         enqueue(event.getWorld(), new ChunkPos(event.getChunkX(), event.getChunkZ()));
     }
 
+    private static boolean isCustomNpc(net.minecraft.entity.Entity entity) {
+        net.minecraft.util.ResourceLocation registryId = net.minecraft.entity.EntityList.getKey(entity);
+        return registryId != null && "customnpcs:customnpc".equals(registryId.toString());
+    }
+
     @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
     public void troopTarget(net.minecraftforge.event.entity.living.LivingSetAttackTargetEvent event) {
         net.minecraft.entity.EntityLivingBase actor = event.getEntityLiving();
-        if (!actor.world.isRemote && event.getTarget() != null && actor instanceof net.minecraft.entity.EntityLiving
-                && !permitsTroopTarget(actor, event.getTarget())) {
-            ((net.minecraft.entity.EntityLiving) actor).setAttackTarget(null);
+        if (!runtime.ownsWorld(actor.world) || event.getTarget() == null
+                || !(actor instanceof net.minecraft.entity.EntityLiving)
+                || !(actor.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE) || isCustomNpc(actor))) return;
+        net.minecraft.entity.EntityLiving troop = (net.minecraft.entity.EntityLiving) actor;
+        net.minecraft.entity.EntityLivingBase target = event.getTarget();
+        if (runtime.belongsToServer(troop.world)) {
+            if (!permitsTroopTarget(troop, target)) troop.setAttackTarget(null);
+        } else {
+            ((WorldServer) troop.world).getMinecraftServer().addScheduledTask(() -> {
+                if (runtime.belongsToServer(troop.world) && !troop.isDead && troop.getAttackTarget() == target
+                        && !permitsTroopTarget(troop, target)) troop.setAttackTarget(null);
+            });
         }
     }
 

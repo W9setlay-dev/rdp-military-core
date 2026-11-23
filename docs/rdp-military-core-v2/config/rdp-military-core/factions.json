@@ -38,6 +38,21 @@
       ]
     },
     {
+      "id": "rpuc_industrial",
+      "displayName": "RPUC",
+      "kind": "civilian",
+      "color": "#B9A471",
+      "homeDimensions": [0],
+      "doctrine": "civilian_industrial_service",
+      "publicServices": ["manufacturing", "transport", "trade"],
+      "defaultPlayerReputation": 0,
+      "defaultPlayerTrust": 0,
+      "permittedRoles": ["resident", "trader", "technician"],
+      "defaultFacilityRoles": ["merchant", "worker", "engineer"],
+      "hostileResponseAllowed": false,
+      "aliases": []
+    },
+    {
       "id": "chaos_insurgency",
       "displayName": "Chaos Insurgency",
       "kind": "organized",

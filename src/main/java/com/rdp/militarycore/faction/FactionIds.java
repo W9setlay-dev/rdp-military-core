@@ -5,6 +5,7 @@ import java.util.regex.Pattern;
 
 public final class FactionIds {
     public static final String RDUC = "rdp:rduc";
+    public static final String RPUC = "rdp:rpuc_industrial";
     public static final String CAMPAIGN_RDUC = "rdp.faction.rduc";
     private static final String LEGACY_RDUC = "rdp:rpuc";
     private static final Pattern VALID_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");

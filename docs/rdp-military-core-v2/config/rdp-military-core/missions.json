@@ -19,6 +19,18 @@
       "cooldownTicks": 12000
     },
     {
+      "id": "rpuc_industrial_inspection",
+      "owner": "rpuc_industrial",
+      "type": "site_inspection",
+      "enabled": true,
+      "minTrust": -100,
+      "minReputation": 0,
+      "siteCategories": ["industrial"],
+      "objectives": ["accept_contract", "inspect_site", "report_result"],
+      "rewards": { "reputation": 2, "trust": 1, "resourceCredits": 0 },
+      "cooldownTicks": 12000
+    },
+    {
       "id": "rpuc_facility_repair",
       "owner": "rduc",
       "type": "work_order",

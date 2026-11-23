@@ -1,6 +1,7 @@
 package com.rdp.militarycore.config;
 
 import com.rdp.militarycore.faction.FactionRelation;
+import com.rdp.militarycore.faction.MissionEligibility.Parties;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -101,6 +102,7 @@ public final class ConfigSnapshot {
 
     public static final class Mission {
         public final String owner;
+        public final Parties parties;
         public final String type;
         public final int minimumReputation;
         public final int minimumTrust;
@@ -113,10 +115,13 @@ public final class ConfigSnapshot {
         public final int creditReward;
         public final int cooldownTicks;
 
-        Mission(String owner, String type, int minimumReputation, int minimumTrust, int deadlineTicks,
+        Mission(String owner, String sponsor, String beneficiary, String payoutAuthority, String type,
+                int minimumReputation, int minimumTrust, int deadlineTicks,
                 boolean enabled, List<String> siteCategories,
                 List<String> objectives, int reputationReward, int trustReward, int creditReward, int cooldownTicks) {
             this.owner = owner;
+            this.parties = new Parties(
+                    "rdp:" + owner, "rdp:" + sponsor, "rdp:" + beneficiary, "rdp:" + payoutAuthority);
             this.type = type;
             this.minimumReputation = minimumReputation;
             this.minimumTrust = minimumTrust;

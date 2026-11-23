@@ -217,7 +217,11 @@ public final class V2ConfigLoader {
                 throw new IOException("Invalid objectives or site categories for mission " + entry.getKey());
             }
             JsonObject rewards = row.getAsJsonObject("rewards");
-            result.put(entry.getKey(), new ConfigSnapshot.Mission(reference(row, "owner", factions),
+            String owner = reference(row, "owner", factions);
+            result.put(entry.getKey(), new ConfigSnapshot.Mission(owner,
+                    row.has("sponsor") ? reference(row, "sponsor", factions) : owner,
+                    row.has("beneficiary") ? reference(row, "beneficiary", factions) : owner,
+                    row.has("payoutAuthority") ? reference(row, "payoutAuthority", factions) : owner,
                     id(requiredString(row, "type")), integer(row, "minReputation", -100, 100),
                     row.has("minTrust") ? integer(row, "minTrust", -100, 100) : -100,
                     row.has("deadlineTicks") ? integer(row, "deadlineTicks", 1, 144_000) : 12_000,
@@ -477,7 +481,7 @@ public final class V2ConfigLoader {
             for (Map.Entry<String, JsonElement> field : object.entrySet()) {
                 JsonElement expected = schema.get(field.getKey());
                 if (expected == null) {
-                    if ("$comment".equals(field.getKey())) {
+                    if ("$comment".equals(field.getKey()) || optionalMissionParty(path, field.getKey())) {
                         expected = new JsonPrimitive("");
                     } else {
                         throw new IOException("Unknown property " + path + "." + field.getKey());
@@ -533,8 +537,13 @@ public final class V2ConfigLoader {
         throw firstFailure;
     }
 
+    private static boolean optionalMissionParty(String path, String key) {
+        return "missions.json.missionDefinitions[]".equals(path)
+                && ("sponsor".equals(key) || "beneficiary".equals(key) || "payoutAuthority".equals(key));
+    }
+
     private static boolean optional(String path, String key) {
-        return "$comment".equals(key)
+        return "$comment".equals(key) || optionalMissionParty(path, key)
                 || path.equals("missions.json.missionDefinitions[]")
                 && ("minTrust".equals(key) || "deadlineTicks".equals(key) || "enabled".equals(key))
                 || path.equals("structures.json.bindings[]") && "requireExplicitWorldgenCallbackOrMarker".equals(key);
