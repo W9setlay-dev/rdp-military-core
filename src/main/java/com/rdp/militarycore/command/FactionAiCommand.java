@@ -210,9 +210,21 @@ final class FactionAiCommand {
             send(sender, runtime.vehicleStatus(UUID.fromString(args[3])));
             return;
         }
+        if (args.length == 4 && "list".equals(args[2])) {
+            UUID site = UUID.fromString(args[3]);
+            if (runtime.data().getSite(site) == null) throw new CommandException("Unknown vehicle site " + site);
+            int count = 0;
+            for (SimulationData.Asset asset : runtime.data().getAssets()) {
+                if (!site.equals(asset.siteId) || runtime.data().getVehicleOrder(asset.id) == null) continue;
+                send(sender, runtime.vehicleStatus(asset.id));
+                count++;
+            }
+            if (count == 0) send(sender, "No enrolled McHeli vehicles at this site.");
+            return;
+        }
         requirePermission(sender, 4);
         if (args.length != 6 || !"enroll".equals(args[2])) {
-            throw new WrongUsageException("/faction ai vehicle status <entity-uuid> | "
+            throw new WrongUsageException("/faction ai vehicle list <site-uuid> | status <entity-uuid> | "
                     + "/faction ai vehicle enroll <entity-uuid> <site-uuid> <role>");
         }
         UUID entityId = UUID.fromString(args[3]);

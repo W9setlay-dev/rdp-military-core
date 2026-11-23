@@ -13,7 +13,13 @@ public final class ParkedVehicleAccess {
     public interface Guarded {}
     public interface DefenseGuarded {}
 
+    static final String MCHELI_ASSIGNMENT = "RdpMcHeliGround";
+
     private ParkedVehicleAccess() {}
+
+    public static boolean mcheliAssigned(Entity entity) {
+        return entity.getEntityData().hasKey(MCHELI_ASSIGNMENT, 10);
+    }
 
     public static boolean managed(Entity vehicle) {
         return vehicle.getEntityData().hasUniqueId(SiteDeployment.VEHICLE_SITE);

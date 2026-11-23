@@ -58,7 +58,13 @@ dependencies {
 
     def mcheliJar = findProperty('mcheliJar')
     if (mcheliJar != null && file(mcheliJar).isFile()) {
-        compileOnly files(mcheliJar)
+        def modularUiPath = findProperty('mcheliModularUiJar')
+        def modularUiJar = modularUiPath == null
+                ? new File(file(mcheliJar).parentFile, 'modularui-3.1.6.jar') : file(modularUiPath)
+        if (!modularUiJar.isFile()) {
+            throw new GradleException('Set -PmcheliModularUiJar=<path to the ModularUI JAR used by McHeliCE>.')
+        }
+        compileOnly files(mcheliJar, modularUiJar)
     } else {
         throw new GradleException('Set -PmcheliJar=<path to the installed McHeliCE JAR> to compile the countermeasure projectile integration.')
     }

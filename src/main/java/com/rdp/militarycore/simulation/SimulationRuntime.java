@@ -302,7 +302,8 @@ public final class SimulationRuntime {
         return id + " " + asset.registryId + " " + asset.owner + " " + asset.role + " "
                 + asset.status + " order=" + order.state + " dimension=" + asset.dimension
                 + " loaded=" + loaded + " provider=" + order.providerClass + " sha256=" + order.providerSha256
-                + " current=" + (!loaded ? "unloaded" : providerMatches ? "verified" : "mismatch");
+                + " current=" + (!loaded ? "unloaded" : providerMatches ? "verified" : "mismatch")
+                + (providerMatches ? com.rdp.militarycore.integration.McHeliGround.status(entity) : "");
     }
 
     public String actorProviderStatus() {

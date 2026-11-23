@@ -1,10 +1,22 @@
 package com.rdp.militarycore.integration;
 
 import org.junit.Test;
+import com.rdp.militarycore.faction.FactionRelation;
+import com.rdp.militarycore.faction.MissionEligibility.Conflict;
 
 import static org.junit.Assert.*;
 
 public class RegisteredSitesCombatPolicyTest {
+    @Test
+    public void personalRducWarAndTruceTakePrecedenceOverPoliticalStanding() {
+        assertTrue(SiteCombat.permitsPlayerConflict(true, Conflict.WAR, FactionRelation.NEUTRAL, false));
+        assertTrue(SiteCombat.permitsPlayerConflict(true, Conflict.OPEN_CONFLICT, FactionRelation.ALLIED, false));
+        assertFalse(SiteCombat.permitsPlayerConflict(true, Conflict.TRUCE, FactionRelation.HOSTILE, true));
+        assertFalse(SiteCombat.permitsPlayerConflict(true, Conflict.LOCAL_RESTRICTIONS, FactionRelation.NEUTRAL, true));
+        assertTrue(SiteCombat.permitsPlayerConflict(false, Conflict.TRUCE, FactionRelation.NEUTRAL, true));
+        assertFalse(SiteCombat.permitsPlayerConflict(false, Conflict.WAR, FactionRelation.ALLIED, true));
+    }
+
     @Test
     public void managedNpcCanOnlyAttackHostileFactionsOrFactionlessNonPlayersAtOperatingSites() {
         assertTrue(RegisteredSites.permitsManagedCombatTarget(true, false, true, true));

@@ -141,7 +141,7 @@ public class RcSiteConfigTest {
         assertTrue(config.errors.toString(), config.errors.isEmpty());
         RcSiteConfig.Site site = config.sites.get("basemilitar");
         assertNotNull(site);
-        assertEquals(7, site.slots.size());
+        assertEquals(10, site.slots.size());
         assertEquals("rduc_airfield_guard", site.slots.get(0).id);
         assertEquals("techguns:armysoldier", site.slots.get(0).type);
         assertEquals("GRAD", site.slots.get(1).type);
@@ -151,14 +151,21 @@ public class RcSiteConfigTest {
         assertEquals("RADAR_9S18", site.slots.get(4).type);
         assertEquals("BUK_M3", site.slots.get(5).type);
         assertEquals("OSA", site.slots.get(6).type);
+        assertEquals(McHeliGround.Duty.PARKED, site.slots.get(7).duty);
+        assertEquals("m1a2_1", site.slots.get(7).texture);
+        assertEquals(McHeliGround.Duty.TURRET, site.slots.get(8).duty);
+        assertEquals(0, site.slots.get(8).gunnerSeat);
+        assertEquals(McHeliGround.Duty.FRONTLINE, site.slots.get(9).duty);
+        assertEquals(new BlockPos(11, 1, 36), site.slots.get(9).frontline);
+        assertTrue(site.offsets().contains(site.slots.get(9).frontline));
         assertEquals(3, site.defense.pads.size());
         assertTrue(site.defense.pads.contains("rpuc_air_radar"));
         assertTrue(site.defense.pads.contains("rpuc_air_buk"));
         assertTrue(site.defense.pads.contains("rpuc_air_osa"));
         for (RcSiteConfig.Slot slot : site.slots) {
             assertTrue(slot.id + " X offset", slot.offset.getX() >= 0 && slot.offset.getX() < 74);
-            assertTrue(slot.id + " Y offset", slot.offset.getY() >= 0 && slot.offset.getY() < 85);
-            assertTrue(slot.id + " Z offset", slot.offset.getZ() >= 0 && slot.offset.getZ() < 25);
+            assertTrue(slot.id + " Y offset", slot.offset.getY() >= 0 && slot.offset.getY() < 25);
+            assertTrue(slot.id + " Z offset", slot.offset.getZ() >= 0 && slot.offset.getZ() < 85);
         }
     }
 

@@ -68,6 +68,37 @@
       "anchors": {
         "radio": [13, 1, 13]
       },
+      "mcheli": [
+        {
+          "id": "rduc_motor_pool",
+          "type": "mcheli:m1a2",
+          "duty": "PARKED",
+          "offset": [11, 1, 44],
+          "facing": "south",
+          "texture": "m1a2_1",
+          "fuel": 240
+        },
+        {
+          "id": "rduc_runway_watch",
+          "type": "mcheli:mk15",
+          "duty": "TURRET",
+          "offset": [11, 1, 64],
+          "facing": "south",
+          "gunnerSeat": 0,
+          "rounds": 120
+        },
+        {
+          "id": "rduc_ground_response",
+          "type": "mcheli:m1a2",
+          "duty": "FRONTLINE",
+          "offset": [11, 1, 26],
+          "frontline": [11, 1, 36],
+          "facing": "south",
+          "gunnerSeat": 1,
+          "rounds": 120,
+          "fuel": 240
+        }
+      ],
       "wartech": [
         {
           "id": "rpuc_grad",

@@ -4,6 +4,8 @@ import com.norwood.mcheli.aircraft.MCH_EntityAircraft;
 import com.norwood.mcheli.aircraft.MCH_EntityHitBox;
 import com.norwood.mcheli.aircraft.MCH_EntitySeat;
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.integration.McHeliGround;
+import com.rdp.militarycore.integration.ParkedVehicleAccess;
 import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
@@ -59,7 +61,7 @@ public final class VehicleAccessHandler {
         }
 
         ResourceLocation ownerId = core.getEntityFaction(vehicle);
-        if (ownerId == null) {
+        if (ownerId == null && !ParkedVehicleAccess.mcheliAssigned(vehicle)) {
             return;
         }
 
@@ -69,7 +71,8 @@ public final class VehicleAccessHandler {
         }
         SimulationRuntime runtime = core.getSimulation();
         SimulationData.Asset asset = runtime == null ? null : runtime.activeAsset(vehicle);
-        if (asset != null && !(player instanceof FakePlayer)
+        if (ParkedVehicleAccess.mcheliAssigned(vehicle) ? McHeliGround.mayUse(vehicle, player)
+                : asset != null && !(player instanceof FakePlayer)
                 && runtime.data().hasSiteGrant(asset.siteId, player.getUniqueID(), SiteAction.USE_VEHICLE)
                 && ownerId.toString().equals(runtime.data().getSite(asset.siteId).owner)) {
             return;

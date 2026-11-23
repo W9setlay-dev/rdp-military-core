@@ -62,6 +62,8 @@ final class SiteDeployment {
     }
 
     String diagnose(RcSiteConfig.Slot slot) {
+        if (slot.duty != null) return net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")
+                ? McHeliGround.diagnose(slot) : "McHeliCE is unavailable";
         if (slot.vehicle) {
             return Vehicle.available(slot) ? null : "Unsupported or unavailable WarTech profile " + slot.type;
         }
@@ -116,7 +118,8 @@ final class SiteDeployment {
         UUID revision = RegisteredSites.uuid(site.id + "|" + site.owner + "|" + placement.id + "|" + slot.id
                 + "|" + slot.type + "|" + slot.role + "|" + slot.offset + "|" + slot.facing
                 + "|" + slot.waypoint + "|" + slot.initialPower + "|" + slot.interceptors
-                + "|" + slot.ammunition + routineRevision);
+                + "|" + slot.ammunition + routineRevision + (slot.duty == null ? ""
+                : "|" + slot.duty + "|" + slot.frontline + "|" + slot.texture + "|" + slot.gunnerSeat));
         UUID recordedRevision = existing == null ? null : existing.deploymentRevision;
         if (recordedRevision != null && !revision.equals(recordedRevision)) {
             lastStatus = "Slot definition changed since deployment was prepared: " + slot.id;
@@ -156,14 +159,21 @@ final class SiteDeployment {
                 lastStatus = "RECONCILE_NEEDED for " + slot.id + " (" + id + "): no matching loaded entity";
                 return false;
             }
-            entity = slot.vehicle ? Vehicle.create(world, slot, site.owner)
+            EnumFacing direction = provider.facing(placement, slot.facing);
+            BlockPos post = slot.frontline == null ? null : provider.position(placement, slot.frontline, size);
+            if (post != null && (!site.bounds.contains(post) || !world.isBlockLoaded(post)
+                    || Math.abs(post.getY() - pos.getY()) > 1 || post.distanceSq(pos) > 32 * 32)) {
+                lastStatus = "McHeliCE frontline post must be loaded, inside the site and near the parking pad";
+                return false;
+            }
+            entity = slot.duty != null ? McHeliGround.create(world, slot, pos, post, direction)
+                    : slot.vehicle ? Vehicle.create(world, slot, site.owner)
                     : EntityList.createEntityByIDFromName(new ResourceLocation(slot.type), world);
             if (entity == null || (!slot.vehicle && (!(entity instanceof EntityLiving)
                     || runtime.verifiedActorHash(entity) == null))) {
                 lastStatus = "Unverified native provider for " + slot.id;
                 return false;
             }
-            EnumFacing direction = provider.facing(placement, slot.facing);
             entity.setLocationAndAngles(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5,
                     direction.getHorizontalAngle(), 0);
             BlockPos waypoint = slot.waypoint == null ? null : provider.position(placement, slot.waypoint, size);
@@ -185,7 +195,7 @@ final class SiteDeployment {
             entity.getEntityData().setString("RdpRcSlotType", slot.type);
             if (slot.vehicle) entity.getEntityData().setUniqueId(VEHICLE_SITE, site.id);
             if (waypoint != null) Vehicle.configureRecon(entity, waypoint, site.owner);
-            else if (slot.vehicle) Vehicle.supply(entity, slot);
+            else if (slot.vehicle && slot.duty == null) Vehicle.supply(entity, slot);
             if (entity instanceof EntityLiving) {
                 EntityLiving actor = (EntityLiving) entity;
                 actor.onInitialSpawn(world.getDifficultyForLocation(pos), null);
@@ -215,7 +225,8 @@ final class SiteDeployment {
         }
         if (slot.vehicle) {
             liveVehicles.put(id, entity);
-            runtime.bindLoadedAsset(entity, site.id, slot.role, CONFIG_OPERATOR);
+            if (slot.duty != null) runtime.enrollLoadedAircraft(entity, site.id, slot.role, CONFIG_OPERATOR);
+            else runtime.bindLoadedAsset(entity, site.id, slot.role, CONFIG_OPERATOR);
         } else {
             enrollRosterActor(entity, mapping, site, slot, id, schedule);
         }
@@ -278,6 +289,7 @@ final class SiteDeployment {
                 return;
             }
             if (world.getEntityFromUuid(row.getKey()) != entity) rows.remove();
+            else if (ParkedVehicleAccess.mcheliAssigned(entity)) McHeliGround.tick(entity);
         }
     }
 

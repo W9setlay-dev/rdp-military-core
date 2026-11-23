@@ -85,7 +85,7 @@ final class RcSiteConfig {
         Site(JsonObject row) {
             checkFields(row, "id", "faction", "facility", "campaign", "natural", "dimensions", "anchors",
                     "techguns", "wartech", "squads", "launches", "defense", "reports", "nuclear",
-                    "abstractResources");
+                    "abstractResources", "mcheli");
             id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
             faction = FactionIds.requireValid(string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}"));
             archetype = string(row, "facility", "[a-z][a-z0-9_]{0,47}");
@@ -112,11 +112,11 @@ final class RcSiteConfig {
                 if (!anchors.containsKey(key)) throw new IllegalArgumentException("Missing anchor " + key);
             }
             Set<String> slotIds = new LinkedHashSet<>();
-            for (String kind : new String[]{"techguns", "wartech"}) {
+            for (String kind : new String[]{"techguns", "wartech", "mcheli"}) {
                 if (!row.has(kind)) continue;
                 if (row.getAsJsonArray(kind).size() > 32) throw new IllegalArgumentException("Too many " + kind + " slots");
                 for (JsonElement slot : row.getAsJsonArray(kind)) {
-                    Slot parsed = new Slot(slot.getAsJsonObject(), kind.equals("wartech"));
+                    Slot parsed = new Slot(slot.getAsJsonObject(), kind.equals("wartech"), false, kind.equals("mcheli"));
                     if (!slotIds.add(parsed.id)) throw new IllegalArgumentException("Duplicate slot " + parsed.id);
                     slots.add(parsed);
                 }
@@ -239,27 +239,45 @@ final class RcSiteConfig {
         final int interceptors;
         final int ammunition;
 
-        Slot(JsonObject row, boolean vehicle) {
-            this(row, vehicle, false);
-        }
+        final McHeliGround.Duty duty;
+        final BlockPos frontline;
+        final String texture;
+        final int gunnerSeat;
 
         Slot(JsonObject row, boolean vehicle, boolean drone) {
-            if (drone) checkFields(row, "id", "offset", "facing", "waypoint");
+            this(row, vehicle, drone, false);
+        }
+
+        Slot(JsonObject row, boolean vehicle, boolean drone, boolean mcheli) {
+            if (mcheli) checkFields(row, "id", "type", "offset", "facing", "duty", "frontline",
+                    "texture", "gunnerSeat", "fuel", "rounds");
+            else if (drone) checkFields(row, "id", "offset", "facing", "waypoint");
             else if (vehicle) checkFields(row, "id", "type", "offset", "facing", "initialPower",
                     "interceptors", "ammunition", "routine");
             else checkFields(row, "id", "type", "role", "offset", "facing", "routine");
-            this.vehicle = vehicle || drone;
+            this.vehicle = vehicle || drone || mcheli;
+            duty = mcheli ? McHeliGround.Duty.valueOf(string(row, "duty", "PARKED|TURRET|FRONTLINE")) : null;
+            frontline = mcheli && row.has("frontline") ? position(row.get("frontline")) : null;
+            texture = mcheli && row.has("texture") ? string(row, "texture", "[a-z0-9_.-]{1,96}") : "";
+            gunnerSeat = mcheli && row.has("gunnerSeat") ? bounded(row, "gunnerSeat", 0, 15) : -1;
+            if (mcheli && ((duty == McHeliGround.Duty.FRONTLINE) != (frontline != null)
+                    || (duty == McHeliGround.Duty.TURRET && gunnerSeat < 0)
+                    || (duty == McHeliGround.Duty.PARKED && gunnerSeat >= 0)
+                    || (row.has("rounds") && gunnerSeat < 0))) {
+                throw new IllegalArgumentException("McHeliCE duty, frontline marker, gunner seat or rounds conflict");
+            }
             waypoint = drone ? position(row.get("waypoint")) : null;
             id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
-            type = drone ? "RECON_UAV" : string(row, "type", vehicle ? "[A-Z][A-Z0-9_]{0,63}" : "techguns:[a-z0-9_./-]+");
-            role = drone ? "recon_drone" : vehicle ? "parked_vehicle" : string(row, "role", "[a-z][a-z0-9_]{0,31}");
-            initialPower = vehicle ? bounded(row, "initialPower", 0, 1_200_000) : 0;
+            type = drone ? "RECON_UAV" : string(row, "type", mcheli ? "mcheli:[a-z0-9_./-]+" : vehicle ? "[A-Z][A-Z0-9_]{0,63}" : "techguns:[a-z0-9_./-]+");
+            role = drone ? "recon_drone" : mcheli ? "mcheli_" + duty.name().toLowerCase(java.util.Locale.ROOT)
+                    : vehicle ? "parked_vehicle" : string(row, "role", "[a-z][a-z0-9_]{0,31}");
+            initialPower = mcheli ? bounded(row, "fuel", 0, 32000) : vehicle ? bounded(row, "initialPower", 0, 1_200_000) : 0;
             interceptors = vehicle ? bounded(row, "interceptors", 0, 8) : 0;
-            ammunition = vehicle ? bounded(row, "ammunition", 0, 16) : 0;
+            ammunition = mcheli ? bounded(row, "rounds", 0, 4000) : vehicle ? bounded(row, "ammunition", 0, 16) : 0;
             if (interceptors > 0 && !("BUK_M3".equals(type) || "OSA".equals(type))) {
                 throw new IllegalArgumentException("Interceptors require BUK_M3 or OSA");
             }
-            if (ammunition > 0 && !("GRAD".equals(type) || "SMERCH".equals(type)
+            if (!mcheli && ammunition > 0 && !("GRAD".equals(type) || "SMERCH".equals(type)
                     || "URAGAN".equals(type))) {
                 throw new IllegalArgumentException("Ammunition is only supported for configured MLRS slots");
             }
@@ -277,6 +295,7 @@ final class RcSiteConfig {
         void addOffsets(List<BlockPos> result) {
             result.add(offset);
             if (waypoint != null) result.add(waypoint);
+            if (frontline != null) result.add(frontline);
             if (routine != null) {
                 result.add(routine.duty);
                 result.add(routine.rest);

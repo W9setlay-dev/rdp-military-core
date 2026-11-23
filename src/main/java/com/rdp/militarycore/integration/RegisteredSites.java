@@ -208,7 +208,10 @@ public final class RegisteredSites {
                     localHostile, playerTarget, targetFaction != null, hostile, civilianTarget,
                     civilianActor, selfDefense);
         }
-        return permitsManagedCombatTarget(operating, playerTarget, targetFaction != null, hostile);
+        if (playerTarget) return actorAtHome && target.world == troop.world
+                && site.bounds.contains(target.getPosition()) && !civilianActor
+                && SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), actor.owner, target);
+        return permitsManagedCombatTarget(operating, false, targetFaction != null, hostile);
     }
 
     static boolean permitsCustomNpcTarget(boolean authorizedCheckpoint, boolean operating, boolean actorAtHome,
@@ -360,7 +363,7 @@ public final class RegisteredSites {
                 }
                 for (RcSiteConfig.Slot slot : site.slots) {
                     String problem = diagnose(slot, ai);
-                    if (problem != null) candidate.errors.add(site.id + "/" + slot.id + ": " + problem);
+                    if (problem != null && slot.duty == null) candidate.errors.add(site.id + "/" + slot.id + ": " + problem);
                 }
                 site.launches.values().forEach(event -> event.slots.forEach(slot -> {
                     String problem = diagnose(slot, ai);
@@ -543,7 +546,10 @@ public final class RegisteredSites {
     @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.HIGHEST)
     public void troopAttack(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
         net.minecraft.entity.Entity source = event.getSource().getTrueSource();
-        if (source != null && !source.world.isRemote && !permitsTroopTarget(source, event.getEntityLiving())) {
+        if (source == null || source.world.isRemote) return;
+        if (source.getEntityData().hasUniqueId("RdpMcHeliCrewVehicle")) {
+            if (!McHeliGround.permitsCrewDamage(source, event.getEntityLiving())) event.setCanceled(true);
+        } else if (!permitsTroopTarget(source, event.getEntityLiving())) {
             event.setCanceled(true);
         }
     }
@@ -559,11 +565,20 @@ public final class RegisteredSites {
 
     @SubscribeEvent
     public void mount(net.minecraftforge.event.entity.EntityMountEvent event) {
-        if (event.isMounting() && !event.getWorldObj().isRemote && event.getEntityBeingMounted() != null
-                && ParkedVehicleAccess.managed(event.getEntityBeingMounted())
-                && (!(event.getEntityMounting() instanceof net.minecraft.entity.player.EntityPlayer)
-                || !ParkedVehicleAccess.permitted(event.getEntityBeingMounted(),
-                (net.minecraft.entity.player.EntityPlayer) event.getEntityMounting()))) event.setCanceled(true);
+        if (!event.isMounting() || event.getWorldObj().isRemote || event.getEntityBeingMounted() == null) return;
+        Entity rider = event.getEntityMounting();
+        Entity mount = event.getEntityBeingMounted();
+        if (net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) {
+            Entity ground = McHeliGround.mountedVehicle(mount);
+            if (ground != null && ParkedVehicleAccess.mcheliAssigned(ground)) {
+                if (!(rider instanceof EntityPlayer ? McHeliGround.mayUse(ground, (EntityPlayer) rider)
+                        : McHeliGround.permittedCrewMount(rider, mount))) event.setCanceled(true);
+                return;
+            }
+        }
+        if (ParkedVehicleAccess.managed(mount)
+                && (!(rider instanceof EntityPlayer)
+                || !ParkedVehicleAccess.permitted(mount, (EntityPlayer) rider))) event.setCanceled(true);
     }
 
     @SubscribeEvent

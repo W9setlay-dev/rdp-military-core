@@ -92,3 +92,13 @@ The structure command ownership matrix is separate from RC mapping:
 - Local Military Group: `SurvivorHideout`.
 
 RC entries must remain in `recurrent-complex-sites.json`; native Techguns entries must remain in `structures.json` with a verified placement callback. Do not enable RDP-owned or `rdp_structure_overhaul` provider entries merely by adding an RC template ID.
+
+## McHeliCE ground assignments
+
+The packaged `basemilitar` mapping assigns three RDUC assets to the airfield. The motor pool uses a native M1A2 with the bundled `m1a2_1` texture. The runway watch is a native Mk.15 with a gunner in seat 0. The response M1A2 has a driver in seat 0 and a machine gunner in seat 1. The route stays on the western paved strip between template offsets `[11, 1, 26]` and `[11, 1, 36]`. The slot offsets are local to the structure and follow its placement rotation and mirror.
+
+Add a `mcheli` array to a Recurrent Complex site mapping to author additional slots. Each row specifies `id`, the registered McHeliCE item in `type`, `duty`, `offset` and `facing`. `texture` selects a compatible native texture and `fuel` supplies an initial native fuel amount. `TURRET` takes a fixed McHeliCE vehicle and a zero-based `gunnerSeat`. `FRONTLINE` takes a tank chassis and a short, loaded, clear `frontline` post inside the same site. It can also take a gunner seat. `rounds` are a finite commissioning amount for the assigned seat's compatible machine gun. Supply beyond commissioning uses McHeliCE's native mechanisms.
+
+Use `/faction ai vehicle list <site-uuid>` to list the assets. Both the list and `/faction ai vehicle status <asset-uuid>` show the native model, texture, fuel, crew, rounds and duty state when the vehicle is loaded. Grant a player access with `/faction access grant <site-uuid> <player-uuid> USE_VEHICLE`. The mount and inventory checks use current site ownership and hostilities as well as the permit. Ordinary McHeliCE vehicles retain their usual access behavior.
+
+A frontline driver moves between its own pad and authored post during the site's active checkpoint engagement or a hostile player's presence inside the site. The driver brakes on unsafe geometry and returns when pressure ends. Crew use native McHeliCE seats and ammunition. The targeting check requires hostile faction or player conflict, an accountable operating site, visibility, and a target within the site's bounds. RDUC uses the player's explicit conflict state, including war, open conflict and truce. Other factions can react to their own hostile relations or the configured war-level standing threshold. Missing or incompatible providers leave the relevant McHeliCE slots unavailable.

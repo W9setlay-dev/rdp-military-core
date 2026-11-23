@@ -30,6 +30,21 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
                     && hasNativeMethod("noppes.npcs.NoppesUtilPlayer", "questCompletion",
                             "(" + playerMp + "ILnet/minecraft/item/ItemStack;)V");
         }
+        if (mixinClassName.endsWith(".MixinMCHFrontlineTank")) {
+            return hasNativeMethod(targetClassName, "onUpdate_Control", "()V");
+        }
+        if (mixinClassName.endsWith(".MixinMCHSiteAccess")) {
+            String player = "(Lnet/minecraft/entity/player/EntityPlayer;)Z";
+            return hasNativeMethod(targetClassName, "interactFirstSeat", player)
+                    && hasNativeMethod(targetClassName, "func_70300_a", player)
+                    && hasNativeMethod(targetClassName, "func_184230_a",
+                            "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/util/EnumHand;)Z");
+        }
+        if (mixinClassName.endsWith(".MixinMCHSiteGunner")) {
+            String aircraft = "(Lcom/norwood/mcheli/aircraft/MCH_EntityAircraft;)V";
+            return hasNativeMethod(targetClassName, "shotTarget", aircraft)
+                    && hasNativeMethod(targetClassName, "autoUseCountermeasures", aircraft);
+        }
         if (mixinClassName.endsWith(".MixinMCHAirTargeting")) {
             return hasNativeMethod(targetClassName, "isValidAATarget", "(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;D)Z");
         }

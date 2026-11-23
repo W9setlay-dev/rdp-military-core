@@ -8,6 +8,9 @@
   "plugin": "com.rdp.militarycore.mixin.MilitaryMixinPlugin",
   "mixins": [
     "MixinMCHAirTargeting",
+    "MixinMCHSiteGunner",
+    "MixinMCHSiteAccess",
+    "MixinMCHFrontlineTank",
     "MixinMCHAAMissileDecoys",
     "MixinCustomUavFactionCapture",
     "MixinCustomUavMissionComplete",
