@@ -104,7 +104,7 @@ public final class StructurePlacementBridge {
                         "minecraft:bookshelf", SimulationData.ZoneKind.PUBLIC, new BlockPos(12, 3, 4),
                         new BlockPos(10, 1, 3));
             case "rdp.site.old_factory":
-                return read(tag, dimension, config, template, "rpuc_manufacturing", "rpuc",
+                return read(tag, dimension, config, template, "rpuc_manufacturing", "rduc",
                         "minecraft:crafting_table", SimulationData.ZoneKind.STAFF, new BlockPos(12, 5, 8),
                         new BlockPos(9, 1, 2));
             default:

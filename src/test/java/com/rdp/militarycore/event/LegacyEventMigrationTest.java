@@ -39,7 +39,7 @@ public class LegacyEventMigrationTest {
             assertEquals(StrictJson.parseObject(bytes, name), migrated.getAsJsonObject("definition"));
             ScheduledEventDefinition restored = LegacyEventMigration.restore(migrated);
             assertEquals(name, restored.getId());
-            assertEquals("rdp:remnant", restored.getFactionId());
+            assertEquals("rdp:rduc", restored.getFactionId());
         }
     }
 

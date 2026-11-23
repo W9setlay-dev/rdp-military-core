@@ -39,3 +39,20 @@ Keep existing anchors for campaign and staff functions. Use template-relative bl
 - An interrupted or unconfirmed submission reports RECONCILE_NEEDED. That silo cannot dispatch another Military nuclear order through the normal command until the saved and native state can be reconciled. Launch attempts and cooldowns carry across reload and restart.
 
 Nuclear escalation currently uses explicit operator orders for authored faction objectives. Automatic retaliation and confirmed impact attribution remain outside this option. Test on a disposable world before commissioning a survival silo.
+
+The RC lifecycle journal upgrades older `Bindings`-only saves by adding the `Operations` compound once. Reconciliation only flushes dirty journal data, so an idle or newly initialized journal does not trigger repeated persistence warnings.
+
+## Strike lifecycle
+
+The saved lifecycle is:
+
+`SUBMITTED -> OBSERVED -> IN_FLIGHT -> terminal reconciliation`
+
+- `SUBMITTED` records the target, issuer, pad, round counts, limit and cooldown before provider launch.
+- `OBSERVED` is written only after HBM reports `LAUNCHED`, the exact nuclear missile entity joins the server, the target coordinates match, and one nuclear round is consumed.
+- `IN_FLIGHT` is reconciled while the same UUID remains present and provider health is above zero.
+- `ENDED_AMBIGUOUS` means the native missile left the world or its health reached zero. It does not assert interception, successful impact, or damage attribution; HBM owns those mechanics.
+- `RECONCILE_NEEDED` covers missing provider health evidence or an unexpected interrupted state.
+- A reconcile state blocks another Military nuclear launch until the saved/native mismatch is reviewed.
+
+The missile UUID, target site, origin faction, target faction, provider reply and outcome remain in the world journal across unload/reload. The HBM provider still owns flight, interception, collision and impact. Military does not simulate a second flight path or forge an impact result.

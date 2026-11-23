@@ -3,6 +3,7 @@ package com.rdp.militarycore.integration;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.config.V3Profile.SiteSettings;
+import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.simulation.SimulationData;
@@ -74,7 +75,7 @@ final class SiteOperations {
                 for (RcSiteConfig.Slot slot : event.slots) {
                     UUID id = RegisteredSites.uuid("rc-launch:" + site.id + ":" + event.id + ":"
                             + entry.getInteger("Wave") + ":" + slot.id);
-                    finished &= deployment.deploy(world, provider, placement, size, site, slot, id);
+                    finished &= deployment.deploy(world, provider, placement, point.mapping, size, site, slot, id);
                     if (runtime.isWritePending()) return;
                 }
                 if (finished) {
@@ -268,7 +269,7 @@ final class SiteOperations {
         return dx * dx + dz * dz <= radius * radius;
     }
 
-    static boolean hostile(String owner, Entity target) {
+    boolean hostile(String owner, Entity target) {
         if (target instanceof EntityPlayer && (((EntityPlayer) target).isSpectator()
                 || ((EntityPlayer) target).capabilities.isCreativeMode)) return false;
         FactionCore core = FactionCore.INSTANCE;
@@ -277,6 +278,14 @@ final class SiteOperations {
             id = faction(core, target.getControllingPassenger());
         }
         if (id == null) id = SiteDeployment.Vehicle.team(target);
+        if (id == null && FactionIds.RDUC.equals(owner) && target instanceof EntityPlayer
+                && core != null && core.getSimulation() != null && core.getV3Profile() != null) {
+            com.rdp.militarycore.config.V3Profile.PlayerEscalation escalation =
+                    core.getV3Profile().sites.escalationFor(core.getSimulation().data()
+                            .getStanding(target.getUniqueID(), owner).reputation);
+            return escalation == com.rdp.militarycore.config.V3Profile.PlayerEscalation.HOSTILE
+                    || escalation == com.rdp.militarycore.config.V3Profile.PlayerEscalation.WAR;
+        }
         return id != null && id.matches("rdp:[a-z][a-z0-9_]{0,47}") && core.areHostile(owner, id);
     }
 

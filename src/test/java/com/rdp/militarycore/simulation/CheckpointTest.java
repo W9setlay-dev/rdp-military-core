@@ -3,6 +3,8 @@ package com.rdp.militarycore.simulation;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
 import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.faction.FactionRelation;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.math.BlockPos;
 import org.junit.Rule;
 import org.junit.Test;
@@ -15,7 +17,7 @@ import static com.rdp.militarycore.simulation.CheckpointRecord.Phase.*;
 import static org.junit.Assert.*;
 
 public class CheckpointTest {
-    private static final String DEFENSE = "rdp:rpuc";
+    private static final String DEFENSE = "rdp:rduc";
     private static final String CHALLENGE = "rdp:chaos_insurgency";
     private static final String REVISION = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -44,6 +46,9 @@ public class CheckpointTest {
 
         acknowledge(data, true);
         acknowledge(data, false);
+        TerritoryRegistry territory = new TerritoryRegistry(TerritoryRegistry.DATA_NAME);
+        assertEquals(TerritoryRegistry.CaptureResult.INVALID, territory.recordCapture(0, data, get(data)));
+        assertNull(territory.ownerAt(0, new BlockPos(0, 64, 0)));
         CheckpointReport report = new CheckpointReport(UUID.randomUUID(), challenger, officer,
                 new BlockPos(0, 64, 0), now, now + 1, CheckpointReport.Channel.DIRECT_RADIO, -1, null);
         now += 2;
@@ -61,6 +66,50 @@ public class CheckpointTest {
         CheckpointRecord captured = get(reopened);
         assertEquals(CAPTURED, captured.phase);
         assertNotNull(captured.handover);
+        assertEquals(TerritoryRegistry.CaptureResult.CREATED, territory.recordCapture(0, reopened, captured));
+        assertEquals(CHALLENGE, territory.ownerAt(0, captured.objective));
+        assertEquals(CHALLENGE, territory.ownerAt(0, new BlockPos(-1, 64, 0)));
+        assertEquals(CHALLENGE, territory.ownerAt(0, new BlockPos(0, 64, -1)));
+        assertEquals(CHALLENGE, territory.ownerAt(0, new BlockPos(-1, 64, -1)));
+        assertEquals(TerritoryRegistry.CaptureResult.REPLAYED, territory.recordCapture(0, reopened, captured));
+        NBTTagCompound territorySnapshot = territory.writeToNBT(new NBTTagCompound());
+        TerritoryRegistry restoredTerritory = new TerritoryRegistry(TerritoryRegistry.DATA_NAME);
+        restoredTerritory.readFromNBT(territorySnapshot);
+        assertEquals(CHALLENGE, restoredTerritory.ownerAt(0, captured.objective));
+
+        NBTTagList legacyRows = new NBTTagList();
+        NBTTagList currentRows = territorySnapshot.getTagList("ChunkClaims", 10);
+        for (int i = 0; i < currentRows.tagCount(); i++) {
+            NBTTagCompound row = currentRows.getCompoundTagAt(i);
+            if (row.getInteger("ChunkX") == (captured.objective.getX() >> 4)
+                    && row.getInteger("ChunkZ") == (captured.objective.getZ() >> 4)) {
+                legacyRows.appendTag(row.copy());
+                break;
+            }
+        }
+        NBTTagCompound legacySnapshot = new NBTTagCompound();
+        legacySnapshot.setInteger("SchemaVersion", 1);
+        legacySnapshot.setTag("ChunkClaims", legacyRows);
+        TerritoryRegistry legacyTerritory = new TerritoryRegistry(TerritoryRegistry.DATA_NAME);
+        legacyTerritory.readFromNBT(legacySnapshot);
+        assertEquals(TerritoryRegistry.CaptureResult.UPDATED,
+                legacyTerritory.recordCapture(0, reopened, captured));
+        assertEquals(CHALLENGE, legacyTerritory.ownerAt(0, new BlockPos(-1, 64, -1)));
+        assertEquals(4, legacyTerritory.writeToNBT(new NBTTagCompound())
+                .getTagList("ChunkClaims", 10).tagCount());
+
+        NBTTagList sharedChunk = territorySnapshot.getTagList("ChunkClaims", 10);
+        NBTTagCompound competingClaim = new NBTTagCompound();
+        competingClaim.setUniqueId("Site", UUID.randomUUID());
+        competingClaim.setUniqueId("Receipt", UUID.randomUUID());
+        competingClaim.setInteger("Dimension", 0);
+        competingClaim.setInteger("ChunkX", captured.objective.getX() >> 4);
+        competingClaim.setInteger("ChunkZ", captured.objective.getZ() >> 4);
+        competingClaim.setString("Owner", DEFENSE);
+        sharedChunk.appendTag(competingClaim);
+        TerritoryRegistry contestedTerritory = new TerritoryRegistry(TerritoryRegistry.DATA_NAME);
+        contestedTerritory.readFromNBT(territorySnapshot);
+        assertNull(contestedTerritory.ownerAt(0, captured.objective));
         assertFalse(captured.commissioned);
         assertFalse(reopened.serviceAvailable(target));
         assertEquals(report.id, captured.contact.id);
@@ -91,6 +140,9 @@ public class CheckpointTest {
         assertEquals(OperationRecord.Phase.COMPLETED, settled.getOperation(finished.operation(challengeHome).id).phase);
         assertEquals(OperationRecord.Phase.COMPLETED,
                 settled.getOperation(finished.resupply(challengeHome, finished.createdAt).id).phase);
+        assertTrue(settled.transferSite(target, CHALLENGE, DEFENSE, ++now));
+        assertEquals(TerritoryRegistry.CaptureResult.INVALID, territory.recordCapture(0, settled, get(settled)));
+        assertEquals(CHALLENGE, territory.ownerAt(0, captured.objective));
     }
 
     @Test

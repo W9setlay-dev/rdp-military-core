@@ -50,7 +50,7 @@ public class StructurePlacementBridgeTest {
         marker.setString("id", "minecraft:crafting_table");
         marker.setIntArray("pos", new int[]{12, 65, 5});
         StructurePlacementBridge.Placement factory = StructurePlacementBridge.read(receipt, -1, config);
-        assertEquals("rdp:rpuc", factory.site.owner);
+        assertEquals("rdp:rduc", factory.site.owner);
         assertEquals(SimulationData.ZoneKind.STAFF, factory.kind);
         assertEquals(new BlockPos(12, 65, 5), factory.marker);
     }

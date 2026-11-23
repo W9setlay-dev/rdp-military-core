@@ -2,13 +2,14 @@
   "schemaVersion": 1,
   "id": "late-game-air-defense-network",
   "enabled": true,
-  "triggerPhase": "phase_3",
+  "triggerPhase": "flood:INUNDATION",
   "dimension": 0,
   "delayTicks": 0,
   "durationTicks": 0,
   "spawnType": "WARTECH_AIR_DEFENSE_NETWORK",
+  "spawnOriginMode": "NEAREST_CONFIGURED_RDUC_DEFENSE_SITE",
   "spawnOrigin": { "x": 0.0, "y": 64.0, "z": 0.0 },
-  "faction": "rdp:remnant",
+  "faction": "rdp:rduc",
   "target": {
     "mode": "SHARED_COORDINATES",
     "coordinates": { "x": 0.0, "y": 64.0, "z": 0.0 }
@@ -21,5 +22,10 @@
   "networkLinks": [
     { "from": "command", "to": "radar" },
     { "from": "command", "to": "launcher" }
-  ]
+  ],
+  "escalationTrigger": {
+    "mode": "HOSTILE_FACTION_RECON",
+    "sourceFaction": "rdp:rduc",
+    "maxContactAgeTicks": 6000
+  }
 }

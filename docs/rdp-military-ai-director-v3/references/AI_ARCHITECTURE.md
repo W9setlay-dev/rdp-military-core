@@ -3,7 +3,7 @@
 **Status:** target architecture, not observed functionality. **Execution owner:** local AI coding agent with the exact Java repository, installed mod JARs and disposable RDP-V3-Lab.
 
 ## 1. Product invariants
-- World is post-Harvest and inhabited: independent communities, organized RPUC/RDUC, SCP units, Chaos Insurgency, fractured local groups, noncombatants, enclaves. Two billion lost is lore, not NPC entity count.
+- World is post-Harvest and inhabited: independent communities, organized RDUC, SCP units, Chaos Insurgency, fractured local groups, noncombatants, enclaves. Two billion lost is lore, not NPC entity count.
 - Faction ownership is an *individual enrollment*, never a Techguns entity class rewrite. Faction NPCs are not automatically infected, immune, friendly, hostile or immortal. SRP native infection remains authoritative; medical supply is finite and success uncertain.
 - The simulation runs on server only. No player must be online for abstract faction-vs-faction tasks to progress; physical activity requires loaded areas and verified native capabilities. No artificial threat against an offline player.
 - Experience/learning is bounded policy change from recorded **game outcomes**, never limitless reinforcement growth, omniscience or a generic hostile-Minecraft-mob behavior.
@@ -100,7 +100,7 @@ Event families: `SITE_ROUTINE`, `SITE_ALERT`, `AID_DELIVERY`, `MEDICAL_EVAC`, `C
 - Players see evidence in the world: actual workers and guards at loaded facilities, damaged infrastructure, resource inventories, sign/radio announcements, visible medical responses and recorded consequences from prior sessions.
 - Actors are still real native mobs when materialized, not pure chat decorations. Conversely, abstract operations do not pretend to fly or fight while chunks are unloaded.
 - Variation comes from authored NPC personalities, schedules and reasoned faction state—not random surprise events or universal aggression. Site policy can mark a facility out-of-bounds even to a high-reputation contractor.
-- The final-world scenario can remove organized life according to authoritative population ledger, without destroying every other settlement merely because one RPUC base failed.
+- The final-world scenario can remove organized life according to authoritative population ledger, without destroying every other settlement merely because one RDUC base failed.
 
 ## 10. Acceptance, diagnostics, instrumentation
 Commands (adapt to existing command root): `/faction ai status`, `/faction ai actor <uuid>`, `/faction ai squad <id>`, `/faction ai site <id>`, `/faction ai intel <id>`, `/faction ai learning <faction>`, `/faction ai op <uuid>`, `/faction ai adapters`, `/faction ai doctor`, `/faction ai config validate|reload`. Give operator a precise reason for disabled capability, denied action, missing receipt and current task. Do not expose private server config to unauthorized players.

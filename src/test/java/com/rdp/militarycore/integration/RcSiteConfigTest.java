@@ -35,6 +35,153 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void parsesBoundedFiniteAbstractResourceAccountsWithoutInventingNativeUnits() throws Exception {
+        RcSiteConfig config = read(site("OilField",
+                ",\"abstractResources\":[{\"resource\":\"rdp:crude_oil\",\"initialReserve\":1200,"
+                        + "\"capacity\":250,\"unitsPerInterval\":5,\"intervalTicks\":200},"
+                        + "{\"resource\":\"rdp:spares\",\"initialReserve\":0,\"capacity\":80,"
+                        + "\"unitsPerInterval\":0,\"intervalTicks\":200}]"));
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("OilField");
+        assertEquals(2, site.abstractResources.size());
+        assertEquals("rdp:crude_oil", site.abstractResources.get(0).resource);
+        assertEquals(1200, site.abstractResources.get(0).initialReserve);
+        assertEquals(250, site.abstractResources.get(0).capacity);
+        assertEquals(5, site.abstractResources.get(0).unitsPerInterval);
+        assertEquals(200, site.abstractResources.get(0).intervalTicks);
+        assertEquals(0, site.abstractResources.get(1).initialReserve);
+    }
+
+    @Test
+    public void rejectsDuplicateUnboundedAndFractionalAbstractResourceRules() throws Exception {
+        RcSiteConfig duplicate = read(site("Duplicate",
+                ",\"abstractResources\":[{\"resource\":\"rdp:fuel\",\"initialReserve\":1,"
+                        + "\"capacity\":1,\"unitsPerInterval\":1,\"intervalTicks\":20},"
+                        + "{\"resource\":\"rdp:fuel\",\"initialReserve\":1,"
+                        + "\"capacity\":1,\"unitsPerInterval\":1,\"intervalTicks\":20}]"));
+        assertTrue(duplicate.sites.isEmpty());
+        assertEquals(1, duplicate.errors.size());
+
+        RcSiteConfig invalid = read(site("Invalid",
+                ",\"abstractResources\":[{\"resource\":\"rdp:fuel\",\"initialReserve\":1.5,"
+                        + "\"capacity\":1,\"unitsPerInterval\":1,\"intervalTicks\":20}]")
+                + "," + site("Unbounded",
+                ",\"abstractResources\":[{\"resource\":\"rdp:fuel\",\"initialReserve\":1000000000001,"
+                        + "\"capacity\":1,\"unitsPerInterval\":1,\"intervalTicks\":20}]"));
+        assertTrue(invalid.sites.isEmpty());
+        assertEquals(2, invalid.errors.size());
+    }
+
+    @Test
+    public void packagedMilitaryOutpostMapsRoutineGarrison() throws Exception {
+        Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
+        RcSiteConfig config = RcSiteConfig.load(configPath);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("militar");
+        assertNotNull(site);
+        assertEquals("rdp:rduc", site.faction);
+        assertEquals("rpuc_forward_base", site.archetype);
+        assertTrue(site.natural);
+        assertEquals(java.util.Collections.singleton(0), site.dimensions);
+        assertEquals("rduc-military", site.link);
+        assertEquals(48, site.reportRange);
+        assertEquals(200, site.reportTicks);
+        assertFalse(site.anchors.isEmpty());
+        assertEquals(2, site.slots.size());
+        assertEquals("rduc_guard", site.slots.get(0).id);
+        assertEquals("rduc_guard_north", site.slots.get(1).id);
+        assertEquals("guard", site.slots.get(0).role);
+        assertNotNull(site.slots.get(0).routine);
+        assertNotNull(site.slots.get(1).routine);
+        assertEquals(1, site.squads.size());
+        assertEquals("rduc_ground_troops", site.squads.get(0).id);
+        assertEquals(new java.util.LinkedHashSet<>(java.util.Arrays.asList("rduc_guard", "rduc_guard_north")),
+                site.squads.get(0).members);
+        assertTrue(site.launches.isEmpty());
+        assertNull(site.nuclear);
+    }
+
+    @Test
+    public void packagedActiveOutpostTemplateMapsToRduc() throws Exception {
+        Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
+        RcSiteConfig config = RcSiteConfig.load(configPath);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("Outpost");
+        assertNotNull(site);
+        assertEquals("rdp:rduc", site.faction);
+        assertEquals("rpuc_forward_base", site.archetype);
+        assertTrue(site.natural);
+        assertEquals(java.util.Collections.singleton(0), site.dimensions);
+        assertEquals(new BlockPos(1, 1, 1), site.anchors.get("archive"));
+        assertEquals(new BlockPos(2, 1, 1), site.anchors.get("actor"));
+        assertTrue(site.slots.isEmpty());
+    }
+
+    @Test
+    public void configuredSquadsRejectUnknownOrVehicleSlots() throws Exception {
+        String slots = ",\"techguns\":[{\"id\":\"guard\",\"type\":\"techguns:armysoldier\","
+                + "\"role\":\"guard\",\"offset\":[1,1,1],\"facing\":\"north\"}],"
+                + "\"wartech\":[{\"id\":\"radar\",\"type\":\"RADAR_9S18\","
+                + "\"offset\":[2,1,1],\"facing\":\"north\"}]";
+        RcSiteConfig config = read(site("UnknownMember", slots
+                + ",\"squads\":[{\"id\":\"ground\",\"members\":[\"missing\"]}]") + ","
+                + site("VehicleMember", slots
+                + ",\"squads\":[{\"id\":\"ground\",\"members\":[\"radar\"]}]"));
+        assertTrue(config.sites.isEmpty());
+        assertEquals(2, config.errors.size());
+    }
+
+    @Test
+    public void packagedAirfieldHasLifecycleManagedStrikeAndDefenseAssets() throws Exception {
+        Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
+        RcSiteConfig config = RcSiteConfig.load(configPath);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("basemilitar");
+        assertNotNull(site);
+        assertEquals(7, site.slots.size());
+        assertEquals("rduc_airfield_guard", site.slots.get(0).id);
+        assertEquals("techguns:armysoldier", site.slots.get(0).type);
+        assertEquals("GRAD", site.slots.get(1).type);
+        assertEquals(4, site.slots.get(1).ammunition);
+        assertEquals("SMERCH", site.slots.get(2).type);
+        assertEquals("URAGAN", site.slots.get(3).type);
+        assertEquals("RADAR_9S18", site.slots.get(4).type);
+        assertEquals("BUK_M3", site.slots.get(5).type);
+        assertEquals("OSA", site.slots.get(6).type);
+        assertEquals(3, site.defense.pads.size());
+        assertTrue(site.defense.pads.contains("rpuc_air_radar"));
+        assertTrue(site.defense.pads.contains("rpuc_air_buk"));
+        assertTrue(site.defense.pads.contains("rpuc_air_osa"));
+        for (RcSiteConfig.Slot slot : site.slots) {
+            assertTrue(slot.id + " X offset", slot.offset.getX() >= 0 && slot.offset.getX() < 74);
+            assertTrue(slot.id + " Y offset", slot.offset.getY() >= 0 && slot.offset.getY() < 85);
+            assertTrue(slot.id + " Z offset", slot.offset.getZ() >= 0 && slot.offset.getZ() < 25);
+        }
+    }
+
+    @Test
+    public void packagedChaosFactoryHasRoutineSiteGuards() throws Exception {
+        Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
+        RcSiteConfig config = RcSiteConfig.load(configPath);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("factory");
+        assertNotNull(site);
+        assertEquals("rdp:chaos_insurgency", site.faction);
+        assertEquals(2, site.slots.size());
+        assertEquals("chaos_factory_guard", site.slots.get(0).id);
+        assertEquals("chaos_factory_guard_east", site.slots.get(1).id);
+        for (RcSiteConfig.Slot slot : site.slots) {
+            assertEquals("techguns:armysoldier", slot.type);
+            assertEquals("guard", slot.role);
+            assertNotNull(slot.routine);
+        }
+    }
+
+    @Test
     public void rejectsDuplicateIdsAndUnknownDefensePads() throws Exception {
         RcSiteConfig config = read(site("Same", "") + "," + site("Same", "") + ","
                 + site("WrongPad", ",\"defense\":{\"network\":\"local\",\"pads\":[\"missing\"]}"));
@@ -71,6 +218,55 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void liveFactionAssignmentsMapRducChaosAndLocalMilitaryTemplates() throws Exception {
+        Path file = folder.newFile("faction-assignments.json").toPath();
+        Files.write(file, (
+                "{\"version\":1,\"sites\":[" +
+                "{\"id\":\"militar\",\"faction\":\"rdp:rpuc\",\"facility\":\"rpuc_forward_base\",\"natural\":true,\"dimensions\":[0],\"anchors\":{\"radio\":[13,1,13]},\"reports\":{\"range\":48,\"ticks\":200,\"link\":\"rduc-military\"}}," +
+                "{\"id\":\"basemilitar\",\"faction\":\"rdp:rpuc\",\"facility\":\"rpuc_airfield\",\"natural\":true,\"dimensions\":[0]}," +
+                "{\"id\":\"factory\",\"faction\":\"rdp:chaos_insurgency\",\"facility\":\"chaos_insurgency_factory\",\"natural\":true,\"dimensions\":[0]}," +
+                "{\"id\":\"puesto\",\"faction\":\"rdp:local_military_group\",\"facility\":\"local_military_outpost\",\"natural\":true,\"dimensions\":[0]}," +
+                "{\"id\":\"nuclearsilo\",\"faction\":\"rdp:rpuc\",\"facility\":\"rpuc_manufacturing\",\"natural\":true,\"dimensions\":[0],\"anchors\":{\"nuclear_silo\":[8,13,8]},\"nuclear\":{\"targetTemplate\":\"HostileOutpost\",\"maxLaunches\":1,\"cooldownTicks\":24000}}," +
+                "{\"id\":\"HostileOutpost\",\"faction\":\"rdp:chaos_insurgency\",\"facility\":\"chaos_insurgency_factory\",\"natural\":true,\"dimensions\":[0],\"anchors\":{\"nuclear_target\":[8,1,8]}}" +
+                "]}")
+                .getBytes(StandardCharsets.UTF_8));
+        RcSiteConfig config = RcSiteConfig.load(file);
+        assertTrue(config.errors.isEmpty());
+        assertEquals("rdp:rduc", config.sites.get("militar").faction);
+        assertEquals("rdp:rduc", config.sites.get("basemilitar").faction);
+        assertEquals("rdp:chaos_insurgency", config.sites.get("factory").faction);
+        assertEquals("rdp:local_military_group", config.sites.get("puesto").faction);
+        assertEquals("rdp:rduc", config.sites.get("nuclearsilo").faction);
+        assertEquals("rdp:chaos_insurgency", config.sites.get("HostileOutpost").faction);
+    }
+
+    @Test
+    public void liveTemplateOffsetsRemainInsideKnownRecurrentComplexFootprints() {
+        java.util.Map<String, int[]> footprints = new java.util.HashMap<>();
+        footprints.put("militar", new int[]{26, 16, 20});
+        footprints.put("basemilitar", new int[]{74, 85, 25});
+        footprints.put("factory", new int[]{15, 27, 9});
+        footprints.put("puesto", new int[]{4, 4, 5});
+        footprints.put("nuclearsilo", new int[]{32, 31, 29});
+        footprints.put("HostileOutpost", new int[]{16, 17, 16});
+        footprints.put("Outpost", new int[]{16, 17, 16});
+        java.util.Map<String, BlockPos> offsets = new java.util.HashMap<>();
+        offsets.put("militar", new BlockPos(13, 1, 13));
+        offsets.put("basemilitar", new BlockPos(13, 1, 13));
+        offsets.put("factory", new BlockPos(8, 1, 8));
+        offsets.put("puesto", new BlockPos(1, 1, 1));
+        offsets.put("nuclearsilo", new BlockPos(8, 13, 8));
+        offsets.put("HostileOutpost", new BlockPos(8, 1, 8));
+        offsets.put("Outpost", new BlockPos(2, 1, 1));
+        offsets.forEach((template, offset) -> {
+            int[] size = footprints.get(template);
+            assertTrue(template + " X offset", offset.getX() >= 0 && offset.getX() < size[0]);
+            assertTrue(template + " Y offset", offset.getY() >= 0 && offset.getY() < size[1]);
+            assertTrue(template + " Z offset", offset.getZ() >= 0 && offset.getZ() < size[2]);
+        });
+    }
+
+    @Test
     public void operationJournalKeepsWaveAndCooldownAcrossReload() {
         UUID site = UUID.randomUUID();
         RegisteredSites.Journal data = new RegisteredSites.Journal("test");
@@ -81,6 +277,15 @@ public class RcSiteConfigTest {
         assertEquals(2, reopened.operation(site, "patrol", false).getInteger("Wave"));
         assertEquals(700, reopened.operation(site, "patrol", false).getLong("Next"));
         assertEquals(0, reopened.operation(site, "different", false).getInteger("Wave"));
+    }
+
+    @Test
+    public void nuclearLifecycleOnlyAllowsTerminalAmbiguityToRetireBeforeTheNextOrder() {
+        assertTrue(NuclearEscalation.allowsNextOrder("ENDED_AMBIGUOUS"));
+        assertFalse(NuclearEscalation.allowsNextOrder("SUBMITTED"));
+        assertFalse(NuclearEscalation.allowsNextOrder("OBSERVED"));
+        assertFalse(NuclearEscalation.allowsNextOrder("IN_FLIGHT"));
+        assertFalse(NuclearEscalation.allowsNextOrder("RECONCILE_NEEDED"));
     }
 
     @Test

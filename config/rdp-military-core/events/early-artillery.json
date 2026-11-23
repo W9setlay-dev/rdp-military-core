@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "id": "early-artillery",
   "enabled": true,
-  "triggerPhase": "phase_0",
+  "triggerPhase": "harvest:INITIAL_OCCLUSION",
   "dimension": 0,
   "delayTicks": 100,
   "durationTicks": 600,
   "spawnType": "WARTECH_ARTILLERY",
   "spawnOrigin": { "x": 0.0, "y": 72.0, "z": 0.0 },
-  "faction": "rdp:remnant",
+  "faction": "rdp:rduc",
   "module": "GREG",
   "target": {
     "mode": "STRUCTURE_SCAN",
@@ -20,5 +20,10 @@
       "id": "rdp:military_structure_markers",
       "blocks": ["minecraft:diamond_block", "minecraft:emerald_block"]
     }
+  },
+  "escalationTrigger": {
+    "mode": "HOSTILE_PLAYER_INCIDENT",
+    "sourceFaction": "rdp:rduc",
+    "minimumReputation": -20
   }
 }

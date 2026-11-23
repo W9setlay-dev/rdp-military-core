@@ -1,5 +1,7 @@
 package com.rdp.militarycore.event;
 
+import com.rdp.militarycore.FactionEventBus;
+import com.rdp.militarycore.events.CivilizationPhaseAdvanceEvent;
 import com.rdp.militarycore.network.FactionNetworkLink;
 import com.rdp.militarycore.network.FactionNetworkNode;
 import net.minecraft.util.math.Vec3d;
@@ -13,9 +15,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -31,13 +35,129 @@ public class JsonEventSchedulerTest {
 
         List<String> ids = scheduler.load();
 
-        assertEquals(Arrays.asList("early-artillery", "late-game-air-defense-network",
-                "midgame-cruise-missile"), ids);
-        assertEquals(Arrays.asList("early-artillery", "late-game-air-defense-network",
-                "midgame-cruise-missile"), scheduler.getDefinitionIds());
+        assertEquals(Arrays.asList("early-artillery", "hbm-generic-missile",
+                "late-game-air-defense-network", "midgame-cruise-missile",
+                "wartech-geran-loitering", "wartech-geran-multi-drone",
+                "wartech-geran5-loitering", "wartech-grad-strike",
+                "wartech-mq9-multi-drone", "wartech-smerch-strike",
+                "wartech-uragan-strike"), ids);
+        assertEquals(ids, scheduler.getDefinitionIds());
         ScheduledEventDefinition network = scheduler.getDefinition("late-game-air-defense-network");
         assertEquals(3, network.getNetworkNodes().size());
         assertEquals(2, network.getNetworkLinks().size());
+        for (String id : ids) {
+            assertTrue(id, scheduler.getDefinition(id).isEnabled());
+            assertTrue(id, scheduler.getDefinition(id).getEscalationTrigger() != null);
+        }
+        assertEquals(ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE,
+                network.getSpawnOriginMode());
+        assertEquals("harvest:INITIAL_OCCLUSION",
+                scheduler.getDefinition("early-artillery").getTriggerPhase());
+        assertEquals("flood:CONVERGENCE",
+                scheduler.getDefinition("midgame-cruise-missile").getTriggerPhase());
+        assertEquals("flood:INUNDATION", network.getTriggerPhase());
+        ScheduledEventDefinition grad = scheduler.getDefinition("wartech-grad-strike");
+        assertEquals(ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_PLAYER_INCIDENT,
+                grad.getEscalationTrigger().getMode());
+        assertEquals("rdp:rduc", grad.getEscalationTrigger().getSourceFaction());
+        assertEquals(-50, grad.getEscalationTrigger().getMinimumReputation());
+        assertEquals(-20, scheduler.getDefinition("early-artillery")
+                .getEscalationTrigger().getMinimumReputation());
+        assertEquals(-80, scheduler.getDefinition("hbm-generic-missile")
+                .getEscalationTrigger().getMinimumReputation());
+        assertEquals(ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_FACTION_RECON,
+                network.getEscalationTrigger().getMode());
+        assertEquals(ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_FACTION_RECON,
+                scheduler.getDefinition("wartech-smerch-strike").getEscalationTrigger().getMode());
+        assertEquals(ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_FACTION_RECON,
+                scheduler.getDefinition("wartech-uragan-strike").getEscalationTrigger().getMode());
+    }
+
+    @Test
+    public void escalationTriggersSupportArtilleryAndConfiguredDefenseOrigins() throws IOException {
+        File directory = temporaryFolder.newFolder("evidence-triggers");
+        String trigger = ",\"escalationTrigger\":{\"mode\":\"HOSTILE_FACTION_RECON\","
+                + "\"sourceFaction\":\"rdp:rduc\",\"maxContactAgeTicks\":6000}";
+        write(directory, "artillery.json",
+                validEvent("artillery", "military:escalation-only",
+                        ",\"spawnType\":\"WARTECH_ARTILLERY\",\"module\":\"GREG\"" + trigger)
+                        .replace("\"durationTicks\":0,", "\"durationTicks\":600,")
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        write(directory, "network.json",
+                validEvent("network", "military:escalation-only",
+                        ",\"spawnType\":\"WARTECH_AIR_DEFENSE_NETWORK\","
+                                + "\"spawnOriginMode\":\"NEAREST_CONFIGURED_RDUC_DEFENSE_SITE\","
+                                + "\"networkNodes\":[{\"id\":\"command\","
+                                + "\"role\":\"COMMAND_TRUCK\","
+                                + "\"offset\":{\"x\":0,\"y\":0,\"z\":0}}]" + trigger)
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        JsonEventScheduler scheduler = new JsonEventScheduler(directory);
+
+        assertEquals(Arrays.asList("artillery", "network"), scheduler.load());
+        assertEquals(EventSpawnType.WARTECH_ARTILLERY,
+                scheduler.getDefinition("artillery").getSpawnType());
+        assertEquals(6000L,
+                scheduler.getDefinition("artillery").getEscalationTrigger().getMaxContactAgeTicks());
+        assertEquals(ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE,
+                scheduler.getDefinition("network").getSpawnOriginMode());
+
+        write(directory, "invalid-origin.json",
+                validEvent("invalid-origin", "military:escalation-only",
+                        ",\"spawnOriginMode\":\"NEAREST_CONFIGURED_RDUC_DEFENSE_SITE\""));
+        try {
+            scheduler.load();
+            fail("Configured defense-site origins must be limited to network events.");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(),
+                    expected.getMessage().contains("require WARTECH_AIR_DEFENSE_NETWORK"));
+        }
+    }
+
+    @Test
+    public void playerIncidentSelectsOnlyTheStrongestEligibleEscalationTier() {
+        List<ScheduledEventDefinition> definitions = Arrays.asList(
+                playerIncidentDefinition("early", -20, true, 0),
+                playerIncidentDefinition("grad", -50, true, 0),
+                playerIncidentDefinition("missile", -80, true, 0),
+                playerIncidentDefinition("disabled", -100, false, 0),
+                playerIncidentDefinition("other-dimension", -100, true, 1));
+        UUID incident = UUID.fromString("00000000-0000-0000-0000-000000000123");
+
+        assertEquals("early", JsonEventScheduler.selectPlayerIncidentResponse(
+                definitions, "rdp:rduc", 0, -35, incident).getId());
+        assertEquals("grad", JsonEventScheduler.selectPlayerIncidentResponse(
+                definitions, "rdp:rduc", 0, -50, incident).getId());
+        assertEquals("missile", JsonEventScheduler.selectPlayerIncidentResponse(
+                definitions, "rdp:rduc", 0, -90, incident).getId());
+        assertNull(JsonEventScheduler.selectPlayerIncidentResponse(
+                definitions, "rdp:rduc", 0, -19, incident));
+    }
+
+    @Test
+    public void civilizationPhaseTransitionsScheduleOnlyMatchingEventsOnce() throws IOException {
+        File directory = temporaryFolder.newFolder("phase-events");
+        write(directory, "matching.json",
+                validEvent("matching", "harvest:INITIAL_OCCLUSION", ""));
+        write(directory, "other.json", validEvent("other", "flood:OMEN", ""));
+        write(directory, "dual-trigger.json",
+                validEvent("dual-trigger", "flood:INUNDATION",
+                        ",\"escalationTrigger\":{\"mode\":\"HOSTILE_FACTION_RECON\","
+                                + "\"sourceFaction\":\"rdp:rduc\",\"maxContactAgeTicks\":6000}"));
+        JsonEventScheduler scheduler = new JsonEventScheduler(directory);
+        scheduler.load();
+        FactionEventBus eventBus = new FactionEventBus();
+        scheduler.start(eventBus);
+
+        CivilizationPhaseAdvanceEvent transition = CivilizationPhaseAdvanceEvent.fromRevision(
+                "harvest", "DORMANT", "INITIAL_OCCLUSION", 12L);
+        eventBus.post(transition);
+        eventBus.post(CivilizationPhaseAdvanceEvent.fromRevision(
+                "harvest", "DORMANT", "INITIAL_OCCLUSION", 12L));
+        eventBus.post(CivilizationPhaseAdvanceEvent.fromRevision(
+                "flood", "CONVERGENCE", "INUNDATION", 13L));
+
+        assertEquals(Arrays.asList("dual-trigger", "matching"), scheduler.getScheduledEventIds());
+        scheduler.stop();
     }
 
     @Test
@@ -104,6 +224,40 @@ public class JsonEventSchedulerTest {
                 definition("one-shot", 0, "rdp:one", 0)));
     }
 
+    @Test
+    public void extendedWarTechVariantsLoadAndRejectUnknownVariants() throws IOException {
+        File directory = temporaryFolder.newFolder("extended-strikes");
+        write(directory, "grad.json",
+                validEvent("grad", "phase_test",
+                        ",\"spawnType\":\"WARTECH_MLRS_DEPLOYMENT\",\"variant\":\"GRAD\"")
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        write(directory, "geran.json",
+                validEvent("geran", "phase_test",
+                        ",\"spawnType\":\"WARTECH_LOITERING_MUNITION\",\"variant\":\"GERAN5\"")
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        write(directory, "swarm.json",
+                validEvent("swarm", "phase_test",
+                        ",\"spawnType\":\"WARTECH_MULTI_DRONE_STRIKE\",\"variant\":\"MQ9\"")
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        JsonEventScheduler scheduler = new JsonEventScheduler(directory);
+        assertEquals(Arrays.asList("geran", "grad", "swarm"), scheduler.load());
+        assertEquals(EventSpawnType.WARTECH_MLRS_DEPLOYMENT,
+                scheduler.getDefinition("grad").getSpawnType());
+        assertEquals("GERAN5", scheduler.getDefinition("geran").getVariant());
+        assertEquals("MQ9", scheduler.getDefinition("swarm").getVariant());
+
+        write(directory, "bad.json",
+                validEvent("bad", "phase_test",
+                        ",\"spawnType\":\"WARTECH_MLRS_DEPLOYMENT\",\"variant\":\"UNKNOWN\"")
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        try {
+            scheduler.load();
+            fail("Expected unknown MLRS variant to be rejected");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("MLRS variant"));
+        }
+    }
+
     private static ScheduledEventDefinition definition(String id, int dimension,
                                                        String factionId, int durationTicks) {
         return new ScheduledEventDefinition(id, true, "phase_test", dimension, 0, durationTicks,
@@ -116,12 +270,28 @@ public class JsonEventSchedulerTest {
                 Collections.<FactionNetworkLink>emptyList());
     }
 
+    private static ScheduledEventDefinition playerIncidentDefinition(String id, int threshold,
+                                                                       boolean enabled, int dimension) {
+        return new ScheduledEventDefinition(id, enabled, "military:escalation-only", dimension,
+                0, 0, EventSpawnType.HBM_MISSILE, new Vec3d(0.0D, 64.0D, 0.0D), "rdp:rduc",
+                null, null, TargetSelector.Query.sharedCoordinates(new Vec3d(0.0D, 64.0D, 0.0D)),
+                Collections.<FactionNetworkNode>emptyList(),
+                Collections.<FactionNetworkLink>emptyList(),
+                new ScheduledEventDefinition.EscalationTrigger(
+                        ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_PLAYER_INCIDENT,
+                        "rdp:rduc", threshold, 6000L));
+    }
+
     private static String validEvent(String id, String extraProperty) {
+        return validEvent(id, "phase_test", extraProperty);
+    }
+
+    private static String validEvent(String id, String triggerPhase, String extraProperty) {
         return "{"
                 + "\"schemaVersion\":1,"
                 + "\"id\":\"" + id + "\","
                 + "\"enabled\":true,"
-                + "\"triggerPhase\":\"phase_test\","
+                + "\"triggerPhase\":\"" + triggerPhase + "\","
                 + "\"dimension\":0,"
                 + "\"delayTicks\":0,"
                 + "\"durationTicks\":0,"

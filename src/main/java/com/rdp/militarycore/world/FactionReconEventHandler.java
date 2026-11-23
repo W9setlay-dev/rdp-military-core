@@ -20,6 +20,7 @@ public final class FactionReconEventHandler {
     private final Supplier<FactionReconSavedData> dataSupplier;
     private final List<FactionEventBus.Subscription> subscriptions =
             new ArrayList<FactionEventBus.Subscription>();
+    private FactionEventBus startedEventBus;
 
     public FactionReconEventHandler(Supplier<FactionReconSavedData> dataSupplier) {
         this.dataSupplier = Objects.requireNonNull(dataSupplier, "dataSupplier");
@@ -27,10 +28,15 @@ public final class FactionReconEventHandler {
 
     public synchronized void start(FactionEventBus eventBus) {
         Objects.requireNonNull(eventBus, "eventBus");
-        if (!subscriptions.isEmpty()) {
-            throw new IllegalStateException("Faction recon event handler is already started.");
+        if (startedEventBus != null) {
+            if (startedEventBus == eventBus) {
+                return;
+            }
+            throw new IllegalStateException(
+                    "Faction recon event handler is already started on another event bus.");
         }
         subscriptions.add(eventBus.subscribe(FactionReconReportEvent.class, this::onReconReport));
+        startedEventBus = eventBus;
     }
 
     public synchronized void stop() {
@@ -38,6 +44,7 @@ public final class FactionReconEventHandler {
             subscription.close();
         }
         subscriptions.clear();
+        startedEventBus = null;
     }
 
     @SubscribeEvent

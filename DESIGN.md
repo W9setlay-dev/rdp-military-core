@@ -4,10 +4,14 @@
 
 The event engine is owned by `JsonEventScheduler`. JSON definitions are loaded during
 mod pre-initialization, validated before any schedule is activated, and copied from the
-bundled defaults only when the corresponding config files do not exist. A
-`PhaseAdvanceEvent` queues matching definitions once per operation. A server-world
-tick decrements the configured delay, selects a target in that same dimension, and
-invokes the typed spawn adapter. Client worlds never schedule or spawn events.
+bundled defaults only when the corresponding config files do not exist. The scheduler
+starts and stops with the server. It accepts both `PhaseAdvanceEvent` and the separate
+Core civilization phase event; Core selectors use `<phenomenon>:<phase>`, such as
+`harvest:INITIAL_OCCLUSION` or `flood:INUNDATION`. Core transitions are published only
+after the new phase snapshot is persisted, and the initial observed phase is a baseline,
+not an event. A server-world tick decrements the configured delay, selects a target in
+that same dimension, and invokes the typed spawn adapter. Client worlds never schedule
+or spawn events.
 
 Each schedule is keyed by definition ID and operation UUID. Pending, active, and
 completed keys deduplicate triggers for the lifetime of the running server; this
@@ -15,6 +19,9 @@ ledger is in memory only. Server shutdown clears it, so a replayed phase event a
 a restart can schedule the same operation again. Pending delays advance only while
 the matching server dimension is ticking. They remain pending while that world is
 unloaded and are discarded on server shutdown; they are not saved to `WorldSavedData`.
+Core phase snapshots persist independently of this queue, so a server shutdown after a
+Core transition but before its pending event spawns loses that schedule; event delivery
+is not durable or exactly-once.
 
 Only duration-bearing events count against concurrency limits: at most two active
 events per faction across dimensions and five active events in one dimension. Due
@@ -73,7 +80,7 @@ out-of-range values.
   "schemaVersion": 1,
   "id": "unique-event-id",
   "enabled": true,
-  "triggerPhase": "phase_2",
+  "triggerPhase": "harvest:INITIAL_OCCLUSION",
   "dimension": 0,
   "delayTicks": 0,
   "durationTicks": 0,
@@ -194,6 +201,26 @@ the grant. A later login retries persisted unlocks.
 | `WARTECH_UAV` | Spawn the WarTech MQ-9 entity, assign faction owner-team and selected guidance target. |
 | `WARTECH_AIR_DEFENSE_NETWORK` | Spawn declared WarTech command/radar/air-defense nodes as a same-faction group. |
 | `HBM_MISSILE` | Spawn the HBM-CE generic missile at the configured origin and provide the selected target X/Z through its verified constructor. |
+
+## JSON event escalation
+
+Any supported spawn type may declare one `escalationTrigger` for a hostile
+player-site incident or a fresh hostile faction-recon contact. Player incidents
+select only the eligible definition with the most severe reputation threshold;
+ties use the stable incident UUID and sorted event IDs, preventing one incident
+from scheduling a full stack of responses. Recon continues to select one
+eligible response per contact. Phase triggers remain active when a definition
+also has an escalation trigger.
+
+`spawnOriginMode: "NEAREST_CONFIGURED_RDUC_DEFENSE_SITE"` is valid only for
+`WARTECH_AIR_DEFENSE_NETWORK`. The resolver selects the nearest loaded,
+operable RDUC site in the event dimension whose recurrent-complex mapping
+declares a defense configuration. It uses the site footprint center at its
+lower interior level, does not load chunks, and has no static-origin fallback.
+Before spawning, every declared network node must fit in loaded chunks, be
+inside the world border, avoid blocks/entities/liquids, and have solid ground.
+Missing sites or unsafe placements are logged as event failures; pending
+schedules are in-memory and failed events are not retried.
 
 ## Faction-shared UAV recon
 

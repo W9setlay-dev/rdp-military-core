@@ -1,6 +1,6 @@
 # Meridian Corridor checkpoint
 
-Meridian uses existing Recurrent Complex site and actor enrollment receipts. A checkpoint is opt-in. A site, defending home and challenging depot need distinct registered claims, matching faction authority and loaded positions in one dimension. Use the Military ID `rdp:rpuc` for RDUC actors and sites. The campaign retains `rdp.faction.rduc` for its journals.
+Meridian uses existing Recurrent Complex site and actor enrollment receipts. A checkpoint is opt-in. A site, defending home and challenging depot need distinct registered claims, matching faction authority and loaded positions in one dimension. Use the canonical Military ID `rdp:rduc` for RDUC actors and sites; legacy `rdp:rpuc` records normalize on read. The campaign retains `rdp.faction.rduc` for its journals.
 
 ## Commission a fixture
 
@@ -16,7 +16,7 @@ Meridian uses existing Recurrent Complex site and actor enrollment receipts. A c
 
 Use `/faction ai checkpoint show <site>` for the current decision and alternative, pinned AI revision, review tick, separate order revisions, native contact timestamp and delivery channel, and control handover UUID. `/faction ai actor <entity>` shows the current native navigation disposition and the saved lifecycle. `/faction site describe <site>` shows ownership, stock, and relay status. An authorized player at the endpoint can use `/rdpcheckpoint` or interact empty-handed with the relay. Both use the current owner's `USE_NETWORK` grant.
 
-Operators can use `/faction ai capacity <faction>` to inspect each dimension's recorded sites, serviceable stock, powered checkpoints, and confirmed, committed, unconfirmed or retired roles. The query accepts the RDUC campaign ID and reports the same Military roster as `rdp:rpuc`.
+Operators can use `/faction ai capacity <faction>` to inspect each dimension's recorded sites, serviceable stock, powered checkpoints, and confirmed, committed, unconfirmed or retired roles. The query accepts the RDUC campaign ID and reports the same Military roster as `rdp:rduc`.
 
 The defending officer has a local withdrawal policy for verified contact and exhaustion of the home reserve. Settlement requires 100 consecutive qualifying server ticks with the control block intact, the challenger officer and infantry present, and all surviving defenders confirmed at their own post. A cold restart restarts the occupation observation window. A committed handover survives restart and invalidates old permissions in the same write. Commissioning requires an engineer at the powered endpoint. A funded following operation requires the engineer to travel to the depot and return with the reserved ledger supply. During a relay outage, the command report retains its originating timestamp and can arrive by physical handover at the defense post.
 

@@ -54,7 +54,85 @@ final class NuclearEscalation {
         if (world.getTotalWorldTime() % 100 == 0) {
             endpoints.values().removeIf(endpoint -> endpoint.world == world
                     && world.getTotalWorldTime() - endpoint.seen > 400);
+            reconcile(world);
         }
+    }
+
+    private void reconcile(WorldServer world) {
+        RegisteredSites.Journal journal = RegisteredSites.Journal.get(world);
+        for (SimulationData.Site silo : runtime.data().getSites()) {
+            if (silo.bounds.dimension != world.provider.getDimension()) continue;
+            NBTTagCompound history = journal.operation(silo.id, JOURNAL_KEY, false);
+            int count = history.getInteger("Count");
+            if (count < 1) continue;
+            NBTTagCompound order = history.getCompoundTag(Integer.toString(count));
+            if (order.isEmpty()) continue;
+            String phase = order.getString("Phase");
+            if (!"OBSERVED".equals(phase) && !"IN_FLIGHT".equals(phase)
+                    && !"ENDED_AMBIGUOUS".equals(phase)) continue;
+            if (!order.hasUniqueId("Missile")) {
+                long elapsed = world.getTotalWorldTime() - order.getLong("OrderedAt");
+                if (elapsed > 7200 && "OBSERVED".equals(phase)) {
+                    if (setOrderState(order, "RECONCILE_NEEDED", "MISSILE_RECEIPT_MISSING_AFTER_TIMEOUT")) {
+                        journal.markDirty();
+                    }
+                }
+                continue;
+            }
+            UUID missileId = order.getUniqueId("Missile");
+            Entity missile = world.getEntityFromUuid(missileId);
+            if (missile == null) {
+                if ("IN_FLIGHT".equals(phase) || "OBSERVED".equals(phase)) {
+                    if (setOrderState(order, "ENDED_AMBIGUOUS", "NATIVE_MISSILE_NO_LONGER_PRESENT")) {
+                        journal.markDirty();
+                    }
+                }
+                continue;
+            }
+            if (missile.isDead) {
+                if (setOrderState(order, "ENDED_AMBIGUOUS", "NATIVE_MISSILE_REPORTED_DEAD")) {
+                    journal.markDirty();
+                }
+                continue;
+            }
+            if (missile.getClass().getName().equals(MISSILE)) {
+                try {
+                    Hbm hbm = Hbm.BINDING;
+                    if (hbm != null && hbm.missile.isInstance(missile)
+                            && hbm.health.getInt(missile) <= 0) {
+                        if (setOrderState(order, "ENDED_AMBIGUOUS", "NATIVE_MISSILE_HEALTH_ZERO")) {
+                            journal.markDirty();
+                        }
+                        continue;
+                    }
+                } catch (IllegalAccessException failure) {
+                    if (setOrderState(order, "RECONCILE_NEEDED", "NATIVE_MISSILE_HEALTH_UNAVAILABLE")) {
+                        journal.markDirty();
+                    }
+                }
+                if ("OBSERVED".equals(phase)) {
+                    if (setOrderState(order, "IN_FLIGHT", "NATIVE_MISSILE_PRESENT")) journal.markDirty();
+                }
+            }
+        }
+        try {
+            journal.flush(world);
+        } catch (IllegalStateException failure) {
+            LOG.warn("Could not flush nuclear lifecycle reconciliation", failure);
+        }
+    }
+
+    static boolean setOrderState(NBTTagCompound order, String phase, String outcome) {
+        boolean changed = false;
+        if (!phase.equals(order.getString("Phase"))) {
+            order.setString("Phase", phase);
+            changed = true;
+        }
+        if (!outcome.equals(order.getString("Outcome"))) {
+            order.setString("Outcome", outcome);
+            changed = true;
+        }
+        return changed;
     }
 
     void track(WorldServer world, RecurrentComplexProvider provider, RecurrentComplexProvider.Placement placement,
@@ -80,7 +158,8 @@ final class NuclearEscalation {
         String phase = last.getString("Phase");
         return "Nuclear order " + last.getUniqueId("Order") + " " + ("SUBMITTED".equals(phase) ? "RECONCILE_NEEDED" : phase)
                 + " attempts " + count + " target site " + last.getUniqueId("TargetSite")
-                + (last.hasUniqueId("Missile") ? " missile " + last.getUniqueId("Missile") : "");
+                + (last.hasUniqueId("Missile") ? " missile " + last.getUniqueId("Missile") : "")
+                + (!last.getString("Outcome").isEmpty() ? " outcome " + last.getString("Outcome") : "");
     }
 
     String launch(WorldServer world, UUID source, UUID targetId, ICommandSender issuer) {
@@ -104,8 +183,11 @@ final class NuclearEscalation {
         RegisteredSites.Journal journal = RegisteredSites.Journal.get(world);
         NBTTagCompound history = journal.operation(source, JOURNAL_KEY, false);
         int count = history.getInteger("Count");
-        if (count > 0 && !"OBSERVED".equals(history.getCompoundTag(Integer.toString(count)).getString("Phase"))) {
-            return "Previous nuclear order requires reconciliation.";
+        if (count > 0) {
+            String previous = history.getCompoundTag(Integer.toString(count)).getString("Phase");
+            if (!allowsNextOrder(previous)) {
+                return "Previous nuclear order requires reconciliation.";
+            }
         }
         long now = world.getTotalWorldTime();
         RcSiteConfig.Nuclear policy = silo.mapping.nuclear;
@@ -175,6 +257,7 @@ final class NuclearEscalation {
                     && after.getCount() == before.getCount() - 1 && (after.isEmpty() || after.getItem() == hbm.round)) {
                 order.setString("Phase", "OBSERVED");
                 order.setUniqueId("Missile", missile.getUniqueID());
+                order.setString("Outcome", "NATIVE_MISSILE_OBSERVED_AT_LAUNCH");
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             LOG.error("HBM nuclear outcome is uncertain for {}", orderId, error);
@@ -224,6 +307,10 @@ final class NuclearEscalation {
                 && RegisteredSites.loaded(world, site.bounds);
     }
 
+    static boolean allowsNextOrder(String phase) {
+        return "ENDED_AMBIGUOUS".equals(phase);
+    }
+
     private static final class Endpoint {
         final WorldServer world;
         final RcSiteConfig.Site mapping;
@@ -265,6 +352,7 @@ final class NuclearEscalation {
         final Class<?> missile = Class.forName(MISSILE);
         final Field targetX = missile.getField("targetX");
         final Field targetZ = missile.getField("targetZ");
+        final Field health = missile.getField("health");
         final Item round = ForgeRegistries.ITEMS.getValue(new ResourceLocation("hbm", "missile_nuclear"));
 
         private Hbm() throws ReflectiveOperationException {

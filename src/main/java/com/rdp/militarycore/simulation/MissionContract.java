@@ -7,7 +7,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import java.util.Arrays;
 import java.util.UUID;
 
-/** A site inspection pins its issuer, revision and rewards at acceptance. */
+/** A mission pins its issuer, revision and rewards at acceptance. */
 public final class MissionContract {
     public enum Phase { ACCEPTED, INSPECTED, COMPLETED, ABANDONED, EXPIRED, FAILED }
 
@@ -26,8 +26,11 @@ public final class MissionContract {
     public final Phase phase;
 
     static boolean supports(ConfigSnapshot.Mission definition) {
-        return "site_inspection".equals(definition.type)
-                && definition.objectives.equals(Arrays.asList("accept_contract", "inspect_site", "report_result"));
+        return ("site_inspection".equals(definition.type)
+                && definition.objectives.equals(Arrays.asList("accept_contract", "inspect_site", "report_result"))
+                || "work_order".equals(definition.type)
+                && definition.objectives.equals(Arrays.asList("accept_contract", "visit_facility",
+                "complete_repair_checks", "report_result")));
     }
 
     MissionContract(UUID player, SimulationData.Site site, String definition, String revision,

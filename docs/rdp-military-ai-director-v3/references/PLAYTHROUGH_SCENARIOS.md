@@ -2,8 +2,8 @@
 
 These are acceptance/playtest scripts for real Minecraft behavior. They are not guaranteed by JSON alone.
 
-## Scenario A — a surviving RPUC station feels occupied
-Player visits the edge of a functioning post-Harvest RPUC station. A named guard identifies their clearance and permits public interactions but denies restricted machinery. A medic processes finite supplies in the staffed care room; an engineer has a schedule and a repair task, and a civilian gives a separate dialogue. Officers are not silently converted from every loaded Techguns soldier. After logout and reload, the same staff roster and site stock remain, while unloaded actors do not magically perform native physical actions.
+## Scenario A — a surviving RDUC station feels occupied
+Player visits the edge of a functioning post-Harvest RDUC station. A named guard identifies their clearance and permits public interactions but denies restricted machinery. A medic processes finite supplies in the staffed care room; an engineer has a schedule and a repair task, and a civilian gives a separate dialogue. Officers are not silently converted from every loaded Techguns soldier. After logout and reload, the same staff roster and site stock remain, while unloaded actors do not magically perform native physical actions.
 
 Expected proof: actual native actor UUIDs, separate tasks, server-side block/tile checks, persistent roster and inventory state, separate unaffiliated entity negative control.
 

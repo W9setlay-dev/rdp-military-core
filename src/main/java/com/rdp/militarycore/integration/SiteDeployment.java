@@ -3,6 +3,7 @@ package com.rdp.militarycore.integration;
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
+import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.config.V3Profile.SiteSettings;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
@@ -27,6 +28,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 /** Spawns finite, explicitly enrolled entities from a committed site placement. */
@@ -78,13 +80,13 @@ final class SiteDeployment {
         if (runtime.isWritePending()) return;
         for (RcSiteConfig.Slot slot : mapping.slots) {
             UUID id = RegisteredSites.uuid("rc-slot:" + site.id + ":" + slot.id);
-            deploy(world, provider, placement, size, site, slot, id);
+            deploy(world, provider, placement, mapping, size, site, slot, id);
             if (runtime.isWritePending()) return;
         }
     }
 
     boolean deploy(WorldServer world, RecurrentComplexProvider provider, RecurrentComplexProvider.Placement placement,
-                   int[] size, SimulationData.Site site, RcSiteConfig.Slot slot, UUID id)
+                   RcSiteConfig.Site mapping, int[] size, SimulationData.Site site, RcSiteConfig.Slot slot, UUID id)
             throws ReflectiveOperationException {
         SimulationData data = runtime.data();
         if (!data.canUseSite(site.id)) return false;
@@ -113,7 +115,8 @@ final class SiteDeployment {
         }
         UUID revision = RegisteredSites.uuid(site.id + "|" + site.owner + "|" + placement.id + "|" + slot.id
                 + "|" + slot.type + "|" + slot.role + "|" + slot.offset + "|" + slot.facing
-                + "|" + slot.waypoint + "|" + slot.initialPower + "|" + slot.interceptors + routineRevision);
+                + "|" + slot.waypoint + "|" + slot.initialPower + "|" + slot.interceptors
+                + "|" + slot.ammunition + routineRevision);
         UUID recordedRevision = existing == null ? null : existing.deploymentRevision;
         if (recordedRevision != null && !revision.equals(recordedRevision)) {
             lastStatus = "Slot definition changed since deployment was prepared: " + slot.id;
@@ -214,11 +217,45 @@ final class SiteDeployment {
             liveVehicles.put(id, entity);
             runtime.bindLoadedAsset(entity, site.id, slot.role, CONFIG_OPERATOR);
         } else {
-            runtime.enrollRosterActor(entity, site.id, site.owner, slot.role, id, CONFIG_OPERATOR, schedule);
+            enrollRosterActor(entity, mapping, site, slot, id, schedule);
         }
         lastStatus = "Deployed " + slot.id + " for " + site.owner + " " + id;
         LOG.info(lastStatus);
         return false;
+    }
+
+    private void enrollRosterActor(Entity entity, RcSiteConfig.Site mapping, SimulationData.Site site,
+                                   RcSiteConfig.Slot slot, UUID actorId, RoutineSchedule schedule) {
+        CompletableFuture<UUID> enrollment = runtime.enrollRosterActor(
+                entity, site.id, site.owner, slot.role, actorId, CONFIG_OPERATOR, schedule);
+        for (RcSiteConfig.Squad squad : mapping.squads) {
+            if (!squad.members.contains(slot.id)) continue;
+            UUID squadId = RegisteredSites.uuid("rc-squad:" + site.id + ":" + squad.id);
+            enrollment = enrollment.thenCompose(ignored -> {
+                SquadRecord current = runtime.data().getActorSquad(actorId);
+                if (current != null) {
+                    if (!current.id.equals(squadId)) {
+                        LOG.error("Configured RC squad {} conflicts with existing squad {} for actor {}",
+                                squadId, current.id, actorId);
+                    }
+                    return CompletableFuture.completedFuture(actorId);
+                }
+                return runtime.submit(() -> {
+                    SimulationData data = runtime.data();
+                    data.createSquad(squadId, site.id);
+                    if (data.setSquadMember(squadId, actorId, true)) {
+                        LOG.info("Assigned RC actor {} to squad {} at site {}", actorId, squad.id, site.id);
+                    }
+                    return actorId;
+                });
+            });
+        }
+        enrollment.whenComplete((ignored, failure) -> {
+            if (failure != null) {
+                LOG.error("Failed to enroll RC actor {} into its configured squad at site {}",
+                        actorId, site.id, failure);
+            }
+        });
     }
 
     void reconcile(WorldServer world) {
@@ -244,6 +281,48 @@ final class SiteDeployment {
         }
     }
 
+    boolean fireAssignedArtillery(WorldServer world, String faction, String variant,
+                                  net.minecraft.util.math.Vec3d target)
+            throws ReflectiveOperationException {
+        if (world == null || world.isRemote || !runtime.isLoaded()
+                || runtime.data().getReadError() != null || runtime.data().requiresMigration()
+                || target == null || !Double.isFinite(target.x) || !Double.isFinite(target.y)
+                || !Double.isFinite(target.z)) {
+            return false;
+        }
+        String modernVehicleClass = "com.wartec.wartecmod.port.entity.EntityModernVehicle";
+        for (SimulationData.Asset asset : runtime.data().getAssets()) {
+            if (asset.status != SimulationData.AssetState.ACTIVE || !faction.equals(asset.owner)
+                    || asset.dimension != world.provider.getDimension()
+                    || !"parked_vehicle".equals(asset.role)) {
+                continue;
+            }
+            SimulationData.Site site = runtime.data().getSite(asset.siteId);
+            Entity entity = world.getEntityFromUuid(asset.id);
+            if (site == null || !site.owner.equals(faction) || !runtime.data().canUseSite(site.id)
+                    || entity == null || entity.isDead || !modernVehicleClass.equals(entity.getClass().getName())
+                    || runtime.activeAsset(entity) == null
+                    || !faction.equals(Vehicle.team(entity))) {
+                continue;
+            }
+            Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
+            if (!variant.equals(String.valueOf(profile))
+                    || (Integer) entity.getClass().getMethod("loadedCount").invoke(entity) <= 0) {
+                continue;
+            }
+            entity.getClass().getMethod("setDeployed", boolean.class).invoke(entity, true);
+            entity.getClass().getMethod("setGuidanceTarget", double.class, double.class, double.class)
+                    .invoke(entity, target.x, target.y, target.z);
+            entity.getClass().getMethod("setLegacyFireMode", int.class).invoke(entity, 1);
+            entity.getClass().getMethod("setLegacyState", int.class).invoke(entity, 2);
+            lastStatus = "Assigned " + variant + " artillery " + asset.id
+                    + " received a target in dimension " + asset.dimension;
+            LOG.info(lastStatus);
+            return true;
+        }
+        return false;
+    }
+
     void report(WorldServer world, EntityLiving witness, Entity source) {
         SiteSettings policy = settings.get();
         if (policy.reportRecipientLimit == 0) return;
@@ -264,7 +343,12 @@ final class SiteDeployment {
             if (destination == null) continue;
             if (actor.siteId.equals(recipient.siteId)) {
                 if (other.getDistanceSq(witness) > range * range) continue;
-            } else if (!linked || !radio.mapping.link.equals(destination.mapping.link) || !destination.powered(world)) {
+            } else if (!linked || !radio.mapping.link.equals(destination.mapping.link) || !destination.powered(world)
+                    || !withinRadioRange(radio.dimension, radio.anchor, range, destination.dimension,
+                    destination.anchor, destination.mapping.reportRange)
+                    || !withinRadioCoverage(witness.posX, witness.posY, witness.posZ, radio.anchor, range)
+                    || !withinRadioCoverage(other.posX, other.posY, other.posZ, destination.anchor,
+                    destination.mapping.reportRange)) {
                 continue;
             }
             runtime.receiveActorReport(other.getUniqueID(), source.getUniqueID(), source.getPosition(),
@@ -312,6 +396,23 @@ final class SiteDeployment {
             return anchor != null && world.provider.getDimension() == dimension
                     && world.isBlockLoaded(anchor) && !world.isAirBlock(anchor) && world.isBlockPowered(anchor);
         }
+    }
+
+    static boolean withinRadioRange(int leftDimension, BlockPos left, int leftRange,
+                                    int rightDimension, BlockPos right, int rightRange) {
+        if (left == null || right == null || leftDimension != rightDimension || leftRange <= 0 || rightRange <= 0) {
+            return false;
+        }
+        long range = Math.min(leftRange, rightRange);
+        return left.distanceSq(right) <= range * range;
+    }
+
+    static boolean withinRadioCoverage(double x, double y, double z, BlockPos anchor, int range) {
+        if (anchor == null || range <= 0) return false;
+        double dx = x - (anchor.getX() + 0.5);
+        double dy = y - (anchor.getY() + 0.5);
+        double dz = z - (anchor.getZ() + 0.5);
+        return dx * dx + dy * dy + dz * dz <= (double) range * range;
     }
 
     static final class Vehicle {
@@ -381,17 +482,22 @@ final class SiteDeployment {
                 int capacity = (Integer) entity.getClass().getMethod("getEnergyCapacity").invoke(entity);
                 entity.getClass().getMethod("setLegacyPower", int.class).invoke(entity, Math.min(slot.initialPower, capacity));
             }
-            if (slot.interceptors == 0) return;
             Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
             Item ammo = (Item) profile.getClass().getMethod("ammunition").invoke(profile);
-            if (ammo == null) return;
             IInventory inventory = (IInventory) entity;
-            int count = 0;
-            for (int i = 0; i < inventory.getSizeInventory() && count < slot.interceptors; i++) {
-                ItemStack stack = new ItemStack(ammo);
-                if (inventory.getStackInSlot(i).isEmpty() && inventory.isItemValidForSlot(i, stack)) {
-                    inventory.setInventorySlotContents(i, stack);
-                    count++;
+            if (slot.interceptors > 0 || slot.ammunition > 0) {
+                if (ammo == null) throw new IllegalStateException("WarTech profile has no registered ammunition");
+                int count = 0;
+                int required = slot.interceptors + slot.ammunition;
+                for (int i = 0; i < inventory.getSizeInventory() && count < required; i++) {
+                    ItemStack stack = new ItemStack(ammo);
+                    if (inventory.getStackInSlot(i).isEmpty() && inventory.isItemValidForSlot(i, stack)) {
+                        inventory.setInventorySlotContents(i, stack);
+                        count++;
+                    }
+                }
+                if (count < required) {
+                    throw new IllegalStateException("WarTech profile cannot accept its configured ammunition load");
                 }
             }
         }

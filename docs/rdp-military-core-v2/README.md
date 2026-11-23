@@ -1,6 +1,6 @@
 # RDP Military Core — v2 Overhaul Design and Configuration Package
 
-This is a **proposed, syntactically validated v2 configuration contract and implementation handoff**, not an installed/compiled Minecraft mod and not proof of runtime functionality. The supplied README described a pre-existing v1 codebase that has not been provided here. External adapter/entity registry IDs intentionally remain disabled until the local AI agent inspects the exact dependency JARs.
+This package began as a **proposed v2 configuration contract and implementation handoff**. The current source consumes the v2 configuration, and the Techguns native-structure ownership subset below has source mappings and callbacks. This is not proof of runtime behavior: the candidate has not passed the target profile's staged launch, and the installed mod JAR differs from this source checkout.
 
 ## Contents
 
@@ -17,9 +17,27 @@ This is a **proposed, syntactically validated v2 configuration contract and impl
 
 1. Copy this package into a feature branch or documentation workspace; do **not** overwrite existing v1 event files directly.
 2. Run `python validation/validate_config.py` to lint the candidate contract.
-3. Provide `docs/AGENT_PROMPT.md`, the repository, JAR inventory and this whole pack to your local AI agent.
-4. Implement Java config DTOs, schema migration and each adapter with verified class/method signatures. Until then the game does not consume these files.
-5. Start with disabled native integrations and enable them only after production-shaped in-game testing.
+3. Use the repository's build and test workflow before packaging or deployment.
+4. Treat each external adapter as independent; enable behavior only after its exact dependency API and runtime path are verified.
+
+## Techguns structure ownership
+
+The source config enables new overworld-generation ownership bindings for the
+exact inspected Techguns 2.2.0.1 structures:
+
+- RDUC: `MilitaryBaseStructure`, `PoliceStation`, `AircraftCarrier`
+- Chaos Insurgency: `FactoryBig`, `FactoryHouseBig`, `FactoryHouseSmall`,
+  `Train`, `SmallTrainstation`
+- Local Military Group: `SurvivorHideout`
+
+Ownership is recorded only after the native placement method returns normally.
+Overlapping existing claims are rejected; existing chunks and player worlds
+are not scanned or rewritten. This creates site ownership metadata only; it
+does not add garrisons, AI, or structure-specific behavior. The mixin and
+worldgen path still require staged runtime verification before deployment.
+The canonical Military faction ID is `rdp:rduc`; legacy `rdp:rpuc` values are
+normalized on read. Existing `rpuc_*` mission and facility keys remain stable
+content identifiers for saved-world compatibility.
 
 ## Non-goals
 

@@ -1,16 +1,23 @@
 package com.rdp.militarycore.ai.adapters;
 
 import net.minecraft.entity.Entity;
+import net.minecraft.nbt.NBTTagCompound;
 
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 public final class NativeActorProviders {
     private static final String CUSTOM_NPC_CLASS = "noppes.npcs.entity.EntityCustomNpc";
+    private static final int CUSTOM_NPC_FLYING_NAVIGATION = 1;
+    private static final String JETPACK_FLIGHT_TAG = "RdpMilitaryJetpackFlight";
+    private static final String PRIOR_NAVIGATION_TAG = "RdpMilitaryPriorNavigation";
     private static final String CUSTOM_NPC_SERVER_COMPAT =
             "70295fdd3c7914337442be9082ee9c7671262be9cb06de52fe741945ec9c237c";
 
@@ -45,6 +52,97 @@ public final class NativeActorProviders {
         return verified.getNow(Collections.emptyMap()).get(entity.getClass().getName());
     }
 
+    public boolean isVerifiedCustomNpc(Entity entity) {
+        return entity != null && CUSTOM_NPC_CLASS.equals(entity.getClass().getName())
+                && verifiedHash(entity) != null;
+    }
+
+    public String mobilityStatus(Entity entity) {
+        if (!isVerifiedCustomNpc(entity)) return "CustomNPC provider is not verified";
+        try {
+            Object ai = customNpcAi(entity);
+            int navigation = navigationType(ai);
+            boolean jetpackFlight = entity.getEntityData().getBoolean(JETPACK_FLIGHT_TAG);
+            return jetpackFlight ? "RDP jetpack flight (CustomNPC native flying navigation)"
+                    : navigation == CUSTOM_NPC_FLYING_NAVIGATION
+                    ? "CustomNPC native flight (not RDP jetpack mode)"
+                    : navigation == 2 ? "CustomNPC native swimming navigation" : "ground navigation";
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not inspect verified CustomNPC navigation", failure);
+        }
+    }
+
+    public String setJetpackFlight(Entity entity, boolean enabled) {
+        if (!isVerifiedCustomNpc(entity)) {
+            throw new IllegalArgumentException("Jetpack flight requires the verified CustomNPC provider");
+        }
+        try {
+            Object ai = customNpcAi(entity);
+            Method setNavigationType = ai.getClass().getMethod("setNavigationType", int.class);
+            NBTTagCompound persistent = entity.getEntityData();
+            boolean alreadyEnabled = persistent.getBoolean(JETPACK_FLIGHT_TAG);
+            int current = navigationType(ai);
+            if (enabled && (Boolean) ai.getClass().getMethod("isAIDisabled").invoke(ai)) {
+                throw new IllegalArgumentException("CustomNPC AI must be enabled for flight");
+            }
+            if (!enabled && !alreadyEnabled) return mobilityStatus(entity);
+            if (enabled && alreadyEnabled && current == CUSTOM_NPC_FLYING_NAVIGATION) {
+                return mobilityStatus(entity);
+            }
+
+            int navigation;
+            if (enabled) {
+                if (!alreadyEnabled) persistent.setInteger(PRIOR_NAVIGATION_TAG, current);
+                navigation = CUSTOM_NPC_FLYING_NAVIGATION;
+            } else {
+                navigation = persistent.hasKey(PRIOR_NAVIGATION_TAG, 3)
+                        ? persistent.getInteger(PRIOR_NAVIGATION_TAG) : 0;
+                if (navigation < 0 || navigation > 2) {
+                    throw new IllegalStateException("Saved CustomNPC navigation mode is invalid");
+                }
+            }
+
+            if (entity instanceof net.minecraft.entity.EntityLiving) {
+                ((net.minecraft.entity.EntityLiving) entity).getNavigator().clearPath();
+            }
+            setNavigationType.invoke(ai, navigation);
+            entity.getClass().getField("updateAI").setBoolean(entity, true);
+            if (enabled) {
+                persistent.setBoolean(JETPACK_FLIGHT_TAG, true);
+            } else {
+                persistent.removeTag(JETPACK_FLIGHT_TAG);
+                persistent.removeTag(PRIOR_NAVIGATION_TAG);
+            }
+            entity.getClass().getMethod("updateClient").invoke(entity);
+            return mobilityStatus(entity);
+        } catch (InvocationTargetException failure) {
+            throw new IllegalStateException("CustomNPC rejected the requested navigation mode",
+                    failure.getCause());
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Verified CustomNPC mobility API is unavailable", failure);
+        }
+    }
+
+    public void reconcileJetpackFlight(Entity entity) {
+        if (!isVerifiedCustomNpc(entity) || !entity.getEntityData().getBoolean(JETPACK_FLIGHT_TAG)) return;
+        try {
+            if (navigationType(customNpcAi(entity)) != CUSTOM_NPC_FLYING_NAVIGATION) {
+                setJetpackFlight(entity, true);
+            }
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not reconcile verified CustomNPC navigation", failure);
+        }
+    }
+
+    private static Object customNpcAi(Entity entity) throws ReflectiveOperationException {
+        Field ai = entity.getClass().getField("ais");
+        return ai.get(entity);
+    }
+
+    private static int navigationType(Object ai) throws ReflectiveOperationException {
+        return (Integer) ai.getClass().getMethod("getNavigationType").invoke(ai);
+    }
+
     public String describe() {
         if (!verified.isDone()) return "Actor provider fingerprinting pending";
         return "Matching actor provider archives " + verified.getNow(Collections.emptyMap()).keySet();
@@ -57,12 +155,14 @@ public final class NativeActorProviders {
             java.lang.reflect.Method attacking = entity.getClass().getMethod("isAttacking");
             java.lang.reflect.Field ai = entity.getClass().getField("ais");
             java.lang.reflect.Method movingType = ai.getType().getMethod("getMovingType");
+            java.lang.reflect.Method navigationType = ai.getType().getMethod("getNavigationType");
             java.lang.reflect.Field disabled = ai.getType().getField("aiDisabled");
             return () -> {
                 try {
                     Object settings = ai.get(entity);
-                    return disabled.getBoolean(settings) || ((Integer) movingType.invoke(settings)) != 0
-                            || (Boolean) interacting.invoke(entity) || (Boolean) attacking.invoke(entity);
+                    return isNativeBusy(disabled.getBoolean(settings), (Integer) movingType.invoke(settings),
+                            (Integer) navigationType.invoke(settings), (Boolean) interacting.invoke(entity),
+                            (Boolean) attacking.invoke(entity));
                 } catch (ReflectiveOperationException | RuntimeException failure) {
                     return true;
                 }
@@ -70,6 +170,12 @@ public final class NativeActorProviders {
         } catch (ReflectiveOperationException failure) {
             return () -> true;
         }
+    }
+
+    static boolean isNativeBusy(boolean disabled, int movingState, int navigationType,
+                                boolean interacting, boolean attacking) {
+        return disabled || (movingState != 0 && navigationType != CUSTOM_NPC_FLYING_NAVIGATION)
+                || interacting || attacking;
     }
 
     private static Map<String, String> verify(Map<String, Path> sources) {

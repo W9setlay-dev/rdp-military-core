@@ -12,6 +12,11 @@
     "cross_site_reports": true,
     "manual_launches": true,
     "native_defense": true,
-    "nuclear_escalation": false
+    "nuclear_escalation": false,
+    "player_access_incidents": true,
+    "access_incident_reputation_penalty": -5,
+    "escalation_watch_reputation": -20,
+    "escalation_hostile_reputation": -50,
+    "escalation_war_reputation": -80
   }
 }

@@ -19,8 +19,10 @@ import com.rdp.militarycore.ai.adapters.NativeActorProviders;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
 import com.rdp.militarycore.config.V2ConfigLoader;
 import com.rdp.militarycore.integration.StructurePlacementBridge;
+import com.rdp.militarycore.integration.McHeliVehicleProvider;
 import com.rdp.militarycore.integration.RegisteredSites;
 import com.rdp.militarycore.integration.CivilizationPhaseBridge;
+import com.rdp.militarycore.events.CivilizationPhaseAdvanceEvent;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -43,6 +45,7 @@ import org.apache.logging.log4j.Logger;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -58,6 +61,7 @@ public final class SimulationRuntime {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_simulation");
     private final MinecraftServer server;
     private SimulationData data;
+    private MilitaryResourceData resources;
     private final V2ConfigLoader config;
     private final ActorTaskArbiter actorTasks = new ActorTaskArbiter();
     private final DecisionDirector decisions = new DecisionDirector(this);
@@ -111,6 +115,55 @@ public final class SimulationRuntime {
         return actorTasks.status(id);
     }
 
+    public boolean isVerifiedCustomNpc(Entity entity) {
+        requireServerThread();
+        return actorProviders.isVerifiedCustomNpc(entity);
+    }
+
+    public boolean hasAuthorizedCombatTarget(UUID actor, Entity target) {
+        requireServerThread();
+        return decisions.isAuthorizedTarget(actor, target);
+    }
+
+    public String customNpcMobilityStatus(UUID id) {
+        requireServerThread();
+        requireCustomNpcAsset(id);
+        EntityLiving entity = loadedActor(id);
+        if (entity == null) return "CustomNPC is unloaded; mobility is saved with its NPC data";
+        if (!actorProviders.isVerifiedCustomNpc(entity)) {
+            throw new IllegalStateException("CustomNPC provider fingerprint is not verified");
+        }
+        return actorProviders.mobilityStatus(entity);
+    }
+
+    public String setCustomNpcJetpackFlight(UUID id, boolean enabled) {
+        requireServerThread();
+        SimulationData.Asset asset = requireCustomNpcAsset(id);
+        EntityLiving entity = loadedActor(id);
+        if (entity == null) throw new IllegalArgumentException("CustomNPC actor must be loaded");
+        if (!actorProviders.isVerifiedCustomNpc(entity)) {
+            throw new IllegalStateException("CustomNPC provider fingerprint is not verified");
+        }
+        if (enabled) {
+            SimulationData.Site site = data.getSite(asset.siteId);
+            if (site == null || !data.canUseSite(site.id) || !asset.owner.equals(site.owner)
+                    || entity.dimension != asset.dimension || !site.bounds.contains(entity.getPosition())) {
+                throw new IllegalArgumentException("Jetpack flight requires the actor inside its operating home site");
+            }
+        }
+        actorTasks.navigationChanged(entity);
+        return actorProviders.setJetpackFlight(entity, enabled);
+    }
+
+    private SimulationData.Asset requireCustomNpcAsset(UUID id) {
+        SimulationData.Asset asset = data.getAsset(id);
+        if (asset == null || data.getActor(id) == null || asset.status == SimulationData.AssetState.RETIRED
+                || !"customnpcs:customnpc".equals(asset.registryId)) {
+            throw new IllegalArgumentException("Mobility requires an enrolled CustomNPC actor");
+        }
+        return asset;
+    }
+
     public java.util.List<String> factionCapacity(String faction) {
         requireServerThread();
         String id = FactionIds.campaignOwnerForMilitary(faction);
@@ -126,6 +179,19 @@ public final class SimulationRuntime {
         return data;
     }
 
+    public MilitaryResourceData resources() {
+        requireServerThread();
+        if (resources == null || !resources.isReadable()) {
+            throw new IllegalStateException("Military resource data is unavailable or requires recovery");
+        }
+        return resources;
+    }
+
+    public String territoryOwner(WorldServer world, BlockPos position) {
+        requireServerThread();
+        return TerritoryRegistry.get(world).ownerAt(world, position);
+    }
+
     public boolean isLoaded() {
         return data != null;
     }
@@ -137,6 +203,11 @@ public final class SimulationRuntime {
     public <T> CompletableFuture<T> submit(SimulationData.Mutation<T> mutation) {
         requireServerThread();
         return data.submit(mutation, writer, acknowledgments::add);
+    }
+
+    public void publishCivilizationPhaseAdvance(CivilizationPhaseAdvanceEvent event) {
+        requireServerThread();
+        FactionCore.INSTANCE.getEventBus().post(event);
     }
 
     public CompletableFuture<Boolean> applyMigration() {
@@ -184,6 +255,54 @@ public final class SimulationRuntime {
             }
         });
         return receipt;
+    }
+
+    public CompletableFuture<Boolean> enrollLoadedAircraft(Entity entity, UUID siteId, String role, UUID operator) {
+        requireServerThread();
+        SimulationData.Site site = data.getSite(siteId);
+        ResourceLocation type = EntityList.getKey(entity);
+        if (!belongsToServer(entity.world) || !isPresent(entity) || entity.isDead || type == null
+                || site == null || !site.bounds.contains(entity.getPosition())) {
+            throw new IllegalArgumentException("Choose a live registered McHeli aircraft inside an operating site");
+        }
+        String hash = McHeliVehicleProvider.verifiedHash(entity);
+        if (hash == null) {
+            throw new IllegalArgumentException("McHeli aircraft class or provider archive is not verified");
+        }
+        UUID id = entity.getUniqueID();
+        int dimension = entity.dimension;
+        verifyDeployment(entity);
+        CompletableFuture<Boolean> receipt = submit(() -> data.bindVehicleAsset(id, siteId, dimension,
+                type.toString(), role, operator, McHeliVehicleProvider.PROVIDER_CLASS, hash));
+        receipt.thenAccept(bound -> {
+            if (!bound) return;
+            if (entity.isDead) {
+                deaths.put(id, dimension);
+            } else if (isPresent(entity)) {
+                pendingJoins.putIfAbsent(id, entity);
+            } else {
+                absences.put(id, dimension);
+            }
+        });
+        return receipt;
+    }
+
+    public String vehicleStatus(UUID id) {
+        requireServerThread();
+        SimulationData.Asset asset = data.getAsset(id);
+        SimulationData.VehicleOrderRecord order = data.getVehicleOrder(id);
+        if (asset == null || order == null) {
+            return asset == null ? "No Military vehicle record for " + id
+                    : "Entity is not enrolled as a McHeli vehicle";
+        }
+        Entity entity = loadedAssets.get(id);
+        boolean loaded = entity != null && isPresent(entity) && !entity.isDead;
+        boolean providerMatches = loaded && order.providerClass.equals(McHeliVehicleProvider.PROVIDER_CLASS)
+                && order.providerSha256.equals(McHeliVehicleProvider.verifiedHash(entity));
+        return id + " " + asset.registryId + " " + asset.owner + " " + asset.role + " "
+                + asset.status + " order=" + order.state + " dimension=" + asset.dimension
+                + " loaded=" + loaded + " provider=" + order.providerClass + " sha256=" + order.providerSha256
+                + " current=" + (!loaded ? "unloaded" : providerMatches ? "verified" : "mismatch");
     }
 
     public String actorProviderStatus() {
@@ -243,6 +362,25 @@ public final class SimulationRuntime {
     public boolean isActorLoaded(UUID id) {
         Entity entity = loadedAssets.get(id);
         return entity != null && isPresent(entity) && !entity.isDead;
+    }
+
+    public boolean hasActiveActorsAtSite(UUID siteId) {
+        requireServerThread();
+        SimulationData.Site site = data == null ? null : data.getSite(Objects.requireNonNull(siteId, "siteId"));
+        if (site == null || !data.canUseSite(site.id)) return false;
+        for (UUID assetId : loadedAssets.keySet()) {
+            SimulationData.Asset asset = data.getAsset(assetId);
+            if (asset == null) continue;
+            if (!site.id.equals(asset.siteId) || !site.owner.equals(asset.owner)
+                    || asset.dimension != site.bounds.dimension || asset.status != SimulationData.AssetState.ACTIVE
+                    || data.getActor(asset.id) == null) {
+                continue;
+            }
+            EntityLiving actor = loadedActor(asset.id);
+            if (actor != null && actor.dimension == site.bounds.dimension
+                    && site.bounds.contains(actor.getPosition())) return true;
+        }
+        return false;
     }
 
     public SimulationData.Asset activeAsset(Entity entity) {
@@ -381,6 +519,7 @@ public final class SimulationRuntime {
                 && event.getWorld().provider.getDimension() == 0) {
             data = new SimulationData(new DurableSimulationFile(
                     event.getWorld().getSaveHandler().getWorldDirectory().toPath()), config::current);
+            resources = MilitaryResourceData.get((WorldServer) event.getWorld());
             if (data.getReadError() == null) {
                 LOGGER.info("Opened military simulation before overworld chunk loading");
             }
@@ -406,6 +545,10 @@ public final class SimulationRuntime {
         if (data.requiresMigration() || data.getReadError() != null) return;
         confirmNativeDeaths();
         long tick = server.getWorld(0).getTotalWorldTime();
+        if (resources != null && resources.isReadable()) {
+            long produced = resources.advance(tick, data);
+            if (produced > 0) LOGGER.debug("Advanced {} abstract strategic resource units", produced);
+        }
         if (aiConfig != null) actorTasks.assignments(decisions.tick(tick));
         actorTasks.tick(data, aiConfig, tick);
         if (data.isWritePending() || !actorProviders.isReady()) return;
@@ -433,6 +576,11 @@ public final class SimulationRuntime {
                     FactionActorRecord actor = data.getActor(id);
                     if (actor != null && entity instanceof EntityLiving
                             && actor.provenance.providerSha256.equals(actorProviders.verifiedHash(entity))) {
+                        try {
+                            actorProviders.reconcileJetpackFlight(entity);
+                        } catch (RuntimeException failure) {
+                            LOGGER.error("Could not restore CustomNPC flight mode for actor {}", id, failure);
+                        }
                         actorTasks.track((EntityLiving) entity, actorProviders.nativeBusy(entity));
                     }
                 } else if (active.containsKey(id) && !retired.containsKey(id)) {

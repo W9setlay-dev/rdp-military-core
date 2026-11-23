@@ -4,7 +4,7 @@ You are the lead Minecraft Forge 1.12.2 / Cleanroom architect implementing the p
 
 ## Mission
 
-Implement a persistent, server-authoritative military faction simulation with RPUC, Chaos Insurgency, civilians and independent actors, supporting site/structure/entity/vehicle ownership, claims, player relationships, native-mod integration, complete incident lifecycles, bounded NPC operations, cooperative missions, contracts and AI behavior policy. The simulation must connect to RDP Core, RDP Chunk Rewriter, SCP Controller and RDP Structure Overhaul without overlapping ownership. Keep native third-party game mechanics native.
+Implement a persistent, server-authoritative military faction simulation with RDUC (`rdp:rduc`), Chaos Insurgency, civilians and independent actors, supporting site/structure/entity/vehicle ownership, claims, player relationships, native-mod integration, complete incident lifecycles, bounded NPC operations, cooperative missions, contracts and AI behavior policy. Legacy `rdp:rpuc` faction values normalize on read, while stable `rpuc_*` mission and facility identifiers remain unchanged. The simulation must connect to RDP Core, RDP Chunk Rewriter, SCP Controller and RDP Structure Overhaul without overlapping ownership. Keep native third-party game mechanics native.
 
 ## Mandatory workflow
 

@@ -3,7 +3,7 @@
   "operationTemplates": [
     {
       "id": "rpuc_containment_response",
-      "owner": "rpuc",
+      "owner": "rduc",
       "classification": "anomaly_response",
       "startEvents": [
         "rdp.anomaly.reported"
@@ -25,7 +25,7 @@
     },
     {
       "id": "rpuc_logistics_recovery",
-      "owner": "rpuc",
+      "owner": "rduc",
       "classification": "logistics",
       "startEvents": [
         "military.site.resource_shortage"
@@ -47,7 +47,7 @@
     },
     {
       "id": "rpuc_site_recovery",
-      "owner": "rpuc",
+      "owner": "rduc",
       "classification": "site_recovery",
       "startEvents": [
         "military.site.offline"
@@ -69,7 +69,7 @@
     },
     {
       "id": "rpuc_civilian_relief",
-      "owner": "rpuc",
+      "owner": "rduc",
       "classification": "rescue",
       "startEvents": [
         "rdp.anomaly.civilian_risk"

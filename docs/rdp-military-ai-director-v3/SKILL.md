@@ -6,6 +6,10 @@ description: Build and verify persistent faction NPCs, squad AI, site autonomy, 
 # RDP Military Core — Living World AI Implementation Skill
 
 ## Authority and use
+This skill is subordinate to the mandatory `rdp-military-core` skill for every
+RDP Military Core request. Load `.github/skills/rdp-military-core/SKILL.md`
+first; then use this file for living-world and entity-AI scope.
+
 This skill **extends** `rdp-military-core-v3`; do not replace or bypass its G0–G9 and S0–S9 requirements. Before changes read this file, `references/AI_ARCHITECTURE.md`, `references/AGENT_EXECUTION_PROMPT.md`, `references/ACCEPTANCE_MATRIX.md`, `references/NATIVE_CAPABILITY_CONTRACTS.md`, and the bundled baseline references. The *actual* checked-out source, installed Lab JARs and observed runtime evidence supersede public pages and historical V2 notes. Work in a clean worktree and independent Prism clone. Do not modify the user's original RDP-V3-Lab, saves, configs or uncommitted files without explicit consent.
 
 ## Mission

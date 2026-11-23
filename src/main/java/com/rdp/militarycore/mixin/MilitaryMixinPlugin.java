@@ -33,6 +33,18 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".MixinTechgunsCheckpointDamage")) {
             return hasNativeMethod(targetClassName, "isFriendlyDamage", "(Lnet/minecraft/util/DamageSource;)Z");
         }
+        if (mixinClassName.endsWith(".MixinTechgunsWorldgenStructure")) {
+            return hasNativeMethod(targetClassName, "spawnStructureWorldgen",
+                    "(Lnet/minecraft/world/World;IIIIILjava/util/Random;Lnet/minecraft/world/biome/Biome;)V")
+                    && hasNativeMethod(targetClassName, "setBlocks",
+                    "(Lnet/minecraft/world/World;IIIIIIILtechguns/world/structures/WorldgenStructure$BiomeColorType;Ljava/util/Random;)V");
+        }
+        if (mixinClassName.endsWith(".MixinTechgunsMilitaryBaseStructure")) {
+            return hasNativeMethod(targetClassName, "spawnStructureWorldgen",
+                    "(Lnet/minecraft/world/World;IIIIILjava/util/Random;Lnet/minecraft/world/biome/Biome;)V")
+                    && hasNativeMethod("techguns.world.structures.MilitaryCamp", "setBlocks",
+                    "(Lnet/minecraft/world/World;Ljava/util/Random;)V");
+        }
         return true;
     }
 

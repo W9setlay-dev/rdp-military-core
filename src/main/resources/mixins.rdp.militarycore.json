@@ -16,7 +16,9 @@
     "MixinWarTechPlanningTerminal",
     "MixinWarTechParkedVehicle",
     "MixinWarTechSiteDefense",
-    "MixinTechgunsCheckpointDamage"
+    "MixinTechgunsCheckpointDamage",
+    "MixinTechgunsWorldgenStructure",
+    "MixinTechgunsMilitaryBaseStructure"
   ],
   "client": [],
   "server": [],

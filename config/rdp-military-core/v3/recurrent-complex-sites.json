@@ -1,4 +1,234 @@
 {
   "version": 1,
-  "sites": []
+  "$comment": "Faction-owned Recurrent Complex assignments. Runtime-native entities and defenses require verified live providers.",
+  "sites": [
+    {
+      "id": "militar",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_forward_base",
+      "natural": true,
+      "dimensions": [0],
+      "anchors": {
+        "radio": [13, 1, 13],
+        "archive": [1, 1, 1]
+      },
+      "techguns": [
+        {
+          "id": "rduc_guard",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [4, 1, 4],
+          "facing": "north",
+          "routine": {
+            "duty": [4, 1, 4],
+            "rest": [2, 1, 2]
+          }
+        },
+        {
+          "id": "rduc_guard_north",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [8, 1, 4],
+          "facing": "north",
+          "routine": {
+            "duty": [8, 1, 4],
+            "rest": [10, 1, 2]
+          }
+        }
+      ],
+      "squads": [
+        {
+          "id": "rduc_ground_troops",
+          "members": ["rduc_guard", "rduc_guard_north"]
+        }
+      ],
+      "reports": {
+        "range": 48,
+        "ticks": 200,
+        "link": "rduc-military"
+      }
+    },
+    {
+      "id": "Outpost",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_forward_base",
+      "natural": true,
+      "dimensions": [0],
+      "anchors": {
+        "archive": [1, 1, 1],
+        "actor": [2, 1, 1]
+      }
+    },
+    {
+      "id": "basemilitar",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_airfield",
+      "natural": true,
+      "dimensions": [0],
+      "anchors": {
+        "radio": [13, 1, 13]
+      },
+      "wartech": [
+        {
+          "id": "rpuc_grad",
+          "type": "GRAD",
+          "offset": [20, 1, 6],
+          "facing": "north",
+          "initialPower": 1200000,
+          "ammunition": 4
+        },
+        {
+          "id": "rpuc_smerch",
+          "type": "SMERCH",
+          "offset": [28, 1, 6],
+          "facing": "north",
+          "initialPower": 1200000,
+          "ammunition": 4
+        },
+        {
+          "id": "rpuc_uragan",
+          "type": "URAGAN",
+          "offset": [36, 1, 6],
+          "facing": "north",
+          "initialPower": 1200000,
+          "ammunition": 4
+        },
+        {
+          "id": "rpuc_air_radar",
+          "type": "RADAR_9S18",
+          "offset": [12, 1, 16],
+          "facing": "north",
+          "initialPower": 1200000
+        },
+        {
+          "id": "rpuc_air_buk",
+          "type": "BUK_M3",
+          "offset": [18, 1, 16],
+          "facing": "north",
+          "initialPower": 1200000,
+          "interceptors": 4
+        },
+        {
+          "id": "rpuc_air_osa",
+          "type": "OSA",
+          "offset": [24, 1, 16],
+          "facing": "north",
+          "initialPower": 1200000,
+          "interceptors": 4
+        }
+      ],
+      "techguns": [
+        {
+          "id": "rduc_airfield_guard",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [4, 1, 4],
+          "facing": "north",
+          "routine": {
+            "duty": [4, 1, 4],
+            "rest": [8, 1, 4]
+          }
+        }
+      ],
+      "defense": {
+        "network": "rduc_air_defense",
+        "territoryRadius": 256,
+        "linkRange": 512,
+        "pads": ["rpuc_air_radar", "rpuc_air_buk", "rpuc_air_osa"]
+      },
+      "reports": {
+        "range": 64,
+        "ticks": 200,
+        "link": "rduc-airfield"
+      }
+    },
+    {
+      "id": "factory",
+      "faction": "rdp:chaos_insurgency",
+      "facility": "chaos_insurgency_factory",
+      "natural": true,
+      "dimensions": [0],
+      "anchors": {
+        "radio": [8, 1, 8]
+      },
+      "techguns": [
+        {
+          "id": "chaos_factory_guard",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [4, 1, 4],
+          "facing": "north",
+          "routine": {
+            "duty": [4, 1, 4],
+            "rest": [2, 1, 2]
+          }
+        },
+        {
+          "id": "chaos_factory_guard_east",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [10, 1, 4],
+          "facing": "north",
+          "routine": {
+            "duty": [10, 1, 4],
+            "rest": [12, 1, 2]
+          }
+        }
+      ],
+      "reports": {
+        "range": 48,
+        "ticks": 200,
+        "link": "chaos-industrial"
+      }
+    },
+    {
+      "id": "puesto",
+      "faction": "rdp:local_military_group",
+      "facility": "local_military_outpost",
+      "natural": true,
+      "dimensions": [0],
+      "anchors": {
+        "radio": [1, 1, 1]
+      },
+      "techguns": [
+        {
+          "id": "local_guard",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [1, 1, 1],
+          "facing": "north"
+        }
+      ],
+      "reports": {
+        "range": 32,
+        "ticks": 200,
+        "link": "local-outpost"
+      }
+    },
+    {
+      "id": "nuclearsilo",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_manufacturing",
+      "natural": true,
+      "dimensions": [0],
+      "anchors": {
+        "nuclear_silo": [8, 13, 8]
+      },
+      "nuclear": {
+        "targetTemplate": "HostileOutpost",
+        "maxLaunches": 1,
+        "cooldownTicks": 24000
+      }
+    },
+    {
+      "id": "HostileOutpost",
+      "faction": "rdp:chaos_insurgency",
+      "facility": "chaos_insurgency_factory",
+      "natural": true,
+      "dimensions": [0],
+      "anchors": {
+        "nuclear_target": [8, 1, 8]
+      }
+    }
+  ]
 }

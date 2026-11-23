@@ -13,6 +13,26 @@ import static org.junit.Assert.assertEquals;
 
 public class FactionReconEventHandlerTest {
     @Test
+    public void repeatedStartOnSameEventBusDoesNotDuplicateSubscriptions() {
+        FactionReconSavedData data = new FactionReconSavedData(FactionReconSavedData.DATA_NAME);
+        FactionReconEventHandler handler = new FactionReconEventHandler(() -> data);
+        FactionEventBus eventBus = new FactionEventBus();
+
+        handler.start(eventBus);
+        handler.start(eventBus);
+        eventBus.post(new FactionReconReportEvent("rdp:alliance",
+                UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+                "operator", 200L,
+                new FactionReconReport(2, 150L,
+                        Collections.<FactionReconReport.Cell>emptyList(),
+                        Collections.<FactionReconReport.Contact>emptyList(), false)));
+
+        assertEquals(1, data.getReportsAfter("rdp:alliance", 0L, 200L, 5).size());
+
+        handler.stop();
+    }
+
+    @Test
     public void persistsTypedReportEventsUnderTheirFaction() {
         FactionReconSavedData data = new FactionReconSavedData(FactionReconSavedData.DATA_NAME);
         FactionReconEventHandler handler = new FactionReconEventHandler(() -> data);

@@ -28,7 +28,7 @@ Source hierarchy: bundled defaults -> profile configs -> operator override (futu
 
 ## Immutable identities
 
-Identifiers are lowercase ASCII snake_case and cannot change meaning after creation. `factionId`, `siteId`, `assetUuid`, `structureUuid`, `operationUuid` and `sourceEventId` must be unique within their domain. The aliases in `factions.json` normalize input only; changing the canonical identity of RDUC/RPUC is a migration, not merely a rename.
+Identifiers are lowercase ASCII snake_case and cannot change meaning after creation. `factionId`, `siteId`, `assetUuid`, `structureUuid`, `operationUuid` and `sourceEventId` must be unique within their domain. RDUC (`rdp:rduc`) is canonical; `rpuc` is a legacy faction alias normalized on read. Stable `rpuc_*` mission, facility, slot and quest-stage identifiers remain distinct content IDs and must not be renamed as part of this faction migration.
 
 ## v1 migration
 

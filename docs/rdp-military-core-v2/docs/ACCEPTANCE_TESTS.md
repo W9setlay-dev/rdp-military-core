@@ -12,9 +12,9 @@ The cases below are **required evidence scenarios, not executed test results**.
 
 ## Diplomacy and relationships
 
-- **D01 Player trust:** RPUC friendly visitor receives dialogue and service access but cannot operate restricted machinery or vehicles.
+- **D01 Player trust:** RDUC friendly visitor receives dialogue and service access but cannot operate restricted machinery or vehicles.
 - **D02 Earned privileges:** authorized contracts grant reputation/trust; GameStages are checked separately. One reward per completed contract, including after restart.
-- **D03 Neutral entity:** a naturally spawned Techguns/CustomNPCs unit does not acquire RPUC ownership simply because of its entity class.
+- **D03 Neutral entity:** a naturally spawned Techguns/CustomNPCs unit does not acquire RDUC ownership simply because of its entity class.
 - **D04 Faction target predicate:** every enabled native bridge honors explicit faction ownership, directionality and temporary player evidence. Log adapter feature status if native filters cannot be safely intercepted.
 - **D05 Restitution:** an escalating site violation creates bounded suspicion and a recoverable dialogue/repair option. Expired evidence leads to de-escalation, do not make reputation ressetable every time.
 

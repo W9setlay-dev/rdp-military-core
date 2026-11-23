@@ -8,12 +8,20 @@ import com.rdp.militarycore.config.StrictJson;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.FactionEventBus;
 import com.rdp.militarycore.events.ArtilleryStrikeEvent;
+import com.rdp.militarycore.events.CivilizationPhaseAdvanceEvent;
+import com.rdp.militarycore.events.FactionReconReportEvent;
 import com.rdp.militarycore.events.PhaseAdvanceEvent;
+import com.rdp.militarycore.events.PlayerSiteIncidentEvent;
 import com.rdp.militarycore.network.FactionNetworkLink;
 import com.rdp.militarycore.network.FactionNetworkNode;
 import com.rdp.militarycore.network.FactionNetworkRegistry;
 import com.rdp.militarycore.network.FactionNetworkRole;
+import com.rdp.militarycore.faction.FactionIds;
+import com.rdp.militarycore.player.FactionReconReport;
+import com.rdp.militarycore.simulation.PlayerIncident;
+import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -21,6 +29,7 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
@@ -51,7 +60,15 @@ public final class JsonEventScheduler {
     private static final String[] DEFAULT_FILES = {
             "early-artillery.json",
             "midgame-cruise-missile.json",
-            "late-game-air-defense-network.json"
+            "late-game-air-defense-network.json",
+            "hbm-generic-missile.json",
+            "wartech-grad-strike.json",
+            "wartech-smerch-strike.json",
+            "wartech-uragan-strike.json",
+            "wartech-geran-loitering.json",
+            "wartech-geran5-loitering.json",
+            "wartech-mq9-multi-drone.json",
+            "wartech-geran-multi-drone.json"
     };
     private static final int MAX_DELAY_TICKS = 72000;
     private static final int MAX_DURATION_TICKS = 72000;
@@ -68,6 +85,9 @@ public final class JsonEventScheduler {
     private final Map<ScheduleKey, ActiveEvent> active = new HashMap<ScheduleKey, ActiveEvent>();
     private final Set<ScheduleKey> completed = new HashSet<ScheduleKey>();
     private FactionEventBus.Subscription phaseSubscription;
+    private FactionEventBus.Subscription civilizationPhaseSubscription;
+    private FactionEventBus.Subscription reconSubscription;
+    private FactionEventBus.Subscription incidentSubscription;
     private boolean started;
 
     public JsonEventScheduler(File eventsDirectory) {
@@ -143,6 +163,10 @@ public final class JsonEventScheduler {
             return;
         }
         phaseSubscription = eventBus.subscribe(PhaseAdvanceEvent.class, this::onPhaseAdvance);
+        civilizationPhaseSubscription =
+                eventBus.subscribe(CivilizationPhaseAdvanceEvent.class, this::onCivilizationPhaseAdvance);
+        reconSubscription = eventBus.subscribe(FactionReconReportEvent.class, this::onReconReport);
+        incidentSubscription = eventBus.subscribe(PlayerSiteIncidentEvent.class, this::onPlayerIncident);
         MinecraftForge.EVENT_BUS.register(this);
         started = true;
         LOGGER.info("Loaded {} event definitions from {}.",
@@ -157,6 +181,18 @@ public final class JsonEventScheduler {
         if (phaseSubscription != null) {
             phaseSubscription.close();
             phaseSubscription = null;
+        }
+        if (civilizationPhaseSubscription != null) {
+            civilizationPhaseSubscription.close();
+            civilizationPhaseSubscription = null;
+        }
+        if (reconSubscription != null) {
+            reconSubscription.close();
+            reconSubscription = null;
+        }
+        if (incidentSubscription != null) {
+            incidentSubscription.close();
+            incidentSubscription = null;
         }
         for (ActiveEvent event : new ArrayList<ActiveEvent>(active.values())) {
             releaseTicket(event);
@@ -194,19 +230,191 @@ public final class JsonEventScheduler {
     }
 
     private synchronized void onPhaseAdvance(PhaseAdvanceEvent phaseEvent) {
+        scheduleMatchingPhase(phaseEvent.getNextPhase(), phaseEvent.getOperationId());
+    }
+
+    private synchronized void onCivilizationPhaseAdvance(CivilizationPhaseAdvanceEvent phaseEvent) {
+        scheduleMatchingPhase(phaseEvent.getTriggerPhase(), phaseEvent.getOperationId());
+    }
+
+    private void scheduleMatchingPhase(String triggerPhase, UUID operationId) {
         for (ScheduledEventDefinition definition : definitions.values()) {
-            if (!definition.isEnabled()
-                    || !definition.getTriggerPhase().equals(phaseEvent.getNextPhase())) {
+            if (!definition.isEnabled() || !definition.getTriggerPhase().equals(triggerPhase)) {
                 continue;
             }
-            ScheduleKey key = new ScheduleKey(definition.getId(), phaseEvent.getOperationId());
+            ScheduleKey key = new ScheduleKey(definition.getId(), operationId);
             if (completed.contains(key) || pending.containsKey(key) || active.containsKey(key)) {
                 continue;
             }
-            pending.put(key, new PendingEvent(definition, definition.getDelayTicks()));
+            pending.put(key, new PendingEvent(definition, definition.getDelayTicks(), null));
             LOGGER.info("Scheduled event {} for phase {} in operation {}.",
-                    definition.getId(), phaseEvent.getNextPhase(), phaseEvent.getOperationId());
+                    definition.getId(), triggerPhase, operationId);
         }
+    }
+
+    private synchronized void onPlayerIncident(PlayerSiteIncidentEvent event) {
+        PlayerIncident incident = event.getIncident();
+        if (incident.kind == PlayerIncident.Kind.RESTRICTED_ACCESS
+                || incident.position == null || FactionCore.INSTANCE == null
+                || FactionCore.INSTANCE.getSimulation() == null) {
+            return;
+        }
+        SimulationData.Site site = FactionCore.INSTANCE.getSimulation().data().getSite(incident.site);
+        if (site == null) {
+            return;
+        }
+        WorldServer world = DimensionManager.getWorld(site.bounds.dimension);
+        if (world == null || world.isRemote) {
+            return;
+        }
+        ScheduledEventDefinition definition = selectPlayerIncidentResponse(definitions.values(),
+                incident.faction, world.provider.getDimension(), event.getCurrentReputation(),
+                incident.id);
+        if (definition == null) {
+            return;
+        }
+        EntityPlayer player = world.getPlayerEntityByUUID(incident.player);
+        Vec3d position = player != null && player.isEntityAlive() && !player.isSpectator()
+                && !player.capabilities.isCreativeMode
+                ? new Vec3d(player.posX, player.posY, player.posZ)
+                : new Vec3d(incident.position.getX() + 0.5D,
+                incident.position.getY() + 0.5D, incident.position.getZ() + 0.5D);
+        scheduleEscalation(definition, incident.id, TargetSelector.Target.coordinates(position));
+    }
+
+    static ScheduledEventDefinition selectPlayerIncidentResponse(
+            Iterable<ScheduledEventDefinition> candidates, String sourceFaction, int dimension,
+            int reputation, UUID incidentId) {
+        int strongestThreshold = Integer.MAX_VALUE;
+        List<ScheduledEventDefinition> strongest = new ArrayList<ScheduledEventDefinition>();
+        for (ScheduledEventDefinition definition : candidates) {
+            ScheduledEventDefinition.EscalationTrigger trigger = definition.getEscalationTrigger();
+            if (!definition.isEnabled() || trigger == null
+                    || trigger.getMode()
+                    != ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_PLAYER_INCIDENT
+                    || !sourceFaction.equals(trigger.getSourceFaction())
+                    || reputation > trigger.getMinimumReputation()
+                    || definition.getDimension() != dimension) {
+                continue;
+            }
+            if (trigger.getMinimumReputation() < strongestThreshold) {
+                strongestThreshold = trigger.getMinimumReputation();
+                strongest.clear();
+            }
+            if (trigger.getMinimumReputation() == strongestThreshold) {
+                strongest.add(definition);
+            }
+        }
+        if (strongest.isEmpty()) {
+            return null;
+        }
+        Collections.sort(strongest, (left, right) -> left.getId().compareTo(right.getId()));
+        return strongest.get(Math.floorMod(incidentId.hashCode(), strongest.size()));
+    }
+
+    private synchronized void onReconReport(FactionReconReportEvent event) {
+        FactionReconReport report = event.getReport();
+        if (!report.isTargetingUnlocked() || report.getContacts().isEmpty()) {
+            return;
+        }
+        WorldServer world = DimensionManager.getWorld(report.getDimension());
+        if (world == null || world.isRemote || FactionCore.INSTANCE == null
+                || FactionCore.INSTANCE.getSimulation() == null) {
+            return;
+        }
+        long now = world.getTotalWorldTime();
+        for (FactionReconReport.Contact contact : report.getContacts()) {
+            if (contact.getUuid() == null || contact.isFriendly()
+                    || contact.getType() == FactionReconReport.Contact.TYPE_PLAYER
+                    || contact.getRelation() != FactionReconReport.Contact.RELATION_HOSTILE) {
+                continue;
+            }
+            long age = now - contact.getLastSeen();
+            if (age < 0L) {
+                continue;
+            }
+            UUID contactId;
+            try {
+                contactId = UUID.fromString(contact.getUuid());
+            } catch (IllegalArgumentException invalid) {
+                LOGGER.warn("Ignoring recon contact with invalid entity UUID from faction {}.",
+                        event.getFactionId());
+                continue;
+            }
+            String targetFaction = verifiedHostileFaction(world, contactId,
+                    event.getFactionId());
+            if (targetFaction == null) {
+                continue;
+            }
+            UUID operation = UUID.nameUUIDFromBytes((event.getFactionId() + "/"
+                    + event.getReporterId() + "/" + contactId + "/" + contact.getLastSeen())
+                    .getBytes(StandardCharsets.UTF_8));
+            Vec3d position = new Vec3d(contact.getX() + 0.5D,
+                    contact.getY() > 0 ? contact.getY() + 0.5D : 64.0D,
+                    contact.getZ() + 0.5D);
+            List<ScheduledEventDefinition> candidates = new ArrayList<ScheduledEventDefinition>();
+            for (ScheduledEventDefinition definition : definitions.values()) {
+                ScheduledEventDefinition.EscalationTrigger trigger = definition.getEscalationTrigger();
+                if (!definition.isEnabled() || trigger == null
+                        || trigger.getMode()
+                        != ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_FACTION_RECON
+                        || !event.getFactionId().equals(trigger.getSourceFaction())
+                        || age > trigger.getMaxContactAgeTicks()
+                        || definition.getDimension() != report.getDimension()) {
+                    continue;
+                }
+                candidates.add(definition);
+            }
+            if (!candidates.isEmpty()) {
+                int selected = Math.floorMod(operation.hashCode(), candidates.size());
+                scheduleEscalation(candidates.get(selected), operation,
+                        TargetSelector.Target.coordinates(position));
+            }
+        }
+    }
+
+    private String verifiedHostileFaction(WorldServer world, UUID entityId, String sourceFaction) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (core == null || core.getSimulation() == null) {
+            return null;
+        }
+        SimulationData.Asset asset = core.getSimulation().data().getAsset(entityId);
+        if (asset != null && asset.status != SimulationData.AssetState.RETIRED
+                && asset.dimension == world.provider.getDimension()
+                && !sourceFaction.equals(asset.owner) && core.areHostile(sourceFaction, asset.owner)) {
+            return asset.owner;
+        }
+        Entity entity = world.getEntityFromUuid(entityId);
+        if (entity == null || entity.isDead) {
+            return null;
+        }
+        ResourceLocation faction = core.getEntityFaction(entity);
+        if (faction == null && entity.getClass().getName()
+                .startsWith("com.wartec.wartecmod.port.entity.")) {
+            try {
+                String team = (String) entity.getClass().getMethod("getOwnerTeam").invoke(entity);
+                if (team != null && !team.isEmpty()) {
+                    faction = new ResourceLocation(team);
+                }
+            } catch (ReflectiveOperationException failure) {
+                LOGGER.warn("Could not resolve WarTech recon contact faction for {}.", entityId, failure);
+                return null;
+            }
+        }
+        String factionId = faction == null ? null : faction.toString();
+        return factionId != null && !sourceFaction.equals(factionId)
+                && core.areHostile(sourceFaction, factionId) ? factionId : null;
+    }
+
+    private void scheduleEscalation(ScheduledEventDefinition definition, UUID operationId,
+                                    TargetSelector.Target target) {
+        ScheduleKey key = new ScheduleKey(definition.getId(), operationId);
+        if (completed.contains(key) || pending.containsKey(key) || active.containsKey(key)) {
+            return;
+        }
+        pending.put(key, new PendingEvent(definition, definition.getDelayTicks(), target));
+        LOGGER.info("Scheduled {} escalation event {} from verified evidence {}.",
+                definition.getEscalationTrigger().getMode(), definition.getId(), operationId);
     }
 
     @SubscribeEvent
@@ -278,8 +486,9 @@ public final class JsonEventScheduler {
             }
             pending.remove(key);
         }
-        TargetSelector.Target target = TargetSelector.select(
-                new MinecraftTargetWorld(world), definition.getTargetQuery());
+        TargetSelector.Target target = pendingEvent.target == null
+                ? TargetSelector.select(new MinecraftTargetWorld(world), definition.getTargetQuery())
+                : pendingEvent.target;
         if (target == null) {
             LOGGER.error("Event {} did not run: target selection returned no match.",
                     definition.getId());
@@ -290,10 +499,45 @@ public final class JsonEventScheduler {
         ActiveEvent running = new ActiveEvent(key, definition, world);
         boolean ticketTransferred = false;
         try {
+            if (pendingEvent.target != null
+                    && definition.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT) {
+                FactionCore core = FactionCore.INSTANCE;
+                boolean launched;
+                try {
+                    launched = core != null && core.getSimulation() != null
+                            && core.getSimulation().registeredSites().fireAssignedArtillery(
+                            world, definition.getFactionId(), definition.getVariant(), target.getPosition());
+                } catch (ReflectiveOperationException | RuntimeException failure) {
+                    throw new EventSpawnException("Could not command the assigned WarTech artillery platform.",
+                            failure);
+                }
+                if (!launched) {
+                    throw new EventSpawnException("No active, lifecycle-managed assigned artillery platform "
+                            + "is available for " + definition.getVariant() + ".");
+                }
+                core.getEventBus().post(new ArtilleryStrikeEvent(key.toUuid(),
+                        definition.getFactionId(), definition.getDimension(),
+                        new BlockPos(target.getPosition())));
+                markCompleted(key);
+                return;
+            }
             if (definition.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
                 running.ticket = forceStrikeChunks(world, target.getPosition());
             }
-            List<Entity> spawnedEntities = spawner.spawn(world, definition, target);
+            Vec3d spawnOrigin = definition.getSpawnOrigin();
+            if (definition.getSpawnOriginMode()
+                    == ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE) {
+                FactionCore core = FactionCore.INSTANCE;
+                Vec3d resolvedOrigin = core == null || core.getSimulation() == null ? null
+                        : core.getSimulation().registeredSites().resolveAirDefenseNetworkOrigin(
+                                world, target.getPosition(), definition.getFactionId());
+                if (resolvedOrigin == null) {
+                    throw new EventSpawnException("No loaded, operable configured RDUC defense site "
+                            + "is available for the air-defense network.");
+                }
+                spawnOrigin = resolvedOrigin;
+            }
+            List<Entity> spawnedEntities = spawner.spawn(world, definition, target, spawnOrigin);
             if (definition.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK) {
                 try {
                     FactionCore.INSTANCE.getNetworkRegistry(world).registerNetwork(world, key.toUuid(),
@@ -415,7 +659,8 @@ public final class JsonEventScheduler {
     static ScheduledEventDefinition parseDefinition(JsonObject object) {
         requireOnlyKeys(object, "schemaVersion", "id", "enabled", "triggerPhase", "dimension",
                 "delayTicks", "durationTicks", "spawnType", "spawnOrigin", "faction",
-                "module", "variant", "target", "networkNodes", "networkLinks");
+                "module", "variant", "target", "networkNodes", "networkLinks",
+                "escalationTrigger", "spawnOriginMode");
         if (requiredInt(object, "schemaVersion") != 1) {
             throw new IllegalArgumentException("schemaVersion must be 1.");
         }
@@ -428,7 +673,8 @@ public final class JsonEventScheduler {
         EventSpawnType spawnType = enumValue(EventSpawnType.class,
                 requiredString(object, "spawnType"), "spawnType");
         Vec3d origin = parseVector(requiredObject(object, "spawnOrigin"));
-        String faction = requireResourceLocation(requiredString(object, "faction"), "faction");
+        String faction = FactionIds.requireValid(
+                requireResourceLocation(requiredString(object, "faction"), "faction"));
         String module = optionalString(object, "module");
         String variant = optionalString(object, "variant");
         TargetSelector.Query target = parseTarget(requiredObject(object, "target"));
@@ -436,6 +682,13 @@ public final class JsonEventScheduler {
                 parseNetworkNodes(optionalArray(object, "networkNodes"));
         List<FactionNetworkLink> links =
                 parseNetworkLinks(optionalArray(object, "networkLinks"), nodes);
+        ScheduledEventDefinition.EscalationTrigger escalationTrigger =
+                parseEscalationTrigger(object);
+        String spawnOriginModeValue = optionalString(object, "spawnOriginMode");
+        ScheduledEventDefinition.SpawnOriginMode spawnOriginMode = spawnOriginModeValue == null
+                ? ScheduledEventDefinition.SpawnOriginMode.STATIC
+                : enumValue(ScheduledEventDefinition.SpawnOriginMode.class, spawnOriginModeValue,
+                        "spawnOriginMode");
 
         if (spawnType == EventSpawnType.WARTECH_ARTILLERY) {
             if (!"GREG".equals(module) && !"HENRY".equals(module)) {
@@ -456,6 +709,20 @@ public final class JsonEventScheduler {
                 && variant != null && !("TOMAHAWK".equals(variant) || "KALIBR".equals(variant))) {
             throw new IllegalArgumentException("Cruise missile variant must be TOMAHAWK or KALIBR.");
         }
+        if (spawnType == EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                && variant != null && !("GRAD".equals(variant) || "SMERCH".equals(variant)
+                || "URAGAN".equals(variant))) {
+            throw new IllegalArgumentException("MLRS variant must be GRAD, SMERCH or URAGAN.");
+        }
+        if (spawnType == EventSpawnType.WARTECH_LOITERING_MUNITION
+                && variant != null && !("GERAN2".equals(variant) || "GERAN5".equals(variant))) {
+            throw new IllegalArgumentException("Loitering munition variant must be GERAN2 or GERAN5.");
+        }
+        if (spawnType == EventSpawnType.WARTECH_MULTI_DRONE_STRIKE
+                && variant != null && !("MQ9".equals(variant) || "GERAN2".equals(variant)
+                || "GERAN5".equals(variant))) {
+            throw new IllegalArgumentException("Multi-drone variant must be MQ9, GERAN2 or GERAN5.");
+        }
         if (spawnType == EventSpawnType.WARTECH_UAV
                 && variant != null && !"MQ9".equals(variant)) {
             throw new IllegalArgumentException("WARTECH_UAV variant must be MQ9.");
@@ -467,6 +734,11 @@ public final class JsonEventScheduler {
         if (spawnType == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK && nodes.isEmpty()) {
             throw new IllegalArgumentException("Air-defense networks require networkNodes.");
         }
+        if (spawnOriginMode != ScheduledEventDefinition.SpawnOriginMode.STATIC
+                && spawnType != EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK) {
+            throw new IllegalArgumentException(
+                    "Configured RDUC defense-site origins require WARTECH_AIR_DEFENSE_NETWORK.");
+        }
         if (spawnType != EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK
                 && (!nodes.isEmpty() || !links.isEmpty())) {
             throw new IllegalArgumentException("Network topology is only valid for air-defense networks.");
@@ -474,8 +746,46 @@ public final class JsonEventScheduler {
         if (spawnType == EventSpawnType.WARTECH_CRUISE_MISSILE && variant == null) {
             variant = "TOMAHAWK";
         }
+        if (spawnType == EventSpawnType.WARTECH_MLRS_DEPLOYMENT && variant == null) {
+            variant = "GRAD";
+        }
+        if (spawnType == EventSpawnType.WARTECH_LOITERING_MUNITION && variant == null) {
+            variant = "GERAN2";
+        }
+        if (spawnType == EventSpawnType.WARTECH_MULTI_DRONE_STRIKE && variant == null) {
+            variant = "MQ9";
+        }
         return new ScheduledEventDefinition(id, enabled, trigger, dimension, delay, duration,
-                spawnType, origin, faction, module, variant, target, nodes, links);
+                spawnType, origin, faction, module, variant, target, nodes, links,
+                escalationTrigger, spawnOriginMode);
+    }
+
+    private static ScheduledEventDefinition.EscalationTrigger parseEscalationTrigger(JsonObject object) {
+        if (!object.has("escalationTrigger")) {
+            return null;
+        }
+        JsonObject trigger = requiredObject(object, "escalationTrigger");
+        ScheduledEventDefinition.EscalationTrigger.Mode mode = enumValue(
+                ScheduledEventDefinition.EscalationTrigger.Mode.class,
+                requiredString(trigger, "mode"), "escalationTrigger.mode");
+        String sourceFaction = FactionIds.requireValid(requireResourceLocation(
+                requiredString(trigger, "sourceFaction"), "escalationTrigger.sourceFaction"));
+        int minimumReputation = -50;
+        long maxContactAgeTicks = 6000L;
+        switch (mode) {
+            case HOSTILE_PLAYER_INCIDENT:
+                requireOnlyKeys(trigger, "mode", "sourceFaction", "minimumReputation");
+                minimumReputation = boundedInt(trigger, "minimumReputation", -100, -1);
+                break;
+            case HOSTILE_FACTION_RECON:
+                requireOnlyKeys(trigger, "mode", "sourceFaction", "maxContactAgeTicks");
+                maxContactAgeTicks = boundedLong(trigger, "maxContactAgeTicks", 1L, 72000L);
+                break;
+            default:
+                throw new IllegalArgumentException("Unsupported escalation trigger mode.");
+        }
+        return new ScheduledEventDefinition.EscalationTrigger(
+                mode, sourceFaction, minimumReputation, maxContactAgeTicks);
     }
 
     private static TargetSelector.Query parseTarget(JsonObject object) {
@@ -702,6 +1012,23 @@ public final class JsonEventScheduler {
         return value;
     }
 
+    private static long boundedLong(JsonObject object, String name, long min, long max) {
+        JsonElement element = object.get(name);
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException(name + " must be an integer.");
+        }
+        long value;
+        try {
+            value = element.getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException | NumberFormatException exception) {
+            throw new IllegalArgumentException(name + " must be an integer.", exception);
+        }
+        if (value < min || value > max) {
+            throw new IllegalArgumentException(name + " must be between " + min + " and " + max + ".");
+        }
+        return value;
+    }
+
     private static double finiteDouble(JsonObject object, String name) {
         JsonElement element = object.get(name);
         if (element == null || !element.isJsonPrimitive()
@@ -740,11 +1067,14 @@ public final class JsonEventScheduler {
 
     private static final class PendingEvent {
         private final ScheduledEventDefinition definition;
+        private final TargetSelector.Target target;
         private int remainingTicks;
 
-        private PendingEvent(ScheduledEventDefinition definition, int remainingTicks) {
+        private PendingEvent(ScheduledEventDefinition definition, int remainingTicks,
+                             TargetSelector.Target target) {
             this.definition = definition;
             this.remainingTicks = remainingTicks;
+            this.target = target;
         }
     }
 

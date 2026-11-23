@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "wartech-geran-loitering",
+  "enabled": true,
+  "triggerPhase": "flood:CONVERGENCE",
+  "dimension": 0,
+  "delayTicks": 240,
+  "durationTicks": 0,
+  "spawnType": "WARTECH_LOITERING_MUNITION",
+  "variant": "GERAN2",
+  "spawnOrigin": { "x": 0.0, "y": 96.0, "z": 0.0 },
+  "faction": "rdp:rduc",
+  "target": {
+    "mode": "PLAYER_NEAREST",
+    "searchCenter": { "x": 0.0, "y": 64.0, "z": 0.0 },
+    "radius": 256.0
+  },
+  "escalationTrigger": {
+    "mode": "HOSTILE_FACTION_RECON",
+    "sourceFaction": "rdp:rduc",
+    "maxContactAgeTicks": 6000
+  }
+}

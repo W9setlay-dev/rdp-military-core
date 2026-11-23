@@ -4,8 +4,9 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 public final class FactionIds {
-    public static final String RDUC = "rdp:rpuc";
+    public static final String RDUC = "rdp:rduc";
     public static final String CAMPAIGN_RDUC = "rdp.faction.rduc";
+    private static final String LEGACY_RDUC = "rdp:rpuc";
     private static final Pattern VALID_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
     private FactionIds() {
@@ -18,6 +19,7 @@ public final class FactionIds {
 
     public static String requireValid(String factionId) {
         Objects.requireNonNull(factionId, "factionId");
+        if (LEGACY_RDUC.equals(factionId)) return RDUC;
         if (!VALID_ID.matcher(factionId).matches()) {
             throw new IllegalArgumentException("Faction IDs must be namespaced lowercase identifiers.");
         }

@@ -3,6 +3,7 @@ package com.rdp.militarycore.command;
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
+import com.rdp.militarycore.FactionCore;
 import net.minecraft.util.math.BlockPos;
 import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.simulation.CheckpointRecord;
@@ -22,7 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 final class FactionAiCommand {
-    private static final String USAGE = "/faction ai <status|capacity|actor|enroll|squad|routine|checkpoint|intel|learning|config>";
+    private static final String USAGE = "/faction ai <status|capacity|actor|enroll|vehicle|mobility|squad|routine|checkpoint|intel|escalation|learning|config>";
 
     static void execute(SimulationRuntime runtime, ICommandSender sender, String[] args) throws CommandException {
         requirePermission(sender, 2);
@@ -48,6 +49,12 @@ final class FactionAiCommand {
                 case "enroll":
                     enroll(runtime, sender, args);
                     return;
+                case "vehicle":
+                    vehicle(runtime, sender, args);
+                    return;
+                case "mobility":
+                    mobility(runtime, sender, args);
+                    return;
                 case "squad":
                     squad(runtime, sender, args);
                     return;
@@ -71,6 +78,26 @@ final class FactionAiCommand {
                             + " observed at " + notice.createdAt + " expires " + notice.deadline));
                     data.permittedAccessIntel(site, subject, now).stream().limit(16).forEach(notice -> send(sender,
                             notice.id + " " + notice.reason + " resolved by scoped permit"));
+                    return;
+                }
+                case "escalation": {
+                    if (args.length != 4) {
+                        throw new WrongUsageException("/faction ai escalation <player-uuid> <faction>");
+                    }
+                    UUID player = UUID.fromString(args[2]);
+                    String faction = args[3];
+                    SimulationData.Standing standing = data.getStanding(player, faction);
+                    com.rdp.militarycore.config.V3Profile profile = FactionCore.INSTANCE.getV3Profile();
+                    if (profile == null) throw new CommandException("V3 escalation policy is unavailable");
+                    send(sender, player + " vs " + faction + ": reputation " + standing.reputation
+                            + ", stage " + profile.sites.escalationFor(standing.reputation)
+                            + ", verified access incidents " + data.getPlayerIncidents(player, faction).size());
+                    data.getPlayerIncidents(player, faction).stream().limit(16).forEach(incident ->
+                            send(sender, incident.id + " " + incident.kind + " " + incident.action
+                                    + " at site " + incident.site + " tick " + incident.observedAt
+                                    + " reputation " + incident.reputationDelta
+                                    + (incident.position == null ? "" : " position " + incident.position)
+                                    + " policy " + incident.policyRevision));
                     return;
                 }
                 case "learning": {
@@ -108,6 +135,9 @@ final class FactionAiCommand {
         if (actor.schedule != null || data.getActorSquad(id) != null) {
             send(sender, "Task " + runtime.actorTaskStatus(id) + (actor.schedule == null ? ""
                     : " duty " + actor.schedule.duty + " rest " + actor.schedule.rest));
+        }
+        if ("customnpcs:customnpc".equals(asset.registryId)) {
+            send(sender, "Mobility " + runtime.customNpcMobilityStatus(id));
         }
         SquadRecord squad = data.getActorSquad(id);
         if (squad != null) send(sender, "Squad " + squad.id + " " + squad.order);
@@ -148,6 +178,58 @@ final class FactionAiCommand {
         if (!role.matches("[a-z][a-z0-9_]{0,31}")) throw new CommandException("Invalid actor role.");
         report(sender, runtime.enrollLoadedActor(entity, site, args[3], role, operator),
                 "Enrollment receipt for " + id);
+    }
+
+    private static void mobility(SimulationRuntime runtime, ICommandSender sender, String[] args)
+            throws CommandException {
+        if (args.length != 4) {
+            throw new WrongUsageException("/faction ai mobility <entity-uuid> <status|jetpack|native>");
+        }
+        UUID id = UUID.fromString(args[2]);
+        if ("status".equals(args[3])) {
+            try {
+                send(sender, runtime.customNpcMobilityStatus(id));
+                return;
+            } catch (IllegalArgumentException | IllegalStateException failure) {
+                throw new CommandException("Mobility status unavailable. " + failure.getMessage());
+            }
+        } else if (!"jetpack".equals(args[3]) && !"native".equals(args[3])) {
+            throw new WrongUsageException("/faction ai mobility <entity-uuid> <status|jetpack|native>");
+        }
+        requirePermission(sender, 4);
+        try {
+            send(sender, runtime.setCustomNpcJetpackFlight(id, "jetpack".equals(args[3])));
+        } catch (IllegalArgumentException | IllegalStateException failure) {
+            throw new CommandException("Mobility change rejected. " + failure.getMessage());
+        }
+    }
+
+    private static void vehicle(SimulationRuntime runtime, ICommandSender sender, String[] args)
+            throws CommandException {
+        if (args.length == 4 && "status".equals(args[2])) {
+            send(sender, runtime.vehicleStatus(UUID.fromString(args[3])));
+            return;
+        }
+        requirePermission(sender, 4);
+        if (args.length != 6 || !"enroll".equals(args[2])) {
+            throw new WrongUsageException("/faction ai vehicle status <entity-uuid> | "
+                    + "/faction ai vehicle enroll <entity-uuid> <site-uuid> <role>");
+        }
+        UUID entityId = UUID.fromString(args[3]);
+        UUID siteId = UUID.fromString(args[4]);
+        SimulationData.Site site = runtime.data().getSite(siteId);
+        if (site == null) throw new CommandException("Unknown vehicle site " + siteId);
+        UUID operator;
+        if (sender == sender.getServer()) {
+            operator = new UUID(0L, 0L);
+        } else {
+            operator = CommandBase.getCommandSenderAsPlayer(sender).getUniqueID();
+        }
+        WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(site.bounds.dimension);
+        Entity entity = world == null ? null : world.getEntityFromUuid(entityId);
+        if (entity == null) throw new CommandException("McHeli aircraft UUID is not loaded in the selected site dimension.");
+        report(sender, runtime.enrollLoadedAircraft(entity, siteId, args[5], operator),
+                "Vehicle enrollment " + entityId);
     }
 
     private static void checkpoint(SimulationRuntime runtime, ICommandSender sender, String[] args)

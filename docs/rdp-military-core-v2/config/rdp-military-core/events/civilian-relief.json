@@ -7,7 +7,7 @@
     "minimumIntensity": 0.4
   },
   "conditions": {
-    "faction": "rpuc",
+    "faction": "rduc",
     "maxActiveInstances": 1,
     "requireEligibleSite": true
   },

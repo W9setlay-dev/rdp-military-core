@@ -1,5 +1,15 @@
 # RDP Military Core
 
+## Master completion documents
+
+- [Complete war/politics/military execution prompt](docs/COMPLETE_WAR_POLITICS_MILITARY_EXECUTION_PROMPT.md)
+- [Up-to-date repository baseline audit](docs/UP_TO_DATE_MILITARY_BASELINE_AUDIT.md)
+- [Mandatory RDP Military Core agent skill](.github/skills/rdp-military-core/SKILL.md)
+
+The master prompt defines the complete server-authoritative simulation target.
+The baseline audit is the current source/build/status record; it does not
+upgrade static or unit evidence to runtime-pass evidence.
+
 The v2 implementation branch adds save-scoped simulation data, configuration
 validation, campaign compatibility sources and staged Lab integration. See
 [v2 implementation evidence](docs/rdp-military-core-v2/evidence/IMPLEMENTATION_STATUS.md)
@@ -16,8 +26,9 @@ the verified development baseline. The current profile metadata selects Forge
 Cleanroom 0.6.12-alpha, and Java 25.0.5. A November 11 crash report records a
 duplicate escalation-handler start in the installed MCore JAR; a November 1
 report separately records a TickDynamic entity-iterator failure. The installed
-MCore JAR also contains campaign classes absent from this checkout, so its
-freshly built candidate is not yet a safe replacement. Forge 14.23.5.2864
+JAR differs from the current candidate, but the latest candidate preserves all
+installed archive entries and adds the Techguns ownership hooks. This does not
+prove bytecode behavior parity or runtime compatibility. Forge 14.23.5.2864
 still cannot be built with this ForgeGradle version because its expected
 `userdev` artifact is absent. See
 [RECONCILIATION.md](RECONCILIATION.md), [TESTING.md](TESTING.md), and
@@ -37,8 +48,9 @@ still cannot be built with this ForgeGradle version because its expected
   a flare in response to a nearby missile targeting that helicopter.
 - **Data-driven events:** validate core-owned JSON definitions, schedule events
   from phase transitions, select targets, and use adapter boundaries for
-  WarTech/HBM entities. Three default event definitions are bundled in
-  `config/rdp-military-core/events/`.
+  WarTech/HBM entities. The defaults include evidence-triggered RDUC artillery
+  and RDUC site air-defense configuration in
+  `config/rdp-military-core/events/` and `config/rdp-military-core/v3/`.
 - **Faction network metadata:** persist declared air-defense network membership
   and links by stable entity UUID. This core-owned graph does not imply native
   WarTech communications or target sharing.
@@ -74,16 +86,32 @@ Event JSON files are read from:
 config/rdp-military-core/events/
 ```
 
-Bundled defaults:
+Bundled definitions:
 
 - `early-artillery.json`
 - `midgame-cruise-missile.json`
 - `late-game-air-defense-network.json`
+- `hbm-generic-missile.json`
+- `wartech-grad-strike.json`
+- `wartech-smerch-strike.json`
+- `wartech-uragan-strike.json`
+- `wartech-geran-loitering.json`
+- `wartech-geran5-loitering.json`
+- `wartech-mq9-multi-drone.json`
+- `wartech-geran-multi-drone.json`
 
 The core owns the schema and scheduler; WarTech is not treated as providing a
-JSON event API. Definitions trigger from typed phase events and are validated
-before scheduling. See [DESIGN.md](DESIGN.md) for the schema, target modes,
-spawn adapters, limits, and failure behavior.
+JSON event API. Definitions may trigger from typed phase events or bounded
+evidence. Player incidents select one strongest eligible response at the
+configured −20/−50/−80 reputation tiers; hostile non-player recon selects one
+configured response per fresh contact. RDUC's recurrent-complex airfield
+mapping supplies lifecycle-managed MLRS assets and the loaded site origin for
+the configured air-defense network. Phase and evidence triggers may coexist
+on one definition. See
+[configuration](docs/CONFIGURATION.md) and
+[site mappings](docs/RECURRENT_COMPLEX_SITES.md) for activation and validation
+limits, and [DESIGN.md](DESIGN.md) for the event schema, target modes, spawn
+adapters, and failure behavior.
 
 ## Dependencies
 
@@ -124,6 +152,8 @@ On the v2 branch, also supply `-PcustomNpcsJar` for the Lab's CustomNPCs 4.431
 binary, `-PbetterQuestingJar` for the legacy Better Questing Unofficial 4.3.2
 compile-only API, and `-PrdpCoreJar` for the V3 Core development JAR containing
 `IncidentCompletedEvent` and `PhenomenonAPI`.
+The civilization-phase bridge prefers the replayable snapshot API and supports
+the older public campaign-state getters present in the Lab Core.
 Forge 14.23.5.2847 is the configured development target. The expected output artifact is
 `build/libs/rdp-military-core-1.0.0.jar` after a successful build.
 
@@ -132,8 +162,10 @@ Forge 14.23.5.2847 is the configured development target. The expected output art
 - Persistent faction state and gameplay mutations are server-authoritative.
 - The event bus is synchronous; publishers must post authoritative gameplay
   events from the server thread.
-- Entity claims use dimension plus stable entity UUID; block claims use
-  dimension plus block position. Territorial chunk claims are not implemented.
+- Entity claims use dimension plus stable entity UUID; explicit block claims
+  use dimension plus block position. Receipt-backed territorial claims cover
+  every chunk intersecting a captured site's registered bounds and do not
+  cancel native block breaking, harvesting, explosion, or entity block damage.
 - The faction graph records core metadata only; it does not create native
   WarTech network links.
 - The scheduler's legacy WarTech MQ-9 is not the recon-report-capable

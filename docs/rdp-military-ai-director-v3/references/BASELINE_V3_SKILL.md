@@ -40,7 +40,7 @@ Resolve paths relative to this skill directory. If a reference is missing, stop 
 - **SCP Controller owns** SCP/GTFO native spawn validation and lifecycle; Military Core uses a request/receipt contract.
 - **Techguns CE, HBM NTM CE, WarTech Reforged, McHeliCE, CustomNPCs Unofficial own** their native entity, vehicle, machine and physics internals. Military Core owns faction policies and permissions. Integrate only verified native interfaces. No universal fake access checks or blanket AI replacement.
 - **GameStages owns** stage state. Verify actual active quest mod; do not require Better Questing if profile uses FTB Quests.
-- RPUC is the proposed canonical faction ID; RDUC is a configurable alias pending actual source confirmation.
+- RDUC (`rdp:rduc`) is the canonical Military faction ID. Legacy `rdp:rpuc` values normalize to it; durable `rpuc_*` content IDs remain stable.
 
 ## Gameplay to implement
 1. **Civilization and mortality:** Harvest disappeared approximately two billion people, but human enclaves, militaries, industry and settlements remain. Persist regional states, population, faction `ACTIVE/DEGRADED/FRAGMENTED/REMNANT/EXTINCT`, succession, recovery and history. Extinct factions cannot respawn without an explicit successor or restoration.

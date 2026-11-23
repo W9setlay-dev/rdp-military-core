@@ -2,12 +2,12 @@
   "schemaVersion": 2,
   "initialBilateralRelations": [
     {
-      "a": "rpuc",
+      "a": "rduc",
       "b": "chaos_insurgency",
       "score": -80
     },
     {
-      "a": "rpuc",
+      "a": "rduc",
       "b": "civilian_settlements",
       "score": 60
     },
@@ -17,7 +17,7 @@
       "score": -35
     },
     {
-      "a": "rpuc",
+      "a": "rduc",
       "b": "independent",
       "score": 0
     },

@@ -29,9 +29,14 @@ final class DecisionDirector {
     private final Map<UUID, CheckpointReport> observations = new HashMap<>();
     private final Map<UUID, String> holds = new HashMap<>();
     private final Map<UUID, EntityLiving> targets = new HashMap<>();
+    private final Map<UUID, TerritoryRegistry.CaptureResult> territoryFailures = new HashMap<>();
 
     DecisionDirector(SimulationRuntime runtime) {
         this.runtime = runtime;
+    }
+
+    boolean isAuthorizedTarget(UUID actor, Entity target) {
+        return targets.get(actor) == target;
     }
 
     Map<UUID, BlockPos> tick(long now) {
@@ -39,6 +44,7 @@ final class DecisionDirector {
         Map<UUID, EntityLiving> nextTargets = new HashMap<>();
         SimulationData data = runtime.data();
         for (CheckpointRecord row : data.checkpoints()) {
+            if (row.handover != null) reconcileTerritory(data, row);
             if (row.phase.terminal()) {
                 holds.remove(row.site);
                 occupationStarts.remove(row.site);
@@ -101,6 +107,26 @@ final class DecisionDirector {
             if (actor != null && actor.getAttackTarget() != target) actor.setAttackTarget(target);
         });
         return assignments;
+    }
+
+    private void reconcileTerritory(SimulationData data, CheckpointRecord row) {
+        WorldServer world = runtime.checkpointWorld(row.dimension);
+        if (world == null) return;
+        SimulationData.Site site = data.getSite(row.site);
+        if (site == null) return;
+        TerritoryRegistry registry = TerritoryRegistry.get(world);
+        SquadRecord challenger = data.getSquad(row.challenger);
+        if (challenger != null && site.owner.equals(challenger.faction)) {
+            TerritoryRegistry.CaptureResult result = registry.recordCapture(world, data, row);
+            if (result == TerritoryRegistry.CaptureResult.FULL
+                    || result == TerritoryRegistry.CaptureResult.INVALID) {
+                if (territoryFailures.put(row.site, result) != result) {
+                    LOG.error("Could not reconcile territory for captured site {}: {}", row.site, result);
+                }
+                return;
+            }
+        }
+        territoryFailures.remove(row.site);
     }
 
     private boolean authority(CheckpointRecord row, SquadRecord defense, SquadRecord challenge) {

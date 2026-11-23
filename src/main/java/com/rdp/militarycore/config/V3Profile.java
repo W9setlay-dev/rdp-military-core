@@ -63,13 +63,21 @@ public final class V3Profile {
         public final boolean manualLaunches;
         public final boolean nativeDefense;
         public final boolean nuclearEscalation;
+        public final boolean playerAccessIncidents;
+        public final int accessIncidentReputationPenalty;
+        public final int escalationWatchReputation;
+        public final int escalationHostileReputation;
+        public final int escalationWarReputation;
 
         private SiteSettings(JsonObject settings) throws IOException {
             for (java.util.Map.Entry<String, JsonElement> entry : settings.entrySet()) {
                 String key = entry.getKey();
                 if (!java.util.Arrays.asList("natural_sites_per_tick", "discovery_queue_limit",
                         "spawn_retry_ticks", "launch_window_ticks", "report_recipient_limit",
-                        "cross_site_reports", "manual_launches", "native_defense", "nuclear_escalation").contains(key)) {
+                        "cross_site_reports", "manual_launches", "native_defense", "nuclear_escalation",
+                        "player_access_incidents", "access_incident_reputation_penalty",
+                        "escalation_watch_reputation", "escalation_hostile_reputation",
+                        "escalation_war_reputation").contains(key)) {
                     throw new IOException("Unknown V3 sites setting " + key);
                 }
             }
@@ -82,6 +90,15 @@ public final class V3Profile {
             manualLaunches = flag(settings, "manual_launches");
             nativeDefense = flag(settings, "native_defense");
             nuclearEscalation = settings.has("nuclear_escalation") && flag(settings, "nuclear_escalation");
+            playerAccessIncidents = settingFlag(settings, "player_access_incidents", true);
+            accessIncidentReputationPenalty = setting(settings, "access_incident_reputation_penalty", -5, -20, -1);
+            escalationWatchReputation = setting(settings, "escalation_watch_reputation", -20, -100, -1);
+            escalationHostileReputation = setting(settings, "escalation_hostile_reputation", -50, -100, -1);
+            escalationWarReputation = setting(settings, "escalation_war_reputation", -80, -100, -1);
+            if (escalationWatchReputation <= escalationHostileReputation
+                    || escalationHostileReputation <= escalationWarReputation) {
+                throw new IOException("Player escalation thresholds must descend from watch to hostile to war");
+            }
         }
 
         private static SiteSettings defaults() {
@@ -104,7 +121,25 @@ public final class V3Profile {
             }
             return value.getAsBoolean();
         }
+
+        private static boolean settingFlag(JsonObject row, String key, boolean fallback) throws IOException {
+            if (!row.has(key)) return fallback;
+            JsonElement value = row.get(key);
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+                throw new IOException(key + " must be a boolean");
+            }
+            return value.getAsBoolean();
+        }
+
+        public PlayerEscalation escalationFor(int reputation) {
+            if (reputation <= escalationWarReputation) return PlayerEscalation.WAR;
+            if (reputation <= escalationHostileReputation) return PlayerEscalation.HOSTILE;
+            if (reputation <= escalationWatchReputation) return PlayerEscalation.WATCH;
+            return PlayerEscalation.NONE;
+        }
     }
+
+    public enum PlayerEscalation { NONE, WATCH, HOSTILE, WAR }
 
     private static int integer(JsonObject document, String key, int low, int high) throws IOException {
         JsonElement value = document.get(key);

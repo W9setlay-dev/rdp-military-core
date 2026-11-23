@@ -14,15 +14,12 @@ build is not evidence that the artifact works in the current pack. Treat a
 staged launch on the exact profile runtime as a required release gate; if it
 cannot be run, do not deploy and report the blocker.
 
-The installed mod must be built from the reviewed source state. The currently
-observed installed JAR differs from the checked-out source and the stale local
-build artifact. Do not copy either artifact as a substitute for a fresh build.
-Compare packaged classes and entry points before deployment. The installed JAR
-currently contains a `com.rdp.militarycore.campaign` package and campaign
-commands/handlers that are absent from this checkout and its freshly built
-candidate. Reconcile that source or obtain explicit approval to retire those
-features before considering this candidate deployable; a successful runtime
-launch alone does not satisfy feature-parity acceptance.
+The installed mod must be built from the reviewed source state. The latest
+candidate was freshly built from this checkout and its archive contains every
+entry in the installed JAR, including all 20 campaign class paths; it also adds
+15 class entries for current source work. This closes the missing-entry finding
+but does not prove behavioral equivalence. Compare packaged classes and entry
+points before deployment, then require staged runtime validation.
 
 ## 1. Freeze and identify the source
 
@@ -106,15 +103,10 @@ release record.
 ## Current status
 
 The current checkout is dirty and contains pre-existing feature and
-documentation work. The deployed JAR's lifecycle differs from the current
-source. The focused lifecycle test and full 58-test suite passed under Java
-8u512 / Gradle 4.10.3 / Forge 14.23.5.2847; `test build` succeeded and
-produced a 181,918-byte JAR with SHA-256
-`0B7314BCA9EF962EF008F216B6AB27C7894AF84F7AF80FDBF963361504FA03C1`.
-An earlier Gradle 4.10.3 test attempt under system Java 25.0.4 failed before
-compilation with `Unable to get mutable Windows environment variable map`.
-The installed JAR additionally contains campaign package classes and startup
-registrations absent from the source build. The current RDP profile is running,
-so no isolated runtime candidate has been launched. Do not deploy until the
-missing features are reconciled, the candidate passes the staged current-runtime
-gate, and the disposable-world smoke test is complete.
+documentation work. The latest ownership candidate passed all 142 tests across
+40 suites and `reobfJar` under Gradle 4.10.3 / Forge 14.23.5.2847 using JDK
+17.0.20 with Java module opens and the exact local API inputs. Its SHA-256 is
+`0B98C5D794E974285187312AC35A8EF0F4EFD18BD04A77D74DB1C9CAFB6240D0`.
+Forge 14.23.5.2864 remains unavailable as a ForgeGradle 2.3 build target, and
+the candidate has not been staged or launched on the current runtime. Do not
+deploy until the exact-runtime gate and disposable-world smoke test are complete.

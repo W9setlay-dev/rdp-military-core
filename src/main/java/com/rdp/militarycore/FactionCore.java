@@ -82,6 +82,7 @@ public final class FactionCore {
     private JsonEventScheduler eventScheduler;
     private EscalationEventHandler escalationEventHandler;
     private FactionReconEventHandler factionReconEventHandler;
+    private boolean factionReconLoginHandlerRegistered;
     private CoreIncidentReactions incidentReactions;
     private FieldStation fieldStation;
     private OldFactory oldFactory;
@@ -149,10 +150,15 @@ public final class FactionCore {
             LOGGER.error("Military site or faction configuration rejected. Review config/rdp-military-core.", error);
         }
         escalationEventHandler.start(eventBus);
+        eventScheduler.start(eventBus);
         FMLCommonHandler.instance().bus().register(escalationEventHandler);
         factionReconEventHandler.start(eventBus);
-        FMLCommonHandler.instance().bus().register(factionReconEventHandler);
+        if (!factionReconLoginHandlerRegistered) {
+            FMLCommonHandler.instance().bus().register(factionReconEventHandler);
+            factionReconLoginHandlerRegistered = true;
+        }
         MinecraftForge.EVENT_BUS.register(siteAuthorization);
+        FMLCommonHandler.instance().bus().register(siteAuthorization);
         vehicleAccessHandler.resolveOptionalVehicles();
         MinecraftForge.EVENT_BUS.register(vehicleAccessHandler);
         MinecraftForge.EVENT_BUS.register(techgunsBridge);
@@ -229,11 +235,15 @@ public final class FactionCore {
         }
         if (factionReconEventHandler != null) {
             factionReconEventHandler.stop();
-            FMLCommonHandler.instance().bus().unregister(factionReconEventHandler);
+            if (factionReconLoginHandlerRegistered) {
+                FMLCommonHandler.instance().bus().unregister(factionReconEventHandler);
+                factionReconLoginHandlerRegistered = false;
+            }
         }
         MinecraftForge.EVENT_BUS.unregister(vehicleAccessHandler);
         MinecraftForge.EVENT_BUS.unregister(techgunsBridge);
         MinecraftForge.EVENT_BUS.unregister(siteAuthorization);
+        FMLCommonHandler.instance().bus().unregister(siteAuthorization);
         siteAuthorization.clear();
     }
 
@@ -330,6 +340,7 @@ public final class FactionCore {
         if (factionId == null && getSimulation() != null) {
             SimulationData.Site site = simulation.data().findSite(dimension, position);
             factionId = site == null ? null : site.owner;
+            if (factionId == null) factionId = simulation.territoryOwner(serverWorld, position);
         }
         return factionId == null ? null : new ResourceLocation(factionId);
     }

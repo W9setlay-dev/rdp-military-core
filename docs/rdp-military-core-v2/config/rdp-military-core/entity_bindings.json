@@ -4,7 +4,7 @@
   "spawnGroups": [
     {
       "id": "rpuc_garrison",
-      "faction": "rpuc",
+      "faction": "rduc",
       "roles": [
         "guard",
         "engineer"
@@ -14,7 +14,7 @@
     },
     {
       "id": "rpuc_aircrew",
-      "faction": "rpuc",
+      "faction": "rduc",
       "roles": [
         "operator",
         "engineer"
@@ -24,7 +24,7 @@
     },
     {
       "id": "rpuc_maintenance",
-      "faction": "rpuc",
+      "faction": "rduc",
       "roles": [
         "engineer"
       ],
@@ -33,7 +33,7 @@
     },
     {
       "id": "rpuc_relief_team",
-      "faction": "rpuc",
+      "faction": "rduc",
       "roles": [
         "medic",
         "engineer"

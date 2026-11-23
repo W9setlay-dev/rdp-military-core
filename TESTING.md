@@ -1,5 +1,62 @@
 # Build and validation
 
+## Territory claim rework
+
+- **PASS (source tests):** Gradle 4.10.3 `test` passed all 149 tests across 41
+  suites with zero failures, errors, or skips. The run used JDK 17.0.20 with
+  `java.lang` and `java.util` module opens for the legacy Gradle wrapper, Forge
+  14.23.5.2847, and the local RDP Core, CustomNPCs, Better Questing, Techguns,
+  McHeliCE, GameStages, WarTech, and HBM API JARs.
+- Regression coverage includes unrestricted/unmanned versus staffed tile
+  access policy, extraction permission and low-standing rules, persisted and
+  cooldown-deduplicated extraction incidents, complete capture-footprint
+  claims, idempotent reconciliation of an objective-chunk-only legacy record,
+  and conservative handling of conflicting owners.
+- **PASS (Lab installation):** The reobfuscated candidate was installed at
+  `D:\ElyPrismLauncher\instances\RDP-V3-Lab\minecraft\mods\rdp-military-core-1.0.0.jar`.
+  Installed SHA-256:
+  `B725ED4ED235F17657B01E1E35B34071B5CA57BD2B88F3AA54699213D9A4CAEF`.
+  The prior installed JAR is backed up at
+  `D:\Forge Modding\RDP-V3\backups\RDP-V3-Lab-military-claim-install-20261120-103215\rdp-military-core-1.0.0.jar`
+  with SHA-256
+  `38AF2209E059D828D6172F47A89782B02892D86004BEAE1F3989B79E436BE718`.
+- **NOT RUN (runtime):** Minecraft was not launched and no world was loaded
+  or modified. Forge event delivery and actual in-game mining, tile access,
+  explosions, and faction escalation remain to be verified in a disposable
+  test world.
+
+## Techguns native structure ownership
+
+- **PASS (configuration):** The v2 loader test validates five factions and
+  nine enabled Techguns structure bindings. The active Lab `factions.json`,
+  `facilities.json`, and `structures.json` are valid JSON and contain the same
+  faction/facility records and ownership mappings as the bundled defaults.
+  The pre-existing disabled HBM example remains unchanged in the Lab config.
+- **PASS (tests/package):** `gradlew.bat test reobfJar --no-daemon
+  --max-workers=1 -Dorg.gradle.jvmargs=-Xmx768m` passed all 142 tests across
+  40 suites (zero failures, errors, or skips) and produced the reobfuscated
+  candidate. Build used Gradle 4.10.3, Forge 14.23.5.2847, JDK 17.0.20 with
+  Java module opens for Gradle 4, the matching RDP Core development API, and
+  the Lab's Techguns 2.2.0.1, McHeliCE 1.5.1, GameStages 2.0.123, WarTech
+  2.0.0, HBM CE 2.6.1.0, CustomNPCs 4.431, and Better Questing 4.3.2 APIs.
+- **PASS (static target evidence):** `javap` against the installed Techguns
+  2.2.0.1 JAR confirms the redirected `WorldgenStructure.setBlocks` and
+  `MilitaryCamp.setBlocks` descriptors and the public camp footprint fields.
+  The candidate contains both mixins, their placement-event helper, bundled
+  mappings, and the `MixinConfigs` manifest entry.
+- **PASS (archive inventory):** Every entry in the installed MCore JAR is
+  present in the candidate; all 20 campaign class paths are retained. The
+  candidate adds 15 class entries. This inventory check does not prove
+  behavioral equivalence.
+- **NOT RUN (runtime):** No Minecraft world was loaded or modified. The
+  candidate targets Forge 14.23.5.2847, while the profile reports Forge
+  14.23.5.2864 / Cleanroom 0.6.12-alpha / Java 25.0.5. The candidate was not
+  copied into the live `mods` folder.
+- Candidate JAR: 703,241 bytes,
+  SHA-256 `0B98C5D794E974285187312AC35A8EF0F4EFD18BD04A77D74DB1C9CAFB6240D0`.
+  Installed JAR remains 667,904 bytes,
+  SHA-256 `732C24556E8CC3F7B102BF46CECF5E00A09312FE89FFAFA4FF30DBCC62DB56FA`.
+
 ## Current crash investigation (2026-11-11)
 
 - **Confirmed failure:** `crash-2026-11-11_10.17.59-server.txt` reports
@@ -14,20 +71,18 @@
   in `serverStarting`. The local pre-existing build artifact is also stale
   (181,873 bytes, SHA-256
   `B197FDA9AB7097C626713EE08DD04BF1577CD740CE294FF41925BBCDD8040BCC`).
-- **Deployment-blocking feature drift:** the installed JAR contains campaign
-  classes and startup registrations (`FieldStation`, `OldFactory`,
-  `LivingPerimeter`, `ArchitecturalProbe`, `RducRelay`, and related classes)
-  absent from this checkout and its freshly built JAR. Replacing it would
-  remove those pack features. The source must be reconciled or their retirement
-  explicitly approved before deployment.
+- **Earlier feature-drift finding (superseded at archive-entry level):** the
+  old local candidate omitted campaign entries. The current source candidate
+  contains every installed archive entry, including the 20 campaign class
+  paths; bytecode behavior parity still requires staged runtime validation.
 - **Root-cause boundary:** the failing handler is being started while it
   already owns subscriptions. The report proves the duplicate-start condition,
   but does not identify why the old deployed lifecycle invokes `start` again.
   The source fix makes repeated starts on the same event bus harmless and
   rejects switching a still-active handler to another bus.
-- **Not yet verified:** the current source has not yet been rebuilt and tested
-  on the current pack runtime. The available system JDK is Java 25.0.4; the
-  pack runtime reports Java 25.0.5. See
+- **Not yet verified:** the current source candidate has not been staged on
+  the current pack runtime. The available build used JDK 17.0.20 with Gradle
+  compatibility flags; the pack runtime reports Java 25.0.5. See
   [RELEASE_WORKFLOW.md](RELEASE_WORKFLOW.md).
 - **PASS (source tests/package):** Java 8u512 / Gradle 4.10.3 / Forge
   14.23.5.2847 with the current profile's Techguns 2.2.0.1, McHeliCE 1.5.1,
@@ -42,9 +97,8 @@
   4.10.3's `Unable to get mutable Windows environment variable map`; the
   Java 8 build path was used for the passing result above. The live profile is
   now running, so no candidate runtime launch or live replacement was attempted.
-- **Deployment gate:** do not deploy until the current source has a passing
-  build/test/package inspection and the candidate passes staged launch and
-  disposable-world load/save/stop checks on the target pack runtime.
+- **Deployment gate:** do not deploy until the candidate passes staged launch
+  and disposable-world load/save/stop checks on the target pack runtime.
 
 Use Java 8 and the included Gradle 4.10.3 wrapper. The project pins Forge
 14.23.5.2847, MCP `stable_39`, and MixinBooter 11.18. Techguns, McHeliCE,
@@ -129,7 +183,7 @@ test totals and package assertions.
 ## Slice 9 verification
 
 - `FactionReconReportTest` covers typed report NBT, immutable report collections, backward-compatible capability loading, and monotonic per-faction delivery cursors.
-- `FactionReconSavedDataTest` covers faction-scoped persistence/order, three-in-game-day expiry, the 50-report faction cap, and the five-report login batch bound. `FactionReconEventHandlerTest` covers typed event-to-faction persistence.
+- `FactionReconSavedDataTest` covers faction-scoped persistence/order, three-in-game-day expiry, the 50-report faction cap, and the five-report login batch bound. `FactionReconEventHandlerTest` covers typed event-to-faction persistence and repeated-start idempotency without duplicate report delivery.
 - **PASS (compatibility-only; JDK 8, Forge 14.23.5.2847):** `clean test build` completed with local MixinBooter 11.18, Techguns 2.2.0.1, McHeliCE 1.5.1, GameStages 2.0.123, WarTech Reforged 2.0.0 optimized, and HBM CE 2.6.1.0 API JARs. All 45 JUnit tests passed (20 suites, zero failures/errors); `compileJava`, `compileTestJava`, `reobfJar`, and `build` succeeded. The packaged JAR contains the typed report event, saved-data store, faction handler, and both custom-UAV mixins.
 - **NOT RUN:** In-game mission completion, report login delivery, capability synchronization, HBM interface/designator gating, and restart persistence smoke tests. Runtime validation must verify that `EntityCustomUav`'s configure and finish hooks apply in the installed MixinBooter/WarTech runtime.
 - **KNOWN LIMITATION:** The scheduler's `WARTECH_UAV` path remains the legacy MQ-9, not `EntityCustomUav`; scheduled MQ-9 events do not emit these recon reports. Forge 14.23.5.2864 remains unavailable as a ForgeGradle 2.3 build target. The November 1 runtime did load the pack, but its version mismatch and TickDynamic crash prevented clean behavioral validation.

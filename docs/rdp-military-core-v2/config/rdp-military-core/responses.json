@@ -3,7 +3,7 @@
   "policies": [
     {
       "id": "rpuc_site_warning",
-      "faction": "rpuc",
+      "faction": "rduc",
       "trigger": "site_claim_violation",
       "minEvidence": 25,
       "actions": [
@@ -15,7 +15,7 @@
     },
     {
       "id": "rpuc_site_investigation",
-      "faction": "rpuc",
+      "faction": "rduc",
       "trigger": "site_damage",
       "minEvidence": 50,
       "actions": [
@@ -27,7 +27,7 @@
     },
     {
       "id": "rpuc_site_emergency",
-      "faction": "rpuc",
+      "faction": "rduc",
       "trigger": "site_disabled",
       "minEvidence": 70,
       "actions": [
@@ -40,7 +40,7 @@
     },
     {
       "id": "rpuc_anomaly_containment",
-      "faction": "rpuc",
+      "faction": "rduc",
       "trigger": "rdp_anomaly_incident",
       "minEvidence": 0,
       "actions": [
@@ -53,7 +53,7 @@
     },
     {
       "id": "rpuc_low_reputation_contact",
-      "faction": "rpuc",
+      "faction": "rduc",
       "trigger": "player_notoriety_review",
       "minEvidence": 70,
       "actions": [

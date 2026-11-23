@@ -28,13 +28,13 @@
 | AI-22 | Stress/release | 100 sites + 1000 abstract actors, bounded materialized actors, 30+ min run, measured tick/memory, install & rollback |
 
 ## Mandatory negative-control scenarios
-1. Register RPUC-owned `techguns:armysoldier`; spawn unrelated natural Techguns soldier; verify faction query and native behavior independently.
+1. Register RDUC-owned `techguns:armysoldier`; spawn unrelated natural Techguns soldier; verify faction query and native behavior independently.
 2. Reopen world while a squad is `SUSPENDED_UNLOADED`; demonstrate no duplicate native spawn or free supply replenishment.
 3. Remove site power link; a guard should not continue to cite an unverified functioning communications network.
 4. Invalid JSON reload must preserve last good revision and all active operation snapshots.
 5. Unsupported native flight controller must visibly produce `LIMITED`, not a successful AI aviation mission.
 6. A disabled WarTech API must not materialize a fake launcher/projectile or complete a native operation.
-7. Remove all active RPUC sites; show faction degraded/remnant/extinct per explicit successor policy and no forced resurrection.
+7. Remove all active RDUC sites; show faction degraded/remnant/extinct per explicit successor policy and no forced resurrection.
 8. Trigger SRP native infection pressure with exhausted med supplies; no automatic universal cure, and unrelated Techguns actors are not converted by registry name.
 9. Unauthorized interaction with HBM/WarTech/native tiles denied on server, including altered inventories/energy state where corresponding native hook verified.
 10. Remote faction conflict must advance conservatively as abstract state; no arbitrary physical destruction to unloaded chunks and no fictional native receipts.

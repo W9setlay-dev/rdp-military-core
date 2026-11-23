@@ -141,12 +141,51 @@ public final class V2ConfigLoader {
         Set<String> categories = facilities.values().stream().map(facility -> facility.category)
                 .collect(Collectors.toSet());
         Map<String, ConfigSnapshot.Mission> missions = missions(docs, factionRows, categories);
+        Map<String, ConfigSnapshot.StructureBinding> structures = structures(docs, factionRows, facilities);
         validateReferences(docs, factionRows, facilities, categories);
         return new ConfigSnapshot(revision, factions, aliases, facilities, missions,
-                initialRelations(docs.get("relationships.json")),
+                structures, initialRelations(docs.get("relationships.json"), aliases),
                 integer(simulation, "ticksPerStrategicUpdate", 1, 144_000),
                 integer(simulation, "ticksPerTacticalUpdate", 1, 144_000),
                 global, dimensions, integer(simulation, "maxEventQueueEntries", global, 16_384));
+    }
+
+    private static Map<String, ConfigSnapshot.StructureBinding> structures(Map<String, JsonObject> docs,
+            Map<String, JsonObject> factions, Map<String, ConfigSnapshot.Facility> facilities) throws IOException {
+        Set<String> nativeTechgunsStructures = new HashSet<>(Arrays.asList(
+                "MilitaryBaseStructure", "PoliceStation", "AircraftCarrier", "FactoryBig",
+                "FactoryHouseBig", "FactoryHouseSmall", "Train", "SmallTrainstation", "SurvivorHideout"));
+        Map<String, ConfigSnapshot.StructureBinding> result = new TreeMap<>();
+        for (JsonObject row : index(docs.get("structures.json"), "bindings").values()) {
+            if (!row.get("enabled").getAsBoolean()) continue;
+            String provider = reference(row, "provider", index(docs.get("integrations.json"), "adapters"));
+            if (!"techguns".equals(provider)) {
+                throw new IOException("No verified native structure placement callback for provider " + provider);
+            }
+            String template = requiredString(row, "templateId");
+            if (!nativeTechgunsStructures.contains(template)) {
+                throw new IOException("Unsupported Techguns native structure " + template);
+            }
+            if (!"verified_bbox_only".equals(requiredString(row, "claimPolicy"))
+                    || !row.has("requireExplicitWorldgenCallbackOrMarker")
+                    || !row.get("requireExplicitWorldgenCallbackOrMarker").getAsBoolean()
+                    || !row.has("marker") || !row.get("marker").isJsonNull()
+                    || !row.has("spawnGroup") || !row.get("spawnGroup").isJsonNull()) {
+                throw new IOException("Techguns ownership requires a verified placement callback without marker or spawn group");
+            }
+            String owner = reference(row, "ownerFaction", factions);
+            String archetype = reference(row, "siteArchetype", facilities);
+            ConfigSnapshot.Facility facility = facilities.get(archetype);
+            if (!owner.equals(facility.owner)) {
+                throw new IOException("Structure owner does not match facility " + archetype);
+            }
+            ConfigSnapshot.StructureBinding binding = new ConfigSnapshot.StructureBinding(template, owner, archetype,
+                    integer(row, "claimPaddingBlocks", 0, 64));
+            if (result.putIfAbsent(template, binding) != null) {
+                throw new IOException("Duplicate native structure mapping " + template);
+            }
+        }
+        return result;
     }
 
     private static Map<String, ConfigSnapshot.Facility> facilities(Map<String, JsonObject> docs,
@@ -203,7 +242,8 @@ public final class V2ConfigLoader {
         return ordered;
     }
 
-    private static Map<String, FactionRelation> initialRelations(JsonObject relationships) {
+    private static Map<String, FactionRelation> initialRelations(JsonObject relationships,
+                                                                 Map<String, String> aliases) throws IOException {
         int hostileMax = -51;
         int alliedMin = 60;
         for (JsonElement value : relationships.getAsJsonArray("relationBands")) {
@@ -214,8 +254,10 @@ public final class V2ConfigLoader {
         Map<String, FactionRelation> result = new TreeMap<>();
         for (JsonElement value : relationships.getAsJsonArray("initialBilateralRelations")) {
             JsonObject row = value.getAsJsonObject();
-            String first = "rdp:" + row.get("a").getAsString();
-            String second = "rdp:" + row.get("b").getAsString();
+            String firstId = id(row.get("a").getAsString());
+            String secondId = id(row.get("b").getAsString());
+            String first = aliases.getOrDefault(firstId, firstId);
+            String second = aliases.getOrDefault(secondId, secondId);
             String pair = first.compareTo(second) <= 0 ? first + "|" + second : second + "|" + first;
             int score = row.get("score").getAsInt();
             result.put(pair, score <= hostileMax ? FactionRelation.HOSTILE
@@ -252,9 +294,8 @@ public final class V2ConfigLoader {
         for (JsonObject row : index(docs.get("structures.json"), "bindings").values()) {
             reference(row, "ownerFaction", factions);
             reference(row, "siteArchetype", facilities);
-            reference(row, "spawnGroup", groups);
+            if (!row.get("spawnGroup").isJsonNull()) reference(row, "spawnGroup", groups);
             integer(row, "claimPaddingBlocks", 0, 64);
-            requireDisabled(row, "structure");
         }
         Set<String> pairs = new HashSet<>();
         Map<String, JsonObject> bands = index(docs.get("relationships.json"), "relationBands");

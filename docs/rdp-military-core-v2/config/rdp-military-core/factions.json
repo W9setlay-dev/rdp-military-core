@@ -2,8 +2,8 @@
   "schemaVersion": 2,
   "factions": [
     {
-      "id": "rpuc",
-      "displayName": "RPUC",
+      "id": "rduc",
+      "displayName": "RDUC",
       "kind": "organized",
       "color": "#416D8C",
       "homeDimensions": [
@@ -34,7 +34,7 @@
       ],
       "hostileResponseAllowed": true,
       "aliases": [
-        "rduc"
+        "rpuc"
       ]
     },
     {
@@ -103,6 +103,32 @@
       "permittedRoles": [],
       "defaultFacilityRoles": [],
       "hostileResponseAllowed": false,
+      "aliases": []
+    },
+    {
+      "id": "local_military_group",
+      "displayName": "Local Military Group",
+      "kind": "organized",
+      "color": "#65764A",
+      "homeDimensions": [
+        0
+      ],
+      "doctrine": "local_territorial_defense",
+      "publicServices": [],
+      "defaultPlayerReputation": 0,
+      "defaultPlayerTrust": 0,
+      "permittedRoles": [
+        "contact",
+        "guard",
+        "officer"
+      ],
+      "defaultFacilityRoles": [
+        "guard",
+        "engineer",
+        "medic",
+        "administrator"
+      ],
+      "hostileResponseAllowed": true,
       "aliases": []
     }
   ]

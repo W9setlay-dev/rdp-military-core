@@ -143,6 +143,9 @@ public final class FactionReconReport {
     }
 
     public static final class Contact {
+        public static final int TYPE_PLAYER = 5;
+        public static final int RELATION_HOSTILE = 2;
+
         private final String uuid;
         private final String name;
         private final int type;

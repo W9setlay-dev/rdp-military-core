@@ -4,10 +4,10 @@
   "enabled": true,
   "trigger": {
     "type": "military.site.offline",
-    "mustBeOwnedBy": "rpuc"
+    "mustBeOwnedBy": "rduc"
   },
   "conditions": {
-    "faction": "rpuc",
+    "faction": "rduc",
     "maxActiveInstances": 1,
     "requireEligibleSite": true
   },

@@ -3,7 +3,7 @@
   "siteArchetypes": [
     {
       "id": "rpuc_forward_base",
-      "faction": "rpuc",
+      "faction": "rduc",
       "category": "base",
       "services": [
         "rest",
@@ -20,7 +20,7 @@
     },
     {
       "id": "rpuc_airfield",
-      "faction": "rpuc",
+      "faction": "rduc",
       "category": "airfield",
       "services": [
         "vehicle_storage",
@@ -38,7 +38,7 @@
     },
     {
       "id": "rpuc_power_facility",
-      "faction": "rpuc",
+      "faction": "rduc",
       "category": "industrial",
       "services": [
         "power_distribution",
@@ -53,7 +53,7 @@
     },
     {
       "id": "rpuc_manufacturing",
-      "faction": "rpuc",
+      "faction": "rduc",
       "category": "industrial",
       "services": [
         "crafting_access",
@@ -70,7 +70,7 @@
     },
     {
       "id": "rpuc_logistics_hub",
-      "faction": "rpuc",
+      "faction": "rduc",
       "category": "logistics",
       "services": [
         "delivery_contracts",
@@ -99,6 +99,55 @@
         "supplies"
       ],
       "supportsCapture": false
+    },
+    {
+      "id": "chaos_insurgency_factory",
+      "faction": "chaos_insurgency",
+      "category": "industrial",
+      "services": [
+        "storage",
+        "work_orders",
+        "maintenance"
+      ],
+      "personnelSlots": 6,
+      "assetSlots": 3,
+      "requiredResources": [
+        "supplies",
+        "energy"
+      ],
+      "supportsCapture": true
+    },
+    {
+      "id": "chaos_insurgency_rail_yard",
+      "faction": "chaos_insurgency",
+      "category": "logistics",
+      "services": [
+        "storage",
+        "transport_dispatch"
+      ],
+      "personnelSlots": 5,
+      "assetSlots": 4,
+      "requiredResources": [
+        "fuel",
+        "supplies"
+      ],
+      "supportsCapture": true
+    },
+    {
+      "id": "local_military_outpost",
+      "faction": "local_military_group",
+      "category": "outpost",
+      "services": [
+        "rest",
+        "repair",
+        "mission_board"
+      ],
+      "personnelSlots": 6,
+      "assetSlots": 2,
+      "requiredResources": [
+        "supplies"
+      ],
+      "supportsCapture": true
     }
   ],
   "siteStates": [

@@ -21,7 +21,7 @@ Known public metadata as checked 2026-11-14: WarTech Reforged has a 1.12.2 2.0.0
 
 ### Military-owned authoritative domains
 
-- `FactionRegistry`: stable faction ID, aliases (RPUC/RDUC only once current project settles identity), member types, diplomacy, successors, extinct historical state, inheritance policy.
+- `FactionRegistry`: stable faction ID, aliases (canonical RDUC with legacy RPUC input), member types, diplomacy, successors, extinct historical state, inheritance policy.
 - `PlayerStandingService`: multi-dimensional reputation/trust/suspicion, clearance, warrants, permits and contract status. **Standing does not grant a permission by itself.**
 - `PersonnelRegistry`: native entity association, role, assignment, provenance, last known dimension, durable UUID, admission state and death/retirement.
 - `AssetRegistry`: vehicles, facilities, inventory/service endpoints, building components and abstract unmateralized assets.
@@ -47,7 +47,7 @@ RDP Core originates Harvest/Flood/anomaly state and incident timing; RDP Chunk R
 
 States: `UNOBSERVED`, `ADMISSION_PENDING`, `ACTIVE`, `UNLOADED`, `TRANSFER_PENDING`, `MISSING_RECONCILE`, `DEAD`, `RETIRED`. No entity's class alone implies faction. UUID uniqueness is scoped and checked across dimensions; replacement entities use a *new* UUID and a lineage record, never duplicate a retired UUID. `EntityJoinWorldEvent` is a candidate observation, **not proof of successful admission**. Delay confirmation until the entity is in the server world UUID map, and reconcile forced spawn and dimension transfer separately. Do not load chunks while reconciling. Exact Forge/native path must be verified.
 
-Registration sources (ordered): (1) verified native spawn receipt owned by Military operation, (2) saved structure placement roster with approved entity-specific membership, (3) operator audit-logged bind command, (4) explicit external native integration callback. Unclaimed natural spawns stay unaffiliated unless *validated* source mapping permits enrollment; do not global-convert all Techguns actors to RPUC/hostile. Conflict or invalid provenance -> QUARANTINE and admin diagnostic, never silent reassignment.
+Registration sources (ordered): (1) verified native spawn receipt owned by Military operation, (2) saved structure placement roster with approved entity-specific membership, (3) operator audit-logged bind command, (4) explicit external native integration callback. Unclaimed natural spawns stay unaffiliated unless *validated* source mapping permits enrollment; do not global-convert all Techguns actors to RDUC/hostile. Conflict or invalid provenance -> QUARANTINE and admin diagnostic, never silent reassignment.
 
 ### Relationship policy
 

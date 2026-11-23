@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.config.StrictJson;
+import com.rdp.militarycore.faction.FactionIds;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 
@@ -72,6 +73,8 @@ final class RcSiteConfig {
         final boolean natural;
         final Map<String, BlockPos> anchors = new LinkedHashMap<>();
         final List<Slot> slots = new ArrayList<>();
+        final List<Squad> squads = new ArrayList<>();
+        final List<ResourceField> abstractResources = new ArrayList<>();
         final Map<String, Launch> launches = new LinkedHashMap<>();
         final Defense defense;
         final Nuclear nuclear;
@@ -81,9 +84,10 @@ final class RcSiteConfig {
 
         Site(JsonObject row) {
             checkFields(row, "id", "faction", "facility", "campaign", "natural", "dimensions", "anchors",
-                    "techguns", "wartech", "launches", "defense", "reports", "nuclear");
+                    "techguns", "wartech", "squads", "launches", "defense", "reports", "nuclear",
+                    "abstractResources");
             id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
-            faction = string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}");
+            faction = FactionIds.requireValid(string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}"));
             archetype = string(row, "facility", "[a-z][a-z0-9_]{0,47}");
             campaign = row.has("campaign") ? string(row, "campaign", "rdp\\.site\\.[a-z_]+") : "";
             natural = bool(row, "natural");
@@ -115,6 +119,32 @@ final class RcSiteConfig {
                     Slot parsed = new Slot(slot.getAsJsonObject(), kind.equals("wartech"));
                     if (!slotIds.add(parsed.id)) throw new IllegalArgumentException("Duplicate slot " + parsed.id);
                     slots.add(parsed);
+                }
+            }
+            if (row.has("squads")) {
+                if (!row.get("squads").isJsonArray() || row.getAsJsonArray("squads").size() > 8) {
+                    throw new IllegalArgumentException("Expected at most 8 configured squads");
+                }
+                Set<String> squadIds = new LinkedHashSet<>();
+                Set<String> assignedSlots = new LinkedHashSet<>();
+                for (JsonElement element : row.getAsJsonArray("squads")) {
+                    Squad squad = new Squad(element.getAsJsonObject(), slots, assignedSlots);
+                    if (!squadIds.add(squad.id)) throw new IllegalArgumentException("Duplicate squad " + squad.id);
+                    squads.add(squad);
+                }
+            }
+            if (row.has("abstractResources")) {
+                if (!row.get("abstractResources").isJsonArray()
+                        || row.getAsJsonArray("abstractResources").size() > 8) {
+                    throw new IllegalArgumentException("Expected at most 8 abstract resource accounts");
+                }
+                Set<String> resources = new LinkedHashSet<>();
+                for (JsonElement element : row.getAsJsonArray("abstractResources")) {
+                    ResourceField field = new ResourceField(element.getAsJsonObject());
+                    if (!resources.add(field.resource)) {
+                        throw new IllegalArgumentException("Duplicate abstract resource " + field.resource);
+                    }
+                    abstractResources.add(field);
                 }
             }
             if (row.has("launches")) {
@@ -149,6 +179,53 @@ final class RcSiteConfig {
         }
     }
 
+    static final class Squad {
+        final String id;
+        final Set<String> members = new LinkedHashSet<>();
+
+        Squad(JsonObject row, List<Slot> slots, Set<String> assignedSlots) {
+            checkFields(row, "id", "members");
+            id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
+            JsonElement memberRows = row.get("members");
+            if (memberRows == null || !memberRows.isJsonArray()
+                    || memberRows.getAsJsonArray().size() == 0 || memberRows.getAsJsonArray().size() > 32) {
+                throw new IllegalArgumentException("A configured squad needs 1 to 32 actor slots");
+            }
+            for (JsonElement element : memberRows.getAsJsonArray()) {
+                if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()
+                        || !element.getAsString().matches("[a-z][a-z0-9_]{0,31}")) {
+                    throw new IllegalArgumentException("Invalid configured squad member");
+                }
+                String member = element.getAsString();
+                boolean actorSlot = slots.stream().anyMatch(slot -> slot.id.equals(member) && !slot.vehicle);
+                if (!actorSlot || !members.add(member) || !assignedSlots.add(member)) {
+                    throw new IllegalArgumentException("Unknown, duplicate, or non-actor squad slot " + member);
+                }
+            }
+        }
+    }
+
+    static final class ResourceField {
+        final String resource;
+        final long initialReserve;
+        final long capacity;
+        final long unitsPerInterval;
+        final long intervalTicks;
+
+        ResourceField(JsonObject row) {
+            checkFields(row, "resource", "initialReserve", "capacity", "unitsPerInterval", "intervalTicks");
+            resource = string(row, "resource", "[a-z0-9_.-]+:[a-z0-9_./-]+");
+            initialReserve = boundedLong(row, "initialReserve", 0, 1_000_000_000_000L);
+            capacity = boundedLong(row, "capacity", 1, 1_000_000_000_000L);
+            unitsPerInterval = boundedLong(row, "unitsPerInterval", 0, 1_000_000_000_000L);
+            intervalTicks = boundedLong(row, "intervalTicks", 1, 72_000);
+            if (initialReserve > 0 && unitsPerInterval == 0
+                    || initialReserve == 0 && unitsPerInterval != 0) {
+                throw new IllegalArgumentException("Finite resource reserve and extraction rate must agree");
+            }
+        }
+    }
+
     static final class Slot {
         final String id;
         final String type;
@@ -160,6 +237,7 @@ final class RcSiteConfig {
         final RoutineSchedule routine;
         final int initialPower;
         final int interceptors;
+        final int ammunition;
 
         Slot(JsonObject row, boolean vehicle) {
             this(row, vehicle, false);
@@ -167,7 +245,8 @@ final class RcSiteConfig {
 
         Slot(JsonObject row, boolean vehicle, boolean drone) {
             if (drone) checkFields(row, "id", "offset", "facing", "waypoint");
-            else if (vehicle) checkFields(row, "id", "type", "offset", "facing", "initialPower", "interceptors", "routine");
+            else if (vehicle) checkFields(row, "id", "type", "offset", "facing", "initialPower",
+                    "interceptors", "ammunition", "routine");
             else checkFields(row, "id", "type", "role", "offset", "facing", "routine");
             this.vehicle = vehicle || drone;
             waypoint = drone ? position(row.get("waypoint")) : null;
@@ -176,8 +255,13 @@ final class RcSiteConfig {
             role = drone ? "recon_drone" : vehicle ? "parked_vehicle" : string(row, "role", "[a-z][a-z0-9_]{0,31}");
             initialPower = vehicle ? bounded(row, "initialPower", 0, 1_200_000) : 0;
             interceptors = vehicle ? bounded(row, "interceptors", 0, 8) : 0;
+            ammunition = vehicle ? bounded(row, "ammunition", 0, 16) : 0;
             if (interceptors > 0 && !("BUK_M3".equals(type) || "OSA".equals(type))) {
                 throw new IllegalArgumentException("Interceptors require BUK_M3 or OSA");
+            }
+            if (ammunition > 0 && !("GRAD".equals(type) || "SMERCH".equals(type)
+                    || "URAGAN".equals(type))) {
+                throw new IllegalArgumentException("Ammunition is only supported for configured MLRS slots");
             }
             offset = position(row.get("offset"));
             facing = EnumFacing.byName(string(row, "facing", "north|south|east|west"));
@@ -303,6 +387,21 @@ final class RcSiteConfig {
     private static int bounded(JsonObject row, String key, int defaultValue, int max) {
         int value = row.has(key) ? integer(row.get(key)) : defaultValue;
         if (value < 0 || value > max) throw new IllegalArgumentException("Invalid " + key);
+        return value;
+    }
+
+    private static long boundedLong(JsonObject row, String key, long min, long max) {
+        JsonElement element = row.get(key);
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("Expected an integer " + key);
+        }
+        long value;
+        try {
+            value = element.getAsBigDecimal().longValueExact();
+        } catch (ArithmeticException failure) {
+            throw new IllegalArgumentException("Invalid " + key, failure);
+        }
+        if (value < min || value > max) throw new IllegalArgumentException("Invalid " + key);
         return value;
     }
 

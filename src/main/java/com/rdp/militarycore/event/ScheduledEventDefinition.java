@@ -10,6 +10,11 @@ import java.util.List;
 import java.util.Objects;
 
 public final class ScheduledEventDefinition {
+    public enum SpawnOriginMode {
+        STATIC,
+        NEAREST_CONFIGURED_RDUC_DEFENSE_SITE
+    }
+
     private final String id;
     private final boolean enabled;
     private final String triggerPhase;
@@ -24,6 +29,8 @@ public final class ScheduledEventDefinition {
     private final TargetSelector.Query targetQuery;
     private final List<FactionNetworkNode> networkNodes;
     private final List<FactionNetworkLink> networkLinks;
+    private final EscalationTrigger escalationTrigger;
+    private final SpawnOriginMode spawnOriginMode;
 
     public ScheduledEventDefinition(String id, boolean enabled, String triggerPhase, int dimension,
                                     int delayTicks, int durationTicks, EventSpawnType spawnType,
@@ -31,6 +38,31 @@ public final class ScheduledEventDefinition {
                                     String variant, TargetSelector.Query targetQuery,
                                     List<FactionNetworkNode> networkNodes,
                                     List<FactionNetworkLink> networkLinks) {
+        this(id, enabled, triggerPhase, dimension, delayTicks, durationTicks, spawnType,
+                spawnOrigin, factionId, module, variant, targetQuery, networkNodes, networkLinks, null,
+                SpawnOriginMode.STATIC);
+    }
+
+    public ScheduledEventDefinition(String id, boolean enabled, String triggerPhase, int dimension,
+                                    int delayTicks, int durationTicks, EventSpawnType spawnType,
+                                    Vec3d spawnOrigin, String factionId, String module,
+                                    String variant, TargetSelector.Query targetQuery,
+                                    List<FactionNetworkNode> networkNodes,
+                                    List<FactionNetworkLink> networkLinks,
+                                    EscalationTrigger escalationTrigger) {
+        this(id, enabled, triggerPhase, dimension, delayTicks, durationTicks, spawnType,
+                spawnOrigin, factionId, module, variant, targetQuery, networkNodes, networkLinks,
+                escalationTrigger, SpawnOriginMode.STATIC);
+    }
+
+    public ScheduledEventDefinition(String id, boolean enabled, String triggerPhase, int dimension,
+                                    int delayTicks, int durationTicks, EventSpawnType spawnType,
+                                    Vec3d spawnOrigin, String factionId, String module,
+                                    String variant, TargetSelector.Query targetQuery,
+                                    List<FactionNetworkNode> networkNodes,
+                                    List<FactionNetworkLink> networkLinks,
+                                    EscalationTrigger escalationTrigger,
+                                    SpawnOriginMode spawnOriginMode) {
         this.id = requireText(id, "id");
         this.enabled = enabled;
         this.triggerPhase = requireText(triggerPhase, "triggerPhase");
@@ -47,6 +79,8 @@ public final class ScheduledEventDefinition {
                 new ArrayList<FactionNetworkNode>(networkNodes));
         this.networkLinks = Collections.unmodifiableList(
                 new ArrayList<FactionNetworkLink>(networkLinks));
+        this.escalationTrigger = escalationTrigger;
+        this.spawnOriginMode = Objects.requireNonNull(spawnOriginMode, "spawnOriginMode");
     }
 
     private static String requireText(String value, String name) {
@@ -111,5 +145,53 @@ public final class ScheduledEventDefinition {
 
     public List<FactionNetworkLink> getNetworkLinks() {
         return networkLinks;
+    }
+
+    public EscalationTrigger getEscalationTrigger() {
+        return escalationTrigger;
+    }
+
+    public SpawnOriginMode getSpawnOriginMode() {
+        return spawnOriginMode;
+    }
+
+    public static final class EscalationTrigger {
+        public enum Mode {
+            HOSTILE_PLAYER_INCIDENT,
+            HOSTILE_FACTION_RECON
+        }
+
+        private final Mode mode;
+        private final String sourceFaction;
+        private final int minimumReputation;
+        private final long maxContactAgeTicks;
+
+        public EscalationTrigger(Mode mode, String sourceFaction, int minimumReputation,
+                                 long maxContactAgeTicks) {
+            this.mode = Objects.requireNonNull(mode, "mode");
+            this.sourceFaction = requireText(sourceFaction, "sourceFaction");
+            if (minimumReputation < -100 || minimumReputation > -1
+                    || maxContactAgeTicks < 1L || maxContactAgeTicks > 72000L) {
+                throw new IllegalArgumentException("Invalid escalation trigger limits.");
+            }
+            this.minimumReputation = minimumReputation;
+            this.maxContactAgeTicks = maxContactAgeTicks;
+        }
+
+        public Mode getMode() {
+            return mode;
+        }
+
+        public String getSourceFaction() {
+            return sourceFaction;
+        }
+
+        public int getMinimumReputation() {
+            return minimumReputation;
+        }
+
+        public long getMaxContactAgeTicks() {
+            return maxContactAgeTicks;
+        }
     }
 }

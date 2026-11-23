@@ -1,6 +1,9 @@
 package com.rdp.militarycore.event;
 
 import net.minecraft.entity.Entity;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
@@ -22,17 +25,35 @@ public final class MinecraftEventSpawner {
         switch (event.getSpawnType()) {
             case WARTECH_ARTILLERY:
                 return spawnWarTechArtillery(world, event);
+            case WARTECH_MLRS_DEPLOYMENT:
+                return spawnWarTechMlrs(world, event, target);
             case WARTECH_CRUISE_MISSILE:
                 return spawnWarTechMissile(world, event, target);
+            case WARTECH_LOITERING_MUNITION:
+                return spawnWarTechLoiteringMunition(world, event, target);
+            case WARTECH_MULTI_DRONE_STRIKE:
+                return spawnWarTechMultiDrone(world, event, target);
             case WARTECH_UAV:
                 return spawnWarTechUav(world, event, target);
             case WARTECH_AIR_DEFENSE_NETWORK:
-                return spawnWarTechNetwork(world, event);
+                return spawnWarTechNetwork(world, event, event.getSpawnOrigin());
             case HBM_MISSILE:
                 return spawnHbmMissile(world, event, target);
             default:
                 throw new EventSpawnException("No spawner is registered for " + event.getSpawnType());
         }
+    }
+
+    public List<Entity> spawn(WorldServer world, ScheduledEventDefinition event,
+                              TargetSelector.Target target, Vec3d spawnOrigin)
+            throws EventSpawnException {
+        if (event.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK) {
+            if (world == null || world.isRemote) {
+                throw new IllegalArgumentException("Event entities must be spawned on a server world.");
+            }
+            return spawnWarTechNetwork(world, event, spawnOrigin);
+        }
+        return spawn(world, event, target);
     }
 
     private List<Entity> spawnWarTechArtillery(WorldServer world,
@@ -48,6 +69,91 @@ public final class MinecraftEventSpawner {
         setPosition(artillery, event.getSpawnOrigin());
         setOwnerTeam(artillery, event.getFactionId());
         return spawnEntities(world, artillery);
+    }
+
+    private List<Entity> spawnWarTechMlrs(WorldServer world, ScheduledEventDefinition event,
+                                          TargetSelector.Target target)
+            throws EventSpawnException {
+        try {
+            Class<?> profileClass = Class.forName(
+                    "com.wartec.wartecmod.port.entity.ModernVehicleProfile");
+            Object profile = profileClass.getField(event.getVariant()).get(null);
+            Class<?> vehicleClass = Class.forName(
+                    "com.wartec.wartecmod.port.entity.EntityModernVehicle");
+            Constructor<?> constructor = vehicleClass.getConstructor(World.class, profileClass);
+            Entity vehicle = (Entity) constructor.newInstance(world, profile);
+            setPosition(vehicle, event.getSpawnOrigin());
+            setOwnerTeam(vehicle, event.getFactionId());
+            invokeRequired(vehicle, "setDeployed", new Class<?>[]{boolean.class}, new Object[]{true});
+            invokeRequired(vehicle, "setLegacyPower", new Class<?>[]{int.class},
+                    new Object[]{2_000_000});
+            invokeRequired(vehicle, "setLegacyState", new Class<?>[]{int.class}, new Object[]{2});
+            invokeRequired(vehicle, "setLegacyFireMode", new Class<?>[]{int.class}, new Object[]{1});
+            invokeRequired(vehicle, "setGuidanceTarget",
+                    new Class<?>[]{double.class, double.class, double.class},
+                    new Object[]{target.getPosition().x, target.getPosition().y,
+                            target.getPosition().z});
+            return spawnEntities(world, vehicle);
+        } catch (ClassNotFoundException | NoSuchMethodException | NoSuchFieldException
+                 | IllegalAccessException | InstantiationException | InvocationTargetException error) {
+            throw new EventSpawnException("WarTech MLRS entity API unavailable: "
+                    + event.getVariant(), error);
+        }
+    }
+
+    private List<Entity> spawnWarTechLoiteringMunition(WorldServer world,
+                                                        ScheduledEventDefinition event,
+                                                        TargetSelector.Target target)
+            throws EventSpawnException {
+        String entityClass = "GERAN5".equals(event.getVariant())
+                ? "com.wartec.wartecmod.port.entity.LegacyEntityTypes$Geran5Missile"
+                : "com.wartec.wartecmod.port.entity.LegacyEntityTypes$GeranMissile";
+        Entity munition = createWarTechEntity(entityClass, world);
+        setPosition(munition, event.getSpawnOrigin());
+        setOwnerTeam(munition, event.getFactionId());
+        invokeRequired(munition, "setGuidanceTarget",
+                new Class<?>[]{double.class, double.class, double.class},
+                new Object[]{target.getPosition().x, target.getPosition().y,
+                        target.getPosition().z});
+        invokeRequired(munition, "setArmed", new Class<?>[]{boolean.class},
+                new Object[]{true});
+        return spawnEntities(world, munition);
+    }
+
+    private List<Entity> spawnWarTechMultiDrone(WorldServer world,
+                                                 ScheduledEventDefinition event,
+                                                 TargetSelector.Target target)
+            throws EventSpawnException {
+        String entityClass;
+        int count;
+        if ("MQ9".equals(event.getVariant())) {
+            entityClass = "com.wartec.wartecmod.port.entity.LegacyEntityTypes$Mq9Drone";
+            count = 3;
+        } else if ("GERAN5".equals(event.getVariant())) {
+            entityClass = "com.wartec.wartecmod.port.entity.LegacyEntityTypes$Geran5Missile";
+            count = 4;
+        } else if ("GERAN2".equals(event.getVariant())) {
+            entityClass = "com.wartec.wartecmod.port.entity.LegacyEntityTypes$GeranMissile";
+            count = 6;
+        } else {
+            throw new EventSpawnException("Unsupported WarTech drone swarm variant " + event.getVariant());
+        }
+        List<Entity> spawned = new ArrayList<Entity>();
+        for (int index = 0; index < count; index++) {
+            Entity drone = createWarTechEntity(entityClass, world);
+            Vec3d origin = event.getSpawnOrigin();
+            setPosition(drone, new Vec3d(origin.x + (index % 3) * 4.0D,
+                    origin.y + (index / 3) * 3.0D, origin.z + (index % 2) * 4.0D));
+            setOwnerTeam(drone, event.getFactionId());
+            invokeRequired(drone, "setGuidanceTarget",
+                    new Class<?>[]{double.class, double.class, double.class},
+                    new Object[]{target.getPosition().x, target.getPosition().y,
+                            target.getPosition().z});
+            invokeRequired(drone, "setArmed", new Class<?>[]{boolean.class},
+                    new Object[]{true});
+            spawned.addAll(spawnEntities(world, drone));
+        }
+        return spawned;
     }
 
     private List<Entity> spawnWarTechMissile(WorldServer world, ScheduledEventDefinition event,
@@ -79,16 +185,20 @@ public final class MinecraftEventSpawner {
         return spawnEntities(world, uav);
     }
 
-    private List<Entity> spawnWarTechNetwork(WorldServer world, ScheduledEventDefinition event)
+    private List<Entity> spawnWarTechNetwork(WorldServer world, ScheduledEventDefinition event,
+                                              Vec3d origin)
             throws EventSpawnException {
         List<Entity> nodes = new ArrayList<Entity>();
         for (FactionNetworkNode node : event.getNetworkNodes()) {
             Entity entity = createWarTechEntity(networkEntityClass(node.getRole()), world);
             Vec3d offset = node.getOffset();
-            Vec3d origin = event.getSpawnOrigin();
             setPosition(entity, new Vec3d(origin.x + offset.x, origin.y + offset.y,
                     origin.z + offset.z));
             setOwnerTeam(entity, event.getFactionId());
+            if (!isClearNetworkPlacement(world, entity)) {
+                throw new EventSpawnException("Air-defense node " + node.getId()
+                        + " has no safe loaded placement at " + entity.getPositionVector() + ".");
+            }
             nodes.add(entity);
         }
 
@@ -112,6 +222,24 @@ public final class MinecraftEventSpawner {
             throw new EventSpawnException("Could not spawn the complete WarTech network.", exception);
         }
         return spawned;
+    }
+
+    private static boolean isClearNetworkPlacement(WorldServer world, Entity entity) {
+        AxisAlignedBB bounds = entity.getEntityBoundingBox();
+        BlockPos min = new BlockPos(Math.floor(bounds.minX), Math.floor(bounds.minY),
+                Math.floor(bounds.minZ));
+        BlockPos max = new BlockPos(Math.floor(bounds.maxX), Math.floor(bounds.maxY),
+                Math.floor(bounds.maxZ));
+        BlockPos feet = new BlockPos(entity.posX, entity.posY, entity.posZ);
+        BlockPos ground = feet.down();
+        return world.isAreaLoaded(min, max, false)
+                && world.getWorldBorder().contains(feet)
+                && world.getWorldBorder().contains(min)
+                && world.getWorldBorder().contains(max)
+                && world.getCollisionBoxes(entity, bounds).isEmpty()
+                && world.getEntitiesWithinAABBExcludingEntity(entity, bounds).isEmpty()
+                && !world.containsAnyLiquid(bounds)
+                && world.getBlockState(ground).isSideSolid(world, ground, EnumFacing.UP);
     }
 
     private List<Entity> spawnHbmMissile(WorldServer world, ScheduledEventDefinition event,

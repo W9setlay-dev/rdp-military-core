@@ -100,6 +100,14 @@ public final class ActorTaskArbiter {
         }
     }
 
+    public void navigationChanged(Entity entity) {
+        Candidate actor = rotation.get(entity.getUniqueID());
+        if (actor == null || actor.entity != entity) return;
+        release(actor);
+        actor.nextEvaluation = 0;
+        actor.reason = "NATIVE_NAVIGATION_CHANGED";
+    }
+
     public String status(UUID id) {
         Candidate actor = rotation.get(id);
         return actor == null ? "SUSPENDED_UNLOADED" : actor.reason;

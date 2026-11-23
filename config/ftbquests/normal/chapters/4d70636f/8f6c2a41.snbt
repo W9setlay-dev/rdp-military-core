@@ -1,0 +1,20 @@
+{
+	title: "Old Factory Repair Contract",
+	icon: {
+		id: "minecraft:anvil",
+		tag: {}
+	},
+	x: 0.0d,
+	y: 0.0d,
+	text: [
+		"Complete the assigned Old Factory repair contract through Military Core.",
+		"This quest only mirrors the committed Military receipt and grants no rewards."
+	],
+	dependencies: [],
+	tasks: [{
+		uid: "a17c9e42",
+		type: "gamestage",
+		stage: "rdp.military.mission.rpuc_facility_repair"
+	}],
+	rewards: []
+}

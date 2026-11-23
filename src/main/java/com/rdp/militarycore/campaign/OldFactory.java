@@ -1,6 +1,8 @@
 package com.rdp.militarycore.campaign;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.simulation.MissionContract;
+import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteRepair;
 import net.minecraft.command.CommandBase;
@@ -111,6 +113,46 @@ public final class OldFactory extends CommandBase {
         runtime.submit(() -> runtime.data().reserveFactoryRepair(facility, operator)).whenComplete((status, failure) ->
                 tellRepair(sender, failure == null ? "Factory repair " + status
                         : "Factory repair rejected. " + failure.getMessage()));
+    }
+
+    public static void requestMissionRepair(EntityPlayerMP player, UUID siteId) {
+        if (player instanceof FakePlayer || player.isSpectator() || !player.isEntityAlive()
+                || !(player.world instanceof WorldServer)) {
+            throw new IllegalArgumentException("A living, non-spectator player is required");
+        }
+        WorldServer world = player.getServerWorld();
+        if (!world.getMinecraftServer().isCallingFromMinecraftThread() || !world.isBlockLoaded(player.getPosition())) {
+            throw new IllegalStateException("Mission repair requires a loaded server-side player");
+        }
+        SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
+        if (runtime == null || !runtime.isLoaded() || runtime.isWritePending()
+                || !runtime.isRepairProviderVerified() || runtime.data().getReadError() != null
+                || runtime.data().requiresMigration()) {
+            throw new IllegalStateException("The verified stock-backed repair capability is unavailable");
+        }
+        SimulationData.Site site = runtime.data().getSite(siteId);
+        MissionContract mission = runtime.data().currentMission(player.getUniqueID());
+        if (site == null || mission == null || !siteId.equals(mission.site)
+                || !"rpuc_facility_repair".equals(mission.definition)
+                || mission.phase != MissionContract.Phase.INSPECTED
+                || !mission.faction.equals(site.owner) || site.bounds.dimension != world.provider.getDimension()
+                || !site.bounds.contains(player.getPosition())) {
+            throw new IllegalArgumentException("Inspect the assigned Old Factory work order before requesting repair");
+        }
+        OldFactoryData campaign = OldFactoryData.get(world);
+        if (!campaign.complete(2) || campaign.dimension() != world.provider.getDimension()
+                || !siteId.equals(campaign.facility())) {
+            throw new IllegalStateException("A committed revision 2 for this registered factory is required");
+        }
+        SiteRepair prior = runtime.data().getSiteRepair(siteId);
+        if (prior != null && prior.status != SiteRepair.Status.RELEASED
+                && (prior.status != SiteRepair.Status.RESERVED || !player.getUniqueID().equals(prior.operator))) {
+            throw new IllegalStateException("The factory repair is already committed or requires review");
+        }
+        runtime.submit(() -> runtime.data().reserveFactoryRepair(siteId, player.getUniqueID()))
+                .whenComplete((status, failure) -> player.sendMessage(new TextComponentString(failure == null
+                        ? "Factory work order repair " + status + ". Report after its verified completion."
+                        : "Factory work order repair rejected. " + failure.getMessage())));
     }
 
     private static void tellRepair(ICommandSender sender, String message) {

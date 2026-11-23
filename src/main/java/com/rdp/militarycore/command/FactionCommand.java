@@ -1,12 +1,14 @@
 package com.rdp.militarycore.command;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.campaign.OldFactory;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import com.rdp.militarycore.config.V3Profile;
 import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.event.JsonEventScheduler;
+import com.rdp.militarycore.integration.GameStagesBridge;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.world.EscalationTracker;
@@ -40,6 +42,7 @@ import java.nio.charset.StandardCharsets;
 
 public final class FactionCommand extends CommandBase {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_commands");
+    private static final String MISSION_STAGE_PREFIX = "rdp.military.mission.";
     private final FactionCore core;
 
     public FactionCommand(FactionCore core) {
@@ -215,7 +218,8 @@ public final class FactionCommand extends CommandBase {
                     : data.getReadError());
             send(sender, "Structure placement " + runtime.placementHealth());
             send(sender, "Core civilization " + runtime.civilizationHealth());
-            send(sender, "Legacy WarTech strikes, native machine operations and Wingman orders are disabled pending server proof.");
+            send(sender, "Legacy coordinate strikes, autonomous Wingman orders and native machine operations remain disabled. "
+                    + "Site-bound WarTech events require configured assets and verified evidence; live firing is unverified.");
             send(sender, "Harvest " + data.civilizationPhase("harvest") + ", Flood "
                     + data.civilizationPhase("flood") + ", terminal survivor status UNDETERMINED");
         } else {
@@ -330,7 +334,7 @@ public final class FactionCommand extends CommandBase {
         }
         if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {
             return getListOfStringsMatchingLastWord(args, "status", "survey", "list", "accept",
-                    "inspect", "report", "abandon");
+                    "inspect", "repair", "report", "abandon");
         }
         return Collections.emptyList();
     }
@@ -367,7 +371,8 @@ public final class FactionCommand extends CommandBase {
                 if (site != null && config != null) {
                     List<String> offers = new ArrayList<>();
                     for (String definition : config.missions.keySet()) {
-                        if (data.offersMission(id, site, config, definition, now)) {
+                        if (missionExecutorReady(runtime, definition)
+                                && data.offersMission(id, site, config, definition, now)) {
                             offers.add(definition);
                         }
                     }
@@ -381,6 +386,9 @@ public final class FactionCommand extends CommandBase {
                 if (site == null || config == null) {
                     throw new CommandException("Visit a registered site with a valid configuration");
                 }
+                if (!missionExecutorReady(runtime, args[2])) {
+                    throw new CommandException("The verified executor for this mission is unavailable");
+                }
                 runtime.submit(() -> data.acceptMission(id, site.id, config, args[2], now))
                         .whenComplete((mission, failure) -> send(sender, failure == null
                                 ? "Accepted " + mission.definition + ". Use /faction mission inspect at the site."
@@ -388,6 +396,15 @@ public final class FactionCommand extends CommandBase {
                 return;
             }
             if (args.length == 2) {
+                if ("repair".equals(args[1])) {
+                    if (site == null) throw new CommandException("Visit the assigned Old Factory site first");
+                    try {
+                        OldFactory.requestMissionRepair(player, site.id);
+                    } catch (IllegalArgumentException | IllegalStateException failure) {
+                        throw new CommandException("Mission repair rejected. " + failure.getMessage());
+                    }
+                    return;
+                }
                 MissionContract.Phase action;
                 switch (args[1]) {
                     case "inspect":
@@ -403,17 +420,46 @@ public final class FactionCommand extends CommandBase {
                         throw new WrongUsageException("/faction mission <list|accept|inspect|report|abandon>");
                 }
                 runtime.submit(() -> data.progressMission(id, site == null ? null : site.id, now, action))
-                        .whenComplete((mission, failure) -> send(sender, failure == null
-                                ? mission.definition + " " + mission.phase
-                                + (mission.phase == MissionContract.Phase.INSPECTED
-                                ? ". Use /faction mission report." : ".")
-                                : "Mission action rejected. " + failure.getMessage()));
+                        .whenComplete((mission, failure) -> {
+                            if (failure != null) {
+                                send(sender, "Mission action rejected. " + failure.getMessage());
+                                return;
+                            }
+                            if (mission.phase == MissionContract.Phase.COMPLETED) {
+                                String stage = MISSION_STAGE_PREFIX + mission.definition;
+                                if (!GameStagesBridge.grant(player, stage)) {
+                                    LOGGER.error("Military mission {} committed for player {}, but mirror stage {} "
+                                                    + "was not granted", mission.id, id, stage);
+                                    send(sender, mission.definition + " COMPLETED. The FTB Quests mirror was not "
+                                            + "updated; Military completion is saved.");
+                                    return;
+                                }
+                            }
+                            String response = mission.definition + " " + mission.phase;
+                            if (mission.phase == MissionContract.Phase.INSPECTED) {
+                                response += ". Use /faction mission report.";
+                            } else if (mission.phase == MissionContract.Phase.COMPLETED) {
+                                response += ". FTB Quests mirror updated.";
+                            } else {
+                                response += ".";
+                            }
+                            send(sender, response);
+                        }).exceptionally(callbackFailure -> {
+                            LOGGER.error("Military mission result callback failed for player {}", id, callbackFailure);
+                            send(sender, "Military mission state is saved, but its result or FTB mirror could not "
+                                    + "be reported. Check the server log.");
+                            return null;
+                        });
                 return;
             }
         } catch (IllegalArgumentException error) {
             throw new CommandException("Mission action rejected. " + error.getMessage());
         }
         throw new WrongUsageException("/faction mission accept <definition>");
+    }
+
+    private static boolean missionExecutorReady(SimulationRuntime runtime, String definition) {
+        return !"rpuc_facility_repair".equals(definition) || runtime.isRepairProviderVerified();
     }
 
     private void lifecycle(ICommandSender sender, String[] args) throws CommandException {

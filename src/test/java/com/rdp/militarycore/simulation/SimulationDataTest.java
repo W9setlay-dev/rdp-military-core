@@ -19,6 +19,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.UUID;
 
 import static org.junit.Assert.*;
@@ -215,11 +216,42 @@ public class SimulationDataTest {
         assertNotNull(notice);
         data = open();
         assertEquals("techguns:attackhelicopter", data.getAsset(asset).registryId);
-        assertEquals("rdp:rpuc", data.getAsset(asset).owner);
+        assertEquals("rdp:rduc", data.getAsset(asset).owner);
         assertEquals(player, data.getAsset(asset).operator);
         assertNull(data.getAsset(contract));
         assertNull(data.recordAccessNotice(site, player, SiteAction.USE_TILE, profile, 124L));
         assertEquals(OperationRecord.Phase.COMPLETED, data.getOperation(notice.id).phase);
+    }
+
+    @Test
+    public void verifiedVehicleEnrollmentPersistsProviderIdentityAndRejectsConflictingReplays() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        String providerClass = "com.norwood.mcheli.aircraft.MCH_EntityAircraft";
+        String providerHash = "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
+        assertTrue(data.bindVehicleAsset(asset, site, 0, "mcheli:test_aircraft", "recon",
+                player, providerClass, providerHash));
+
+        SimulationData reopened = open();
+        SimulationData.VehicleOrderRecord order = reopened.getVehicleOrder(asset);
+        assertNotNull(order);
+        assertEquals(providerClass, order.providerClass);
+        assertEquals(providerHash, order.providerSha256);
+        assertEquals(SimulationData.VehicleOrderState.ENROLLED, order.state);
+        assertNull(reopened.getActor(asset));
+        assertFalse(reopened.bindVehicleAsset(asset, site, 0, "mcheli:test_aircraft", "recon",
+                player, providerClass, providerHash));
+        try {
+            reopened.bindVehicleAsset(asset, site, 0, "mcheli:other_aircraft", "recon",
+                    player, providerClass, providerHash);
+            fail("Expected conflicting vehicle replay to be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("conflicting"));
+        }
+        assertTrue(reopened.observeAsset(asset, 0, SimulationData.AssetState.RETIRED));
+        SimulationData retired = open();
+        assertEquals(SimulationData.AssetState.RETIRED, retired.getAsset(asset).status);
+        assertEquals(SimulationData.VehicleOrderState.ENROLLED, retired.getVehicleOrder(asset).state);
     }
 
     @Test
@@ -276,7 +308,7 @@ public class SimulationDataTest {
         SimulationData settled = open();
         assertEquals(SimulationData.AssetState.ACTIVE, settled.getAsset(entity).status);
         assertEquals(revision, settled.getAsset(entity).deploymentRevision);
-        assertEquals("rdp:rpuc", settled.getAsset(entity).owner);
+        assertEquals("rdp:rduc", settled.getAsset(entity).owner);
     }
 
     @Test
@@ -450,6 +482,26 @@ public class SimulationDataTest {
         }
     }
 
+    @Test
+    public void recordsFloodOnlyCoreContractWithoutFabricatingHarvestOrRewindingRevision() throws IOException {
+        SimulationData data = open();
+        data.recordCivilizationPhases("DISSONANCE", 75, "DORMANT", 0);
+
+        data.recordFloodPhase("OMEN", 1);
+        data = open();
+        assertEquals("UNAVAILABLE", data.civilizationPhase("harvest"));
+        assertEquals("OMEN", data.civilizationPhase("flood"));
+        data.recordCivilizationPhases("AFTERMATH", 76, "CONVERGENCE", 2);
+        assertEquals("AFTERMATH", data.civilizationPhase("harvest"));
+
+        try {
+            data.recordFloodPhase("OMEN", 1);
+            fail("Expected older Flood revision to be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("CONVERGENCE", open().civilizationPhase("flood"));
+        }
+    }
+
     private SimulationData open() {
         return new SimulationData(file());
     }
@@ -527,6 +579,67 @@ public class SimulationDataTest {
         assertEquals(MissionContract.Phase.FAILED,
                 data.getMission(accepted.id).phase);
         assertEquals(0, data.getStanding(player, "rdp:rpuc").credits);
+    }
+
+    @Test
+    public void oldFactoryWorkOrderRequiresItsOperatorsVerifiedRepairReceipt() throws Exception {
+        Path profile = world.newFolder("work-order-profile").toPath();
+        ConfigSnapshot config = new V2ConfigLoader(profile).reload();
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF,
+                factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        data.completeContract(UUID.randomUUID(), player, site, "rdp:rpuc", 0, 15, 0, 0);
+
+        assertTrue(data.offersMission(player, data.getSite(site), config, "rpuc_facility_repair", 2));
+        for (String unsupported : Arrays.asList("rpuc_supply_delivery", "rpuc_anomaly_survey",
+                "rpuc_civilian_evacuation", "rpuc_vehicle_transfer")) {
+            assertFalse("Unsupported mission must stay unavailable: " + unsupported,
+                    data.offersMission(player, data.getSite(site), config, unsupported, 2));
+        }
+
+        MissionContract mission = data.acceptMission(player, site, config, "rpuc_facility_repair", 2);
+        data.progressMission(player, site, 3, MissionContract.Phase.INSPECTED);
+        data = open();
+        try {
+            data.progressMission(player, site, 4, MissionContract.Phase.COMPLETED);
+            fail("A work order without its repair receipt must not complete");
+        } catch (IllegalArgumentException expected) {
+            assertEquals(MissionContract.Phase.INSPECTED, data.currentMission(player).phase);
+        }
+
+        data.reserveFactoryRepair(site, player);
+        assertTrue(data.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, String.format("%064d", 9), true));
+        data = open();
+        assertEquals(MissionContract.Phase.COMPLETED,
+                data.progressMission(player, site, 5, MissionContract.Phase.COMPLETED).phase);
+        assertEquals(23, open().getStanding(player, "rdp:rpuc").reputation);
+        assertEquals(MissionContract.Phase.COMPLETED, open().getMission(mission.id).phase);
+    }
+
+    @Test
+    public void oldFactoryWorkOrderRejectsRepairReceiptOwnedByAnotherPlayer() throws Exception {
+        Path profile = world.newFolder("work-order-ownership-profile").toPath();
+        ConfigSnapshot config = new V2ConfigLoader(profile).reload();
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF,
+                factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        data.completeContract(UUID.randomUUID(), player, site, "rdp:rpuc", 0, 15, 0, 0);
+        MissionContract mission = data.acceptMission(player, site, config, "rpuc_facility_repair", 2);
+        data.progressMission(player, site, 3, MissionContract.Phase.INSPECTED);
+        data.reserveFactoryRepair(site, contract);
+        data.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, String.format("%064d", 10), true);
+
+        try {
+            open().progressMission(player, site, 4, MissionContract.Phase.COMPLETED);
+            fail("A different player's repair receipt must not complete the work order");
+        } catch (IllegalArgumentException expected) {
+            assertEquals(MissionContract.Phase.INSPECTED, open().getMission(mission.id).phase);
+            assertEquals(0, open().getStanding(player, "rdp:rpuc").credits);
+        }
     }
 
     @Test
@@ -683,6 +796,160 @@ public class SimulationDataTest {
         assertEquals(1, reopened.localAccessIntel(asset, player, 1050).size());
         assertTrue(reopened.permittedAccessIntel(asset, player, 1050).isEmpty());
         assertTrue(reopened.permittedAccessIntel(site, contract, 1050).isEmpty());
+    }
+
+    @Test
+    public void verifiedRestrictedAccessDeduplicatesByPlayerAndActionAndPersistsReputationStages() throws IOException {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        V3Profile profile = shortNoticeProfile();
+
+        OperationRecord first = data.recordAccessNotice(site, player, SiteAction.USE_TILE,
+                null, true, profile, 1000);
+        assertNotNull(first);
+        assertEquals(-5, data.getStanding(player, "rdp:rpuc").reputation);
+        Path changedPolicyFile = world.newFile("changed-policy.json").toPath();
+        Files.write(changedPolicyFile, ("{\"schema_version\":3,\"profile\":\"changed-policy\","
+                + "\"notice_cooldown_ticks\":200,\"notice_lifetime_ticks\":100}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        V3Profile changedPolicy = V3Profile.load(changedPolicyFile);
+        assertNull(data.recordAccessNotice(site, player, SiteAction.USE_TILE,
+                null, true, changedPolicy, 1001));
+        assertNotNull(data.recordAccessNotice(site, contract, SiteAction.USE_TILE,
+                null, true, profile, 1001));
+        assertNotNull(data.recordAccessNotice(site, player, SiteAction.BREAK_BLOCK,
+                null, true, profile, 1001));
+        assertEquals(-10, data.getStanding(player, "rdp:rpuc").reputation);
+
+        OperationRecord nonPermitDenial = data.recordAccessNotice(site, player, SiteAction.USE_TILE,
+                null, false, profile, 1001);
+        assertNotNull(nonPermitDenial);
+        assertEquals(-10, data.getStanding(player, "rdp:rpuc").reputation);
+        SimulationData reopened = open();
+        assertEquals(-10, reopened.getStanding(player, "rdp:rpuc").reputation);
+        assertEquals(2, reopened.getPlayerIncidents(player, "rdp:rpuc").size());
+        assertEquals(1, reopened.getPlayerIncidents(contract, "rdp:rpuc").size());
+        assertEquals(first.id, reopened.getPlayerIncident(first.id).id);
+        assertEquals(profile.revision, reopened.getPlayerIncident(first.id).policyRevision);
+        assertNull(reopened.getPlayerIncident(nonPermitDenial.id));
+        assertEquals(V3Profile.PlayerEscalation.NONE, profile.sites.escalationFor(-19));
+        assertEquals(V3Profile.PlayerEscalation.WATCH, profile.sites.escalationFor(-20));
+        assertEquals(V3Profile.PlayerEscalation.HOSTILE, profile.sites.escalationFor(-50));
+        assertEquals(V3Profile.PlayerEscalation.WAR, profile.sites.escalationFor(-80));
+        assertTrue(profile.sites.playerAccessIncidents);
+    }
+
+    @Test
+    public void profileCanDisableAccessEscalationAndConfigureThresholds() throws IOException {
+        Path profileFile = world.newFile("custom-escalation.json").toPath();
+        Files.write(profileFile, ("{\"schema_version\":3,\"profile\":\"custom-escalation\","
+                + "\"notice_cooldown_ticks\":200,\"notice_lifetime_ticks\":100,\"sites\":{"
+                + "\"player_access_incidents\":false,\"access_incident_reputation_penalty\":-8,"
+                + "\"escalation_watch_reputation\":-10,\"escalation_hostile_reputation\":-30,"
+                + "\"escalation_war_reputation\":-70}}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        V3Profile profile = V3Profile.load(profileFile);
+        assertFalse(profile.sites.playerAccessIncidents);
+        assertEquals(V3Profile.PlayerEscalation.WATCH, profile.sites.escalationFor(-10));
+        assertEquals(V3Profile.PlayerEscalation.HOSTILE, profile.sites.escalationFor(-30));
+        assertEquals(V3Profile.PlayerEscalation.WAR, profile.sites.escalationFor(-70));
+
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        assertNotNull(data.recordAccessNotice(site, player, SiteAction.USE_TILE,
+                null, true, profile, 1000));
+        assertEquals(0, data.getStanding(player, "rdp:rpuc").reputation);
+        assertTrue(open().getPlayerIncidents(player, "rdp:rpuc").isEmpty());
+
+        Files.write(profileFile, ("{\"schema_version\":3,\"profile\":\"custom-escalation\","
+                + "\"notice_cooldown_ticks\":200,\"notice_lifetime_ticks\":100,\"sites\":{"
+                + "\"escalation_watch_reputation\":-30,\"escalation_hostile_reputation\":-20,"
+                + "\"escalation_war_reputation\":-70}}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        try {
+            V3Profile.load(profileFile);
+            fail("Expected escalation threshold order to be validated");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("thresholds"));
+        }
+    }
+
+    @Test
+    public void balancedPostHarvestProfileConfiguresStagedAccessEscalation() throws IOException {
+        V3Profile profile = V3Profile.load(java.nio.file.Paths.get(
+                "config", "v3-profiles", "balanced-post-harvest.json"));
+
+        assertNotNull(profile);
+        assertTrue(profile.sites.playerAccessIncidents);
+        assertEquals(-5, profile.sites.accessIncidentReputationPenalty);
+        assertEquals(V3Profile.PlayerEscalation.WATCH, profile.sites.escalationFor(-20));
+        assertEquals(V3Profile.PlayerEscalation.HOSTILE, profile.sites.escalationFor(-50));
+        assertEquals(V3Profile.PlayerEscalation.WAR, profile.sites.escalationFor(-80));
+        assertTrue(profile.sites.nativeDefense);
+        assertFalse(profile.sites.nuclearEscalation);
+    }
+
+    @Test
+    public void unauthorizedSiteEntryIsBoundedToCapturedSiteOwnerAndPersistsPosition() throws IOException {
+        SimulationData data = open();
+        SimulationData.Site home = site(site, 0);
+        data.registerSite(home);
+        V3Profile profile = shortNoticeProfile();
+        BlockPos entered = new BlockPos(0, 64, 0);
+
+        assertNull(data.recordUnauthorizedEntry(player, site, 1, home.owner, entered, profile, 1000));
+        assertNull(data.recordUnauthorizedEntry(player, site, 0, "rdp:chaos_insurgency",
+                entered, profile, 1000));
+        PlayerIncident incident = data.recordUnauthorizedEntry(player, site, 0, home.owner,
+                entered, profile, 1000);
+        assertNotNull(incident);
+        assertEquals(PlayerIncident.Kind.UNAUTHORIZED_ENTRY, incident.kind);
+        assertEquals(SiteAction.ENTER_SITE, incident.action);
+        assertEquals(entered, incident.position);
+        assertEquals(-5, data.getStanding(player, home.owner).reputation);
+        assertNull(data.recordUnauthorizedEntry(player, site, 0, home.owner, entered, profile, 1001));
+        try {
+            data.recordUnauthorizedEntry(contract, site, 0, home.owner,
+                    new BlockPos(1000, 64, 1000), profile, 1001);
+            fail("Expected an entry position outside registered site bounds to be rejected");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("inside"));
+        }
+
+        SimulationData reopened = open();
+        PlayerIncident saved = reopened.getPlayerIncident(incident.id);
+        assertNotNull(saved);
+        assertEquals(entered, saved.position);
+        assertEquals(profile.revision, saved.policyRevision);
+        assertEquals(1, reopened.getPlayerIncidents(player, home.owner).size());
+        assertEquals(-5, reopened.getStanding(player, home.owner).reputation);
+    }
+
+    @Test
+    public void unauthorizedResourceExtractionPersistsAndDeduplicatesWithinTheConfiguredWindow()
+            throws IOException {
+        SimulationData data = open();
+        SimulationData.Site home = site(site, 0);
+        data.registerSite(home);
+        V3Profile profile = shortNoticeProfile();
+        BlockPos extracted = new BlockPos(-1, 64, -1);
+
+        assertNull(data.recordUnauthorizedExtraction(player, site, 1, extracted, profile, 1000));
+        PlayerIncident incident = data.recordUnauthorizedExtraction(player, site, 0, extracted, profile, 1000);
+        assertNotNull(incident);
+        assertEquals(PlayerIncident.Kind.UNAUTHORIZED_EXTRACTION, incident.kind);
+        assertEquals(SiteAction.EXTRACT_RESOURCE, incident.action);
+        assertEquals(extracted, incident.position);
+        assertEquals(-5, data.getStanding(player, home.owner).reputation);
+        assertNull(data.recordUnauthorizedExtraction(player, site, 0, extracted, profile, 1001));
+
+        SimulationData reopened = open();
+        PlayerIncident saved = reopened.getPlayerIncident(incident.id);
+        assertNotNull(saved);
+        assertEquals(PlayerIncident.Kind.UNAUTHORIZED_EXTRACTION, saved.kind);
+        assertEquals(extracted, saved.position);
+        assertEquals(1, reopened.getPlayerIncidents(player, home.owner).size());
+        assertEquals(-5, reopened.getStanding(player, home.owner).reputation);
     }
 
     @Test

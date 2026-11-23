@@ -27,4 +27,4 @@
 **Not prepared / not claimed:** a compiled Java 8 Forge mod, native actor/vehicle AI, native WarTech event activation, actual structure templates, in-world integration logs or live RDP-V3-Lab setup. The project source and installed dependency JARs were not available in this environment.
 
 ## Version and ownership caution
-Public 2026 project descriptions are research leads, not runtime proof. Exact source/JAR hash/bytecode/in-world evidence takes precedence. The user has alternated RPUC and RDUC naming; the reference config uses `rpuc` with `rduc` alias solely for continuity. The agent must confirm the actual canonical identity from source and V3 design before migration.
+Public project descriptions are research leads, not runtime proof. Exact source/JAR hash/bytecode/in-world evidence takes precedence. RDUC (`rdp:rduc`) is the canonical Military identity; legacy `rpuc` faction values are accepted as aliases for existing saves. Stable `rpuc_*` mission and facility keys are not faction IDs and remain unchanged.

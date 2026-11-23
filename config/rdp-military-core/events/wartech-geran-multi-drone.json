@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "wartech-geran-multi-drone",
+  "enabled": true,
+  "triggerPhase": "flood:INUNDATION",
+  "dimension": 0,
+  "delayTicks": 360,
+  "durationTicks": 0,
+  "spawnType": "WARTECH_MULTI_DRONE_STRIKE",
+  "variant": "GERAN5",
+  "spawnOrigin": { "x": 0.0, "y": 96.0, "z": 0.0 },
+  "faction": "rdp:rduc",
+  "target": {
+    "mode": "PLAYER_NEAREST",
+    "searchCenter": { "x": 0.0, "y": 64.0, "z": 0.0 },
+    "radius": 384.0
+  },
+  "escalationTrigger": {
+    "mode": "HOSTILE_FACTION_RECON",
+    "sourceFaction": "rdp:rduc",
+    "maxContactAgeTicks": 6000
+  }
+}

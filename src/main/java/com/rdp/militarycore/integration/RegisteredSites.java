@@ -4,15 +4,24 @@ import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.config.V3Profile.SiteSettings;
+import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import com.rdp.militarycore.integration.RecurrentComplexProvider.Placement;
 import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.MilitaryResourceData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.DamageSource;
+import net.minecraft.util.EntityDamageSource;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.storage.MapStorage;
@@ -31,17 +40,21 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Connects RC-owned placement records to Military ownership and campaign bindings. */
 public final class RegisteredSites {
     private static final Logger LOG = LogManager.getLogger("rdp_military_registered_sites");
+    private static final long CIVILIAN_SELF_DEFENSE_TICKS = 200;
+    private static final int MAX_CIVILIAN_AGGRESSORS = 4096;
     private final SimulationRuntime runtime;
     private final Path path;
     private final SiteDeployment deployment;
@@ -50,7 +63,13 @@ public final class RegisteredSites {
     private final Map<WorldServer, LinkedHashSet<ChunkPos>> discovery = new HashMap<>();
     private final Map<WorldServer, Iterator<net.minecraft.world.chunk.Chunk>> scans = new HashMap<>();
     private final Map<WorldServer, LinkedHashMap<UUID, Placement>> naturalSites = new HashMap<>();
+    private final LinkedHashMap<UUID, TechgunsPlacement> pendingTechguns = new LinkedHashMap<>();
+    private final LinkedHashMap<UUID, AggressorReceipt> civilianAggressors = new LinkedHashMap<>();
+    private final Set<UUID> techgunsInFlight = new HashSet<>();
+    private final Set<String> resourceConfigurationFailures = new HashSet<>();
+    private final Map<UUID, Long> techgunsRetryAfter = new HashMap<>();
     private final Map<String, int[]> sizes = new HashMap<>();
+    private Map<String, ConfigSnapshot.StructureBinding> structureBindings = java.util.Collections.emptyMap();
     private SiteSettings settings = SiteSettings.DEFAULTS;
     private RcSiteConfig config = new RcSiteConfig();
     private RecurrentComplexProvider provider;
@@ -66,6 +85,77 @@ public final class RegisteredSites {
 
     public String status() {
         return deployment.status().isEmpty() ? status : status + "; " + deployment.status();
+    }
+
+    public Vec3d resolveAirDefenseNetworkOrigin(WorldServer world, Vec3d target, String faction) {
+        if (world == null || world.isRemote || target == null || faction == null
+                || !FactionIds.RDUC.equals(faction) || !runtime.isLoaded()
+                || runtime.data().getReadError() != null || runtime.data().requiresMigration()) {
+            return null;
+        }
+        int dimension = world.provider.getDimension();
+        Set<String> archetypes = new HashSet<>();
+        for (RcSiteConfig.Site mapping : config.sites.values()) {
+            if (mapping.defense != null && faction.equals(mapping.faction)
+                    && mapping.dimensions.contains(dimension)) {
+                archetypes.add(mapping.archetype);
+            }
+        }
+        if (archetypes.isEmpty()) return null;
+
+        List<SimulationData.Site> candidates = new ArrayList<>();
+        for (SimulationData.Site site : runtime.data().getSites()) {
+            if (!faction.equals(site.owner) || site.bounds.dimension != dimension
+                    || !archetypes.contains(site.archetype) || !runtime.data().canUseSite(site.id)
+                    || site.bounds.min.getY() >= site.bounds.max.getY()) {
+                continue;
+            }
+            BlockPos origin = airDefenseSiteOrigin(site.bounds);
+            if (world.isBlockLoaded(origin) && world.getWorldBorder().contains(origin)) {
+                candidates.add(site);
+            }
+        }
+        SimulationData.Site site = nearestConfiguredDefenseSite(candidates, archetypes, faction,
+                dimension, target);
+        if (site == null) return null;
+        BlockPos origin = airDefenseSiteOrigin(site.bounds);
+        return new Vec3d(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+    }
+
+    static SimulationData.Site nearestConfiguredDefenseSite(List<SimulationData.Site> sites,
+                                                             Set<String> archetypes,
+                                                             String faction, int dimension,
+                                                             Vec3d target) {
+        SimulationData.Site nearest = null;
+        double nearestDistance = Double.POSITIVE_INFINITY;
+        for (SimulationData.Site site : sites) {
+            if (!faction.equals(site.owner) || site.bounds.dimension != dimension
+                    || !archetypes.contains(site.archetype)) {
+                continue;
+            }
+            BlockPos origin = airDefenseSiteOrigin(site.bounds);
+            double distance = target.squareDistanceTo(origin.getX() + 0.5D, origin.getY(),
+                    origin.getZ() + 0.5D);
+            if (distance < nearestDistance || distance == nearestDistance
+                    && (nearest == null || site.id.toString().compareTo(nearest.id.toString()) < 0)) {
+                nearest = site;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
+    private static BlockPos airDefenseSiteOrigin(SiteBounds bounds) {
+        return new BlockPos(
+                bounds.min.getX() + (bounds.max.getX() - bounds.min.getX()) / 2,
+                bounds.min.getY() + 1,
+                bounds.min.getZ() + (bounds.max.getZ() - bounds.min.getZ()) / 2);
+    }
+
+    public boolean fireAssignedArtillery(WorldServer world, String faction, String variant,
+                                         net.minecraft.util.math.Vec3d target)
+            throws ReflectiveOperationException {
+        return deployment.fireAssignedArtillery(world, faction, variant, target);
     }
 
     public String launch(WorldServer world, String site, String event,
@@ -85,19 +175,137 @@ public final class RegisteredSites {
     }
 
     public boolean permitsTroopTarget(net.minecraft.entity.Entity troop, net.minecraft.entity.Entity target) {
-        if (!troop.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE)) return true;
+        boolean siteBound = troop.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE);
         SimulationData.Asset actor = runtime.activeAsset(troop);
-        if (actor == null || !runtime.data().canUseSite(actor.siteId)
-                || !actor.owner.equals(runtime.data().getSite(actor.siteId).owner)) return false;
+        boolean enrolledCustomNpc = actor != null && "customnpcs:customnpc".equals(actor.registryId)
+                && runtime.isVerifiedCustomNpc(troop);
+        if (!siteBound && !enrolledCustomNpc) return true;
         if (target == null) return false;
+        SimulationData.Site site = actor == null ? null : runtime.data().getSite(actor.siteId);
+        boolean operating = actor != null && site != null && runtime.data().canUseSite(site.id)
+                && actor.owner.equals(site.owner);
+        boolean actorAtHome = operating && troop.dimension == site.bounds.dimension
+                && site.bounds.contains(troop.getPosition());
+        boolean civilianActor = enrolledCustomNpc && isCivilian(actor);
+        SimulationData.Asset targetAsset = runtime.activeAsset(target);
+        boolean civilianTarget = "rdp:civilian_settlements".equals(SiteOperations.faction(FactionCore.INSTANCE, target))
+                || targetAsset != null && "customnpcs:customnpc".equals(targetAsset.registryId)
+                && isCivilian(targetAsset);
+        boolean checkpointAuthorized = enrolledCustomNpc && runtime.hasAuthorizedCombatTarget(actor.id, target);
         String targetFaction = SiteOperations.faction(FactionCore.INSTANCE, target);
-        if (targetFaction != null) return FactionCore.INSTANCE.areHostile(actor.owner, targetFaction);
-        // Retain Techguns' native filters for wild mobs; factionless players are neutral.
-        return !(target instanceof net.minecraft.entity.player.EntityPlayer);
+        boolean hostile = actor != null && targetFaction != null
+                && FactionCore.INSTANCE.areHostile(actor.owner, targetFaction);
+        boolean playerTarget = target instanceof EntityPlayer;
+        boolean localHostile = actorAtHome && !civilianActor && hostile && targetFaction != null
+                && target != troop && target.world == troop.world
+                && site.bounds.dimension == target.dimension && site.bounds.contains(target.getPosition());
+        boolean selfDefense = civilianActor && actorAtHome && isRecentCivilianAggressor(actor.id, troop, target);
+        if (civilianTarget && !civilianActor) return false;
+        if (enrolledCustomNpc) {
+            return permitsCustomNpcTarget(checkpointAuthorized, operating, actorAtHome,
+                    localHostile, playerTarget, targetFaction != null, hostile, civilianTarget,
+                    civilianActor, selfDefense);
+        }
+        return permitsManagedCombatTarget(operating, playerTarget, targetFaction != null, hostile);
+    }
+
+    static boolean permitsCustomNpcTarget(boolean authorizedCheckpoint, boolean operating, boolean actorAtHome,
+                                          boolean localHostile, boolean playerTarget, boolean factionKnown, boolean hostile,
+                                          boolean civilianTarget, boolean civilianActor, boolean selfDefense) {
+        if (civilianTarget && !civilianActor) return false;
+        if (civilianActor) return operating && actorAtHome && selfDefense && !civilianTarget;
+        if (!factionKnown || !hostile) return false;
+        return authorizedCheckpoint || localHostile;
+    }
+
+    private static boolean isCivilian(SimulationData.Asset asset) {
+        return "civilian".equals(asset.role) || "rdp:civilian_settlements".equals(asset.owner);
+    }
+
+    private boolean isRecentCivilianAggressor(UUID actor, Entity defender, Entity target) {
+        AggressorReceipt receipt = civilianAggressors.get(actor);
+        if (receipt == null) return false;
+        long now = target.world.getTotalWorldTime();
+        if (now >= receipt.expiresAt || target.isDead || target.world != defender.world
+                || !receipt.aggressor.equals(target.getUniqueID()) || receipt.dimension != target.dimension) {
+            civilianAggressors.remove(actor);
+            return false;
+        }
+        return true;
+    }
+
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
+    public void observeCivilianAggression(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+        EntityLivingBase victim = event.getEntityLiving();
+        Entity source = event.getSource().getTrueSource();
+        DamageSource damage = event.getSource();
+        if (event.isCanceled() || source == null || source == victim || source.isDead
+                || !(source instanceof EntityLivingBase) || !(damage.getClass() == EntityDamageSource.class)
+                || damage.getImmediateSource() != source || victim.world.isRemote
+                || !(victim.world instanceof WorldServer)
+                || !((WorldServer) victim.world).getMinecraftServer().isCallingFromMinecraftThread()) return;
+
+        SimulationData.Asset asset = runtime.activeAsset(victim);
+        if (asset == null || !"customnpcs:customnpc".equals(asset.registryId) || !isCivilian(asset)
+                || !runtime.isVerifiedCustomNpc(victim)) return;
+        SimulationData.Site site = runtime.data().getSite(asset.siteId);
+        if (site == null || !runtime.data().canUseSite(site.id) || !asset.owner.equals(site.owner)
+                || site.bounds.dimension != victim.dimension || !site.bounds.contains(victim.getPosition())) return;
+
+        long expiresAt = victim.world.getTotalWorldTime() + CIVILIAN_SELF_DEFENSE_TICKS;
+        civilianAggressors.put(asset.id, new AggressorReceipt(source.getUniqueID(), source.dimension, expiresAt));
+        if (victim instanceof EntityLiving) {
+            ((EntityLiving) victim).setAttackTarget((EntityLivingBase) source);
+        }
+        if (civilianAggressors.size() > MAX_CIVILIAN_AGGRESSORS) {
+            Iterator<UUID> entries = civilianAggressors.keySet().iterator();
+            if (entries.hasNext()) {
+                entries.next();
+                entries.remove();
+            }
+        }
+    }
+
+    private static final class AggressorReceipt {
+        final UUID aggressor;
+        final int dimension;
+        final long expiresAt;
+
+        AggressorReceipt(UUID aggressor, int dimension, long expiresAt) {
+            this.aggressor = aggressor;
+            this.dimension = dimension;
+            this.expiresAt = expiresAt;
+        }
+    }
+
+    static boolean permitsManagedCombatTarget(boolean operating, boolean playerTarget,
+                                              boolean factionKnown, boolean hostile) {
+        return operating && (factionKnown ? hostile : !playerTarget);
     }
 
     public boolean permitsInterception(net.minecraft.entity.Entity launcher, net.minecraft.entity.Entity target) {
         return operations.permits(launcher, target);
+    }
+
+    @SubscribeEvent
+    public void onTechgunsStructurePlaced(TechgunsStructurePlacedEvent event) {
+        if (!(event.world instanceof WorldServer) || event.bounds.dimension != 0) return;
+        net.minecraft.server.MinecraftServer server = event.world.getMinecraftServer();
+        if (server == null) return;
+        if (!server.isCallingFromMinecraftThread()) {
+            server.addScheduledTask(() -> onTechgunsStructurePlaced(event));
+            return;
+        }
+        if (!structureBindings.containsKey(event.structure)) return;
+        UUID id = uuid("techguns:" + event.structure + ":" + event.bounds.dimension + ":"
+                + event.bounds.min + ":" + event.bounds.max);
+        if (runtime.data().getSite(id) != null || pendingTechguns.containsKey(id)) return;
+        if (pendingTechguns.size() >= 512) {
+            status = "Techguns native structure claim queue full; placement was not auto-claimed";
+            LOG.error("{} at {} in dimension {}", status, event.bounds.min, event.bounds.dimension);
+            return;
+        }
+        pendingTechguns.put(id, new TechgunsPlacement(id, event.structure, event.bounds));
     }
 
     public void configure(ConfigSnapshot factions, AiDirectorConfig ai, SiteSettings settings,
@@ -170,6 +378,11 @@ public final class RegisteredSites {
             candidate.campaign.values().retainAll(enabled.values());
             this.settings = settings;
             config = candidate;
+            Map<String, ConfigSnapshot.StructureBinding> nativeStructures = new HashMap<>();
+            for (ConfigSnapshot.StructureBinding binding : factions.structures.values()) {
+                nativeStructures.put(binding.templateId, binding);
+            }
+            structureBindings = java.util.Collections.unmodifiableMap(nativeStructures);
             discovery.clear();
             provider = rc;
             sizes.clear();
@@ -179,7 +392,9 @@ public final class RegisteredSites {
             operations.clear();
             nuclear.clear();
             deployment.clear();
-            status = "RC site mappings " + accepted.size() + ", diagnostics " + candidate.errors.size();
+            resourceConfigurationFailures.clear();
+            status = "RC site mappings " + accepted.size() + ", Techguns ownership mappings "
+                    + structureBindings.size() + ", diagnostics " + candidate.errors.size();
         }
     }
 
@@ -309,6 +524,14 @@ public final class RegisteredSites {
         }
     }
 
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.HIGHEST)
+    public void troopAttack(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+        net.minecraft.entity.Entity source = event.getSource().getTrueSource();
+        if (source != null && !source.world.isRemote && !permitsTroopTarget(source, event.getEntityLiving())) {
+            event.setCanceled(true);
+        }
+    }
+
     @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
     public void terrainDamage(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
         if (provider == null || !runtime.isLoaded() || event.isCanceled()
@@ -347,7 +570,9 @@ public final class RegisteredSites {
     }
 
     public void tick(WorldServer world) {
-        if (provider == null || runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
+        if (runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
+        processPendingTechguns(world);
+        if (provider == null) return;
         try {
             operations.prune(world);
             nuclear.prune(world);
@@ -381,6 +606,7 @@ public final class RegisteredSites {
                     if (runtime.isWritePending()) return;
                 }
             }
+
             LinkedHashSet<ChunkPos> queue = discovery.computeIfAbsent(world, ignored -> new LinkedHashSet<>());
             if (queue.isEmpty() && world.getTotalWorldTime() % 20 == 0) {
                 Iterator<net.minecraft.world.chunk.Chunk> scan = scans.get(world);
@@ -423,15 +649,103 @@ public final class RegisteredSites {
         }
     }
 
+    private void processPendingTechguns(WorldServer world) {
+        if (runtime.isWritePending()) return;
+        Iterator<Map.Entry<UUID, TechgunsPlacement>> iterator = pendingTechguns.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, TechgunsPlacement> entry = iterator.next();
+            TechgunsPlacement placement = entry.getValue();
+            if (placement.bounds.dimension != world.provider.getDimension()) continue;
+            ConfigSnapshot.StructureBinding mapping = structureBindings.get(placement.structure);
+            if (mapping == null || runtime.data().getSite(placement.id) != null) {
+                iterator.remove();
+                techgunsRetryAfter.remove(placement.id);
+                return;
+            }
+            if (techgunsInFlight.contains(placement.id)
+                    || techgunsRetryAfter.getOrDefault(placement.id, 0L) > world.getTotalWorldTime()) continue;
+            SiteBounds bounds;
+            try {
+                bounds = expand(placement.bounds, mapping.claimPaddingBlocks);
+            } catch (IllegalArgumentException invalidBounds) {
+                iterator.remove();
+                status = "Techguns ownership bounds invalid for " + placement.structure + ": "
+                        + invalidBounds.getMessage();
+                LOG.warn(status, invalidBounds);
+                return;
+            }
+            if (conflict(world, bounds)) {
+                iterator.remove();
+                techgunsRetryAfter.remove(placement.id);
+                status = "Techguns ownership conflict for " + placement.structure + " at " + bounds.min;
+                LOG.warn(status);
+                return;
+            }
+            SimulationData.Site site = new SimulationData.Site(placement.id, bounds, mapping.siteArchetype,
+                    "rdp:" + mapping.ownerFaction, 0);
+            BlockPos center = new BlockPos(bounds.min.getX() + (bounds.max.getX() - bounds.min.getX()) / 2,
+                    bounds.min.getY() + (bounds.max.getY() - bounds.min.getY()) / 2,
+                    bounds.min.getZ() + (bounds.max.getZ() - bounds.min.getZ()) / 2);
+            techgunsInFlight.add(placement.id);
+            runtime.submit(() -> runtime.data().registerAuthoredSite(site,
+                    "rdp.site.techguns_" + placement.structure.toLowerCase(java.util.Locale.ROOT),
+                    SimulationData.ZoneKind.PERIMETER, center)).whenComplete((result, failure) -> {
+                techgunsInFlight.remove(placement.id);
+                if (failure != null) {
+                    techgunsRetryAfter.put(placement.id, world.getTotalWorldTime() + 200);
+                    status = "Techguns ownership failed for " + placement.structure + ": " + failure.getMessage();
+                    LOG.error(status, failure);
+                } else {
+                    pendingTechguns.remove(placement.id);
+                    techgunsRetryAfter.remove(placement.id);
+                    status = "Techguns " + placement.structure + " claimed by " + site.owner + " " + result;
+                    LOG.info(status);
+                }
+            });
+            return;
+        }
+    }
+
+    private static SiteBounds expand(SiteBounds bounds, int padding) {
+        if (padding == 0) return bounds;
+        return new SiteBounds(bounds.dimension,
+                bounds.min.add(-padding, -padding, -padding),
+                bounds.max.add(padding, padding, padding));
+    }
+
     private void process(WorldServer world, Placement placement, RcSiteConfig.Site mapping, UUID id)
             throws ReflectiveOperationException {
         SimulationData.Site site = runtime.data().getSite(id);
         if (site != null && placement.complete && mapping != null && site.owner.equals(mapping.faction)
                 && runtime.data().canUseSite(id) && loaded(world, placement.bounds)) {
+            ensureResourceAccounts(mapping, id, world.getTotalWorldTime());
             int[] size = sizes.get(mapping.id);
             if (settings.nuclearEscalation) nuclear.track(world, provider, placement, mapping, size, site);
             operations.tick(world, provider, placement, mapping, size, site);
             deployment.tick(world, provider, placement, mapping, size, site);
+        }
+    }
+
+    private void ensureResourceAccounts(RcSiteConfig.Site mapping, UUID site, long now) {
+        if (mapping.abstractResources.isEmpty()) return;
+        for (RcSiteConfig.ResourceField field : mapping.abstractResources) {
+            String failureKey = site + "/" + field.resource;
+            if (resourceConfigurationFailures.contains(failureKey)) continue;
+            try {
+                MilitaryResourceData.RegistrationResult result =
+                        runtime.resources().registerAccount(site, field.resource, field.initialReserve,
+                                field.capacity, field.unitsPerInterval, field.intervalTicks, now, runtime.data());
+                if (result == MilitaryResourceData.RegistrationResult.CAPACITY) {
+                    throw new IllegalStateException("Military resource account capacity reached");
+                }
+                if (result == MilitaryResourceData.RegistrationResult.CREATED) {
+                    LOG.info("Registered finite abstract resource {} at site {}", field.resource, site);
+                }
+            } catch (IllegalArgumentException | IllegalStateException failure) {
+                resourceConfigurationFailures.add(failureKey);
+                LOG.error("Could not register abstract resource {} at site {}: {}",
+                        field.resource, site, failure.getMessage(), failure);
+            }
         }
     }
 
@@ -527,18 +841,23 @@ public final class RegisteredSites {
         }
 
         void flush(WorldServer world) {
+            if (!isDirty()) return;
             WorldServer overworld = world.getMinecraftServer().getWorld(0);
             overworld.getPerWorldStorage().saveAllData();
             File saved = overworld.getSaveHandler().getMapFileFromName(ID);
             try {
-                if (saved != null && saved.isFile()) {
-                    NBTTagCompound durable = CompressedStreamTools.readCompressed(new java.io.FileInputStream(saved));
+                if (saved == null || !saved.isFile()) {
+                    throw new IOException("Saved RC journal file is missing");
+                }
+                try (java.io.FileInputStream input = new java.io.FileInputStream(saved)) {
+                    NBTTagCompound durable = CompressedStreamTools.readCompressed(input);
                     if (writeToNBT(new NBTTagCompound()).equals(durable.getCompoundTag("data"))) return;
                 }
                 throw new IOException("Saved data differs from the current journal");
             } catch (IOException failure) {
                 throw new IllegalStateException("Could not confirm the persisted RC journal", failure);
             }
+
         }
 
         boolean uses(UUID id) {
@@ -562,8 +881,30 @@ public final class RegisteredSites {
         }
 
         @Override public void readFromNBT(NBTTagCompound tag) {
+            if ((tag.hasKey("Bindings") && !tag.hasKey("Bindings", 10))
+                    || (tag.hasKey("Operations") && !tag.hasKey("Operations", 10))) {
+                throw new IllegalArgumentException("RC journal fields must be compound tags");
+            }
+            boolean legacy = !tag.hasKey("Bindings") || !tag.hasKey("Operations");
             bindings = tag.getCompoundTag("Bindings");
             operations = tag.getCompoundTag("Operations");
+            boolean normalizedFaction = false;
+            for (String key : new HashSet<>(bindings.getKeySet())) {
+                if (!bindings.hasKey(key, 10)) continue;
+                NBTTagCompound binding = bindings.getCompoundTag(key);
+                if (binding.hasKey("Faction")) {
+                    if (!binding.hasKey("Faction", 8)) {
+                        throw new IllegalArgumentException("RC binding faction must be a string");
+                    }
+                    String persisted = binding.getString("Faction");
+                    String canonical = FactionIds.requireValid(persisted);
+                    if (!persisted.equals(canonical)) {
+                        binding.setString("Faction", canonical);
+                        normalizedFaction = true;
+                    }
+                }
+            }
+            if (legacy || normalizedFaction) markDirty();
         }
 
         @Override public NBTTagCompound writeToNBT(NBTTagCompound tag) {
@@ -575,6 +916,18 @@ public final class RegisteredSites {
 
     public static RegisteredSites current() {
         return FactionCore.INSTANCE.getSimulation().registeredSites();
+    }
+
+    private static final class TechgunsPlacement {
+        final UUID id;
+        final String structure;
+        final SiteBounds bounds;
+
+        TechgunsPlacement(UUID id, String structure, SiteBounds bounds) {
+            this.id = id;
+            this.structure = structure;
+            this.bounds = bounds;
+        }
     }
 }
 

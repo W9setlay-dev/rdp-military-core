@@ -1,12 +1,18 @@
 # LOCAL CODING AGENT — NEXT EXECUTION MISSION: RDP Military Core V3 / Living World AI
 
+This prompt is superseded in scope by
+`docs/COMPLETE_WAR_POLITICS_MILITARY_EXECUTION_PROMPT.md` and the up-to-date
+`docs/UP_TO_DATE_MILITARY_BASELINE_AUDIT.md`. Use the new files for complete
+war/politics/industrial/long-range implementation; use this prompt for the
+living-world AI gate detail.
+
 ## Primary mission
 Work directly in the REAL `rdp-military-core` repository, RDP companion repositories when explicitly required, and an isolated clone of the physical `D:/ElyPrismLauncher/instances/RDP-V3-Lab`. Load this `SKILL.md` and the baseline `rdp-military-core-v3` skill before taking any action. Implement, build and verify persistent AI groups, living faction autonomy and true owner-mod integrations. Treat this as a production coding mission. Do not stop after producing Markdown or changing JSON. Do not use historical file names or internet documentation as native API evidence. Maintain the current version baseline until compatibility evidence requires a change, and never upgrade the live instance speculatively.
 
 ## Hard invariants
 - Preserve all dirty work and original saves, including previous V2 receipt changes. Use Git worktrees and physically separate instance copy. Confirm Windows junction target and hashes. No destructive `git reset`, `git clean`, global mod upgrades or live profile edits.
 - One server-authoritative faction/member identity; local NPC task assignment must not override the actual native mod's world/entity ownership. Vanilla Forge cancellation is not assumed sufficient for forced spawns.
-- No blanket registration of `techguns:armysoldier` or other native classes into RPUC or parasites. Unowned natural entities stay unowned unless specific audited provenance exists.
+- No blanket registration of `techguns:armysoldier` or other native classes into RDUC or parasites. Unowned natural entities stay unowned unless specific audited provenance exists.
 - Never assert functioning McHeliCE AI flight, WarTech native event, CustomNPC script or HBM machine transaction without bytecode + actual in-world receipt proof on exact installed JAR.
 - RDP Core owns Harvest/Flood anomaly origin; SRP owns COTH infection; Military consumes receipts. Factions have finite rescue/medical stock, and extinction persists.
 - Native combat, projectile effects, targeting and guidance are owned by native Minecraft mods. Implement only game-level ownership/task/operation state and owner API delegation, not real-world weapons control.
