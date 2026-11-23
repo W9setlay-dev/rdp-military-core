@@ -141,7 +141,7 @@ public class RcSiteConfigTest {
         assertTrue(config.errors.toString(), config.errors.isEmpty());
         RcSiteConfig.Site site = config.sites.get("basemilitar");
         assertNotNull(site);
-        assertEquals(10, site.slots.size());
+        assertEquals(11, site.slots.size());
         assertEquals("rduc_airfield_guard", site.slots.get(0).id);
         assertEquals("techguns:armysoldier", site.slots.get(0).type);
         assertEquals("GRAD", site.slots.get(1).type);
@@ -158,6 +158,11 @@ public class RcSiteConfigTest {
         assertEquals(McHeliGround.Duty.FRONTLINE, site.slots.get(9).duty);
         assertEquals(new BlockPos(11, 1, 36), site.slots.get(9).frontline);
         assertTrue(site.offsets().contains(site.slots.get(9).frontline));
+        RcSiteConfig.Slot patrol = site.slots.get(10);
+        assertEquals(McHeliGround.Duty.AIR_PATROL, patrol.duty);
+        assertEquals("mcheli:ah-6", patrol.type);
+        assertEquals(new BlockPos(11, 15, 70), patrol.frontline);
+        assertTrue(site.offsets().contains(patrol.frontline));
         assertEquals(3, site.defense.pads.size());
         assertTrue(site.defense.pads.contains("rpuc_air_radar"));
         assertTrue(site.defense.pads.contains("rpuc_air_buk"));

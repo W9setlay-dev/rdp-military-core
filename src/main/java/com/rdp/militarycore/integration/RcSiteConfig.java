@@ -256,11 +256,11 @@ final class RcSiteConfig {
                     "interceptors", "ammunition", "routine");
             else checkFields(row, "id", "type", "role", "offset", "facing", "routine");
             this.vehicle = vehicle || drone || mcheli;
-            duty = mcheli ? McHeliGround.Duty.valueOf(string(row, "duty", "PARKED|TURRET|FRONTLINE")) : null;
+            duty = mcheli ? McHeliGround.Duty.valueOf(string(row, "duty", "PARKED|TURRET|FRONTLINE|AIR_PATROL")) : null;
             frontline = mcheli && row.has("frontline") ? position(row.get("frontline")) : null;
             texture = mcheli && row.has("texture") ? string(row, "texture", "[a-z0-9_.-]{1,96}") : "";
             gunnerSeat = mcheli && row.has("gunnerSeat") ? bounded(row, "gunnerSeat", 0, 15) : -1;
-            if (mcheli && ((duty == McHeliGround.Duty.FRONTLINE) != (frontline != null)
+            if (mcheli && ((duty == McHeliGround.Duty.FRONTLINE || duty == McHeliGround.Duty.AIR_PATROL) != (frontline != null)
                     || (duty == McHeliGround.Duty.TURRET && gunnerSeat < 0)
                     || (duty == McHeliGround.Duty.PARKED && gunnerSeat >= 0)
                     || (row.has("rounds") && gunnerSeat < 0))) {

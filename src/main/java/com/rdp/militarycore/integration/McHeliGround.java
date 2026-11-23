@@ -4,6 +4,7 @@ import com.norwood.mcheli.aircraft.MCH_AircraftInfo;
 import com.norwood.mcheli.aircraft.MCH_EntityAircraft;
 import com.norwood.mcheli.aircraft.MCH_EntitySeat;
 import com.norwood.mcheli.aircraft.MCH_ItemAircraft;
+import com.norwood.mcheli.helicopter.MCH_ItemHeli;
 import com.norwood.mcheli.mob.MCH_EntityGunner;
 import com.norwood.mcheli.tank.MCH_EntityTank;
 import com.norwood.mcheli.tank.MCH_ItemTank;
@@ -44,11 +45,11 @@ public final class McHeliGround {
 
     private McHeliGround() {}
 
-    enum Duty { PARKED, TURRET, FRONTLINE }
+    enum Duty { PARKED, TURRET, FRONTLINE, AIR_PATROL }
 
     private static MCH_ItemAircraft item(RcSiteConfig.Slot slot) {
         Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(slot.type));
-        return item instanceof MCH_ItemTank || item instanceof MCH_ItemVehicle ? (MCH_ItemAircraft) item : null;
+        return item instanceof MCH_ItemTank || item instanceof MCH_ItemVehicle || item instanceof MCH_ItemHeli ? (MCH_ItemAircraft) item : null;
     }
 
     static String diagnose(RcSiteConfig.Slot slot) {
@@ -59,7 +60,11 @@ public final class McHeliGround {
         }
         MCH_ItemAircraft item = item(slot);
         MCH_AircraftInfo info = item == null ? null : item.getAircraftInfo();
-        if (info == null) return "Unknown native McHeliCE ground item " + slot.type;
+        if (info == null) return "Unknown native McHeliCE site item " + slot.type;
+        if (slot.duty == Duty.AIR_PATROL && (!(item instanceof MCH_ItemHeli)
+                || Math.min(info.maxFuel, slot.initialPower) <= McHeliAir.reserve(info.maxFuel))) {
+            return "Air patrol requires a supported helicopter with finite fuel above reserve";
+        }
         if (slot.duty == Duty.FRONTLINE && (!(item instanceof MCH_ItemTank)
                 || !TankControl.class.isAssignableFrom(MCH_EntityTank.class))) {
             return "Frontline movement requires a McHeliCE tank chassis";
@@ -76,7 +81,8 @@ public final class McHeliGround {
 
     private static boolean hasTexture(MCH_AircraftInfo info, String texture) {
         if (texture.isEmpty() || texture.equals(info.name)) return true;
-        String directory = info instanceof com.norwood.mcheli.vehicle.MCH_VehicleInfo ? "vehicles" : "tanks";
+        String directory = info instanceof com.norwood.mcheli.vehicle.MCH_VehicleInfo ? "vehicles"
+                : info instanceof com.norwood.mcheli.helicopter.MCH_HeliInfo ? "helicopters" : "tanks";
         if (texture.startsWith(info.name + "_") && MCH_EntityAircraft.class.getResource(
                 "/assets/mcheli/textures/" + directory + "/" + texture + ".png") != null) return true;
         String next = info.getNextTextureName(info.name);
@@ -154,7 +160,7 @@ public final class McHeliGround {
         return FactionCore.INSTANCE.getSimulation();
     }
 
-    private static SimulationData.Site site(MCH_EntityAircraft vehicle) {
+    static SimulationData.Site site(MCH_EntityAircraft vehicle) {
         SimulationRuntime runtime = runtime(vehicle);
         if (runtime == null || !runtime.isLoaded() || runtime.data().getReadError() != null
                 || runtime.data().requiresMigration()) return null;
@@ -164,7 +170,8 @@ public final class McHeliGround {
         }
         SimulationData.Site site = runtime.data().getSite(asset.siteId);
         return site != null && site.owner.equals(asset.owner) && runtime.data().canUseSite(site.id)
-                && site.bounds.contains(vehicle.getPosition()) ? site : null;
+                && (McHeliAir.assigned(vehicle) ? McHeliAir.inAirspace(site, vehicle.getPosition())
+                        : site.bounds.contains(vehicle.getPosition())) ? site : null;
     }
 
     static void tick(Entity entity) {
@@ -180,15 +187,21 @@ public final class McHeliGround {
                 }
             }
         }
-        if (duty == Duty.PARKED || vehicle.isDestroyed()) return;
+        if (duty == Duty.PARKED) return;
         SimulationData.Site site = site(vehicle);
-        if (site == null || !McHeliVehicleProvider.isVerified()) {
+        if (site == null || vehicle.isDestroyed() || !McHeliVehicleProvider.isVerified()) {
+            if (duty == Duty.AIR_PATROL) {
+                McHeliAir.tick(vehicle, assignment, null);
+                return;
+            }
             stop(vehicle, assignment, "SITE_UNAVAILABLE");
             return;
         }
         int seat = assignment.getInteger("GunnerSeat");
-        if (duty == Duty.FRONTLINE) commission(vehicle, assignment, 0);
-        if (seat >= 0 && (duty != Duty.FRONTLINE || seat != 0)) commission(vehicle, assignment, seat);
+        boolean pilotDuty = duty == Duty.FRONTLINE || duty == Duty.AIR_PATROL;
+        if (pilotDuty) commission(vehicle, assignment, 0);
+        if (seat >= 0 && (!pilotDuty || seat != 0)) commission(vehicle, assignment, seat);
+        if (duty == Duty.AIR_PATROL) McHeliAir.tick(vehicle, assignment, site);
         if (duty == Duty.TURRET) {
             assignment.setString("State", crew(vehicle.getEntityBySeatId(seat)) ? "ON_STATION" : "UNCREWED");
         }
@@ -307,7 +320,8 @@ public final class McHeliGround {
             return false;
         }
         SimulationData.Site site = site(vehicle);
-        return site != null && site.bounds.contains(target.getPosition())
+        return site != null && (!McHeliAir.assigned(vehicle) || McHeliAir.onMission(vehicle))
+                && site.bounds.contains(target.getPosition())
                 && SiteCombat.hostile(FactionCore.INSTANCE, runtime(vehicle).data(), site.owner, target);
     }
 

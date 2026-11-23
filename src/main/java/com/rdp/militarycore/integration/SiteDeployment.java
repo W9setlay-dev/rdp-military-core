@@ -57,7 +57,11 @@ final class SiteDeployment {
 
     void unload(WorldServer world) {
         attempts.remove(world);
-        liveVehicles.values().removeIf(vehicle -> vehicle.world == world);
+        liveVehicles.values().removeIf(vehicle -> {
+            if (vehicle.world != world) return false;
+            if (ParkedVehicleAccess.mcheliAssigned(vehicle)) McHeliAir.detach(vehicle);
+            return true;
+        });
         radios.values().removeIf(radio -> radio.dimension == world.provider.getDimension());
     }
 
@@ -161,7 +165,12 @@ final class SiteDeployment {
             }
             EnumFacing direction = provider.facing(placement, slot.facing);
             BlockPos post = slot.frontline == null ? null : provider.position(placement, slot.frontline, size);
-            if (post != null && (!site.bounds.contains(post) || !world.isBlockLoaded(post)
+            if (slot.duty == McHeliGround.Duty.AIR_PATROL) {
+                if (!McHeliAir.validRoute(world, site, pos, post)) {
+                    lastStatus = "McHeliCE air patrol requires a loaded route 8 to 32 blocks above the pad";
+                    return false;
+                }
+            } else if (post != null && (!site.bounds.contains(post) || !world.isBlockLoaded(post)
                     || Math.abs(post.getY() - pos.getY()) > 1 || post.distanceSq(pos) > 32 * 32)) {
                 lastStatus = "McHeliCE frontline post must be loaded, inside the site and near the parking pad";
                 return false;
@@ -285,10 +294,14 @@ final class SiteDeployment {
                     && runtime.data().getAsset(row.getKey()) != null) {
                 UUID id = row.getKey();
                 runtime.submit(() -> runtime.data().observeAsset(id, dimension, SimulationData.AssetState.RETIRED));
+                if (ParkedVehicleAccess.mcheliAssigned(entity)) McHeliAir.detach(entity);
                 rows.remove();
                 return;
             }
-            if (world.getEntityFromUuid(row.getKey()) != entity) rows.remove();
+            if (world.getEntityFromUuid(row.getKey()) != entity) {
+                if (ParkedVehicleAccess.mcheliAssigned(entity)) McHeliAir.detach(entity);
+                rows.remove();
+            }
             else if (ParkedVehicleAccess.mcheliAssigned(entity)) McHeliGround.tick(entity);
         }
     }
