@@ -100,12 +100,12 @@
         },
         {
           "id": "rduc_air_response",
-          "type": "mcheli:ah-6",
+          "type": "mcheli:ah-1z",
           "duty": "AIR_PATROL",
           "offset": [11, 1, 56],
           "frontline": [11, 15, 70],
           "facing": "south",
-          "gunnerSeat": 0,
+          "gunnerSeat": 1,
           "rounds": 120,
           "fuel": 480
         }

@@ -26,6 +26,7 @@ import java.util.UUID;
 public final class McHeliAir {
     private static final int MINIMUM_FUEL = 12;
     private static final int ORBIT = 4;
+    private static final int RETURN_MARGIN = 16;
     private static final String ASSIGNMENT = ParkedVehicleAccess.MCHELI_ASSIGNMENT;
 
     private McHeliAir() {}
@@ -121,12 +122,22 @@ public final class McHeliAir {
                 assignment.setString("State", "ROUTE_UNAVAILABLE");
                 return;
             }
-            if ((!alert || aircraft.getFuel() <= reserve(aircraft.getMaxFuel())) && sortie.autoState != AutonomousState.RTB
+            BlockPos position = aircraft.getPosition();
+            if (!canReturn(world, site, position, pad)) {
+                WingmanRegistry.remove(id);
+                assignment.setString("State", "RECOVERY_REQUIRED");
+                return;
+            }
+            BlockPos projected = new BlockPos(aircraft.posX + aircraft.motionX * 5,
+                    aircraft.posY + aircraft.motionY * 5, aircraft.posZ + aircraft.motionZ * 5);
+            boolean outside = !inAirspace(site, position) || !inAirspace(site, projected);
+            boolean lowFuel = aircraft.getFuel() <= reserve(aircraft.getMaxFuel());
+            if ((!alert || lowFuel || outside) && sortie.autoState != AutonomousState.RTB
                     && sortie.autoState != AutonomousState.VTOL_LAND) {
                 // Wingman owns the return path and landing sequence.
                 sortie.autoState = AutonomousState.RTB;
                 sortie.missionNodeTimer = 0;
-                sortie.rtbReason = alert ? "site fuel reserve" : "site alert cleared";
+                sortie.rtbReason = outside ? "site airspace boundary" : lowFuel ? "site fuel reserve" : "site alert cleared";
             }
             assignment.setString("State", sortie.autoState.name());
             return;
@@ -160,6 +171,21 @@ public final class McHeliAir {
         } else {
             assignment.setString("State", "PARKED");
         }
+    }
+
+    private static boolean canReturn(WorldServer world, SimulationData.Site site, BlockPos position, BlockPos pad) {
+        SiteBounds bounds = site.bounds;
+        if (position.getX() < bounds.min.getX() - RETURN_MARGIN
+                || position.getX() > bounds.max.getX() + RETURN_MARGIN
+                || position.getZ() < bounds.min.getZ() - RETURN_MARGIN
+                || position.getZ() > bounds.max.getZ() + RETURN_MARGIN
+                || position.getY() < bounds.min.getY()
+                || position.getY() > Math.min(252, bounds.max.getY() + 32 + RETURN_MARGIN)) return false;
+        return RegisteredSites.loaded(world, new SiteBounds(bounds.dimension,
+                new BlockPos(Math.min(position.getX(), pad.getX()), bounds.min.getY(),
+                        Math.min(position.getZ(), pad.getZ())),
+                new BlockPos(Math.max(position.getX(), pad.getX()), bounds.max.getY(),
+                        Math.max(position.getZ(), pad.getZ()))));
     }
 
     private static MarkerRegistry.MarkerInfo helipad(WorldServer world, BlockPos pad) {

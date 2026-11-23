@@ -160,7 +160,8 @@ public class RcSiteConfigTest {
         assertTrue(site.offsets().contains(site.slots.get(9).frontline));
         RcSiteConfig.Slot patrol = site.slots.get(10);
         assertEquals(McHeliGround.Duty.AIR_PATROL, patrol.duty);
-        assertEquals("mcheli:ah-6", patrol.type);
+        assertEquals("mcheli:ah-1z", patrol.type);
+        assertEquals(1, patrol.gunnerSeat);
         assertEquals(new BlockPos(11, 15, 70), patrol.frontline);
         assertTrue(site.offsets().contains(patrol.frontline));
         assertEquals(3, site.defense.pads.size());

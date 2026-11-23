@@ -160,7 +160,11 @@ public final class McHeliGround {
         return FactionCore.INSTANCE.getSimulation();
     }
 
-    static SimulationData.Site site(MCH_EntityAircraft vehicle) {
+    private static SimulationData.Site site(MCH_EntityAircraft vehicle) {
+        return site(vehicle, true);
+    }
+
+    private static SimulationData.Site site(MCH_EntityAircraft vehicle, boolean requirePosition) {
         SimulationRuntime runtime = runtime(vehicle);
         if (runtime == null || !runtime.isLoaded() || runtime.data().getReadError() != null
                 || runtime.data().requiresMigration()) return null;
@@ -170,8 +174,9 @@ public final class McHeliGround {
         }
         SimulationData.Site site = runtime.data().getSite(asset.siteId);
         return site != null && site.owner.equals(asset.owner) && runtime.data().canUseSite(site.id)
-                && (McHeliAir.assigned(vehicle) ? McHeliAir.inAirspace(site, vehicle.getPosition())
-                        : site.bounds.contains(vehicle.getPosition())) ? site : null;
+                && (!requirePosition || (McHeliAir.assigned(vehicle)
+                        ? McHeliAir.inAirspace(site, vehicle.getPosition())
+                        : site.bounds.contains(vehicle.getPosition()))) ? site : null;
     }
 
     static void tick(Entity entity) {
@@ -188,7 +193,7 @@ public final class McHeliGround {
             }
         }
         if (duty == Duty.PARKED) return;
-        SimulationData.Site site = site(vehicle);
+        SimulationData.Site site = site(vehicle, duty != Duty.AIR_PATROL);
         if (site == null || vehicle.isDestroyed() || !McHeliVehicleProvider.isVerified()) {
             if (duty == Duty.AIR_PATROL) {
                 McHeliAir.tick(vehicle, assignment, null);
@@ -199,8 +204,10 @@ public final class McHeliGround {
         }
         int seat = assignment.getInteger("GunnerSeat");
         boolean pilotDuty = duty == Duty.FRONTLINE || duty == Duty.AIR_PATROL;
-        if (pilotDuty) commission(vehicle, assignment, 0);
-        if (seat >= 0 && (!pilotDuty || seat != 0)) commission(vehicle, assignment, seat);
+        if (duty != Duty.AIR_PATROL || McHeliAir.inAirspace(site, vehicle.getPosition())) {
+            if (pilotDuty) commission(vehicle, assignment, 0);
+            if (seat >= 0 && (!pilotDuty || seat != 0)) commission(vehicle, assignment, seat);
+        }
         if (duty == Duty.AIR_PATROL) McHeliAir.tick(vehicle, assignment, site);
         if (duty == Duty.TURRET) {
             assignment.setString("State", crew(vehicle.getEntityBySeatId(seat)) ? "ON_STATION" : "UNCREWED");
