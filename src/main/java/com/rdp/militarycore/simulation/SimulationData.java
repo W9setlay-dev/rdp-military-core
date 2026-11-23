@@ -1050,43 +1050,98 @@ public final class SimulationData {
         if (!siteId.equals(mission.site) || mission.phase != MissionContract.Phase.INSPECTED
                 || now >= mission.deadline || !"rpuc_facility_repair".equals(mission.definition)
                 || !requireSite(siteId).owner.equals(mission.faction)) throw new IllegalArgumentException("NO_AUTHORITY");
-        return reserveFactoryRepair(siteId, operator);
+        return reserveFactoryRepair(siteId, operator, mission.id);
     }
 
     public SiteRepair.Status reserveFactoryRepair(UUID siteId, UUID operator) throws IOException {
+        return reserveFactoryRepair(siteId, operator, null);
+    }
+
+    private SiteRepair.Status reserveFactoryRepair(UUID siteId, UUID operator, UUID mission) throws IOException {
         requireWritable();
         Site site = requireSite(siteId);
-        requireMissionParties(operator, null, Parties.single(site.owner), "EXECUTE");
+        requireMissionParties(operator, mission, Parties.single(site.owner), "EXECUTE");
         SiteRepair prior = getSiteRepair(siteId);
-        if (prior != null && prior.status != SiteRepair.Status.RELEASED) return prior.status;
+        if (prior != null && prior.status != SiteRepair.Status.RELEASED) {
+            if (prior.operator.equals(operator) && Objects.equals(prior.mission, mission)) return prior.status;
+            throw new IllegalArgumentException("REPAIR_LEASE_HELD");
+        }
         if (!"rdp.site.old_factory".equals(site.authoredTemplate) || !canOperate(site)
                 || site.condition != SiteCondition.DAMAGED || site.stock < SiteRepair.COST) {
             throw new IllegalArgumentException("Repair requires an active, damaged authored Old Factory with stock");
         }
         State next = new State(state);
-        next.siteRepairs.put(siteId, new SiteRepair(operator, site.owner));
+        next.siteRepairs.put(siteId, new SiteRepair(operator, mission, site.owner));
         next.sites.put(siteId, site.withState(site.owner, site.stock - SiteRepair.COST, site.condition));
         commit(next, true);
         return SiteRepair.Status.RESERVED;
     }
 
-    /** Settles a reservation once on the Rewriter outcome. Interrupted work cannot restore authority. */
-    public boolean settleFactoryRepair(UUID siteId, SiteRepair.Status outcome, String receipt, boolean repaired)
-            throws IOException {
-        requireWritable();
+    public boolean mayAuthorizeFactoryRepair(UUID siteId, long now) {
+        SiteRepair repair = getSiteRepair(siteId);
+        if (repair == null || repair.status != SiteRepair.Status.RESERVED) return false;
         Site site = requireSite(siteId);
+        if (!repair.faction.equals(site.owner) || site.condition != SiteCondition.DAMAGED || !canOperate(site)
+                || MissionEligibility.decide(rducConflict(repair.operator), Parties.single(site.owner), false)
+                != Decision.ALLOWED) return false;
+        if (repair.mission == null) return true;
+        MissionContract mission = getMission(repair.mission);
+        return mission != null && mission.phase == MissionContract.Phase.INSPECTED && now < mission.deadline
+                && missionEligibility(repair.operator, mission) == Decision.ALLOWED;
+    }
+
+    /** Acknowledgment of this transaction grants one in-process dispatch opportunity. */
+    public boolean markFactoryRepairSubmitted(UUID siteId, long now) throws IOException {
+        requireWritable();
+        SiteRepair prior = getSiteRepair(siteId);
+        if (!mayAuthorizeFactoryRepair(siteId, now) || prior.phase != SiteRepair.Phase.PREPARED) return false;
+        return writeRepair(siteId, prior.submitted());
+    }
+
+    /** Records provider evidence independently of settlement. */
+    public boolean observeFactoryRepair(UUID siteId, String receipt) throws IOException {
+        requireWritable();
+        SiteRepair prior = getSiteRepair(siteId);
+        if (prior == null || prior.phase != SiteRepair.Phase.SUBMITTED) return false;
+        return writeRepair(siteId, prior.observed(receipt));
+    }
+
+    public boolean reviewFactoryRepair(UUID siteId, String reason) throws IOException {
+        requireWritable();
         SiteRepair prior = getSiteRepair(siteId);
         if (prior == null || !prior.isPending()) return false;
-        if (outcome == SiteRepair.Status.RESERVED || outcome == SiteRepair.Status.INTERRUPTED) {
-            throw new IllegalArgumentException("Repair outcome must be terminal");
-        }
+        return writeRepair(siteId, prior.close(SiteRepair.Status.REVIEW, reason));
+    }
+
+    private boolean writeRepair(UUID siteId, SiteRepair repair) throws IOException {
         State next = new State(state);
-        next.siteRepairs.put(siteId, prior.withOutcome(outcome, receipt));
-        if (outcome == SiteRepair.Status.RELEASED && site.condition != SiteCondition.DESTROYED) {
+        next.siteRepairs.put(siteId, repair);
+        commit(next, false);
+        return true;
+    }
+
+    public boolean releasePreparedFactoryRepair(UUID siteId) throws IOException {
+        requireWritable();
+        SiteRepair prior = getSiteRepair(siteId);
+        if (prior == null || prior.phase != SiteRepair.Phase.PREPARED) return false;
+        Site site = requireSite(siteId);
+        State next = new State(state);
+        next.siteRepairs.put(siteId, prior.close(SiteRepair.Status.RELEASED, ""));
+        if (site.condition != SiteCondition.DESTROYED && site.owner.equals(prior.faction)) {
             next.sites.put(siteId, site.withState(site.owner, site.stock + SiteRepair.COST, site.condition));
         }
-        if (outcome == SiteRepair.Status.COMMITTED && repaired && prior.status == SiteRepair.Status.RESERVED
-                && site.owner.equals(prior.faction) && site.condition == SiteCondition.DAMAGED && canOperate(site)) {
+        commit(next, true);
+        return true;
+    }
+
+    public boolean settleObservedFactoryRepair(UUID siteId, long now) throws IOException {
+        requireWritable();
+        SiteRepair prior = getSiteRepair(siteId);
+        if (prior == null || prior.phase != SiteRepair.Phase.OBSERVED) return false;
+        Site site = requireSite(siteId);
+        State next = new State(state);
+        next.siteRepairs.put(siteId, prior.close(SiteRepair.Status.COMMITTED, ""));
+        if (mayAuthorizeFactoryRepair(siteId, now)) {
             next.sites.put(siteId, site.withState(site.owner, site.stock, SiteCondition.RESTORED));
         }
         commit(next, true);
@@ -1095,7 +1150,7 @@ public final class SimulationData {
 
     private boolean reservedRepair(UUID site) {
         SiteRepair repair = getSiteRepair(site);
-        return repair != null && repair.isPending();
+        return repair != null && (repair.isPending() || repair.status == SiteRepair.Status.REVIEW);
     }
 
     public Standing getStanding(UUID player, String faction) {
@@ -1382,8 +1437,13 @@ public final class SimulationData {
     private static void interruptRepair(State next, UUID site) {
         SiteRepair repair = next.siteRepairs.get(site);
         if (repair != null && repair.status == SiteRepair.Status.RESERVED) {
-            next.siteRepairs.put(site, repair.withOutcome(SiteRepair.Status.INTERRUPTED, ""));
+            next.siteRepairs.put(site, repair.interrupt());
         }
+    }
+
+    private static void interruptMissionRepair(State next, MissionContract mission) {
+        SiteRepair repair = next.siteRepairs.get(mission.site);
+        if (repair != null && mission.id.equals(repair.mission)) interruptRepair(next, mission.site);
     }
 
     private static void invalidateSiteWork(State next, java.util.function.Predicate<Site> affected, long now,
@@ -1573,8 +1633,7 @@ public final class SimulationData {
         }
         if ("work_order".equals(rules.type)) {
             SiteRepair repair = getSiteRepair(site.id);
-            boolean availableReservation = repair == null || repair.status == SiteRepair.Status.RELEASED
-                    || repair.status == SiteRepair.Status.RESERVED && repair.operator.equals(player);
+            boolean availableReservation = repair == null || repair.status == SiteRepair.Status.RELEASED;
             if (!"rpuc_facility_repair".equals(definition)
                     || !"rdp.site.old_factory".equals(site.authoredTemplate)
                     || site.condition != SiteCondition.DAMAGED || site.stock < SiteRepair.COST
@@ -1601,6 +1660,7 @@ public final class SimulationData {
         MissionContract expired = currentMission(player);
         if (expired != null) {
             next.missions.put(expired.id, expired.advance(MissionContract.Phase.EXPIRED, now));
+            interruptMissionRepair(next, expired);
         }
         MissionContract mission = new MissionContract(player, site, definition, config.revision,
                 config.missions.get(definition), now);
@@ -1660,6 +1720,7 @@ public final class SimulationData {
             applySettlement(next, site, new Receipt(mission.id, player, site.id, site.owner, 0,
                     mission.reputation, mission.trust, mission.credits));
         }
+        if (!moved.isOpen() && nextPhase != MissionContract.Phase.COMPLETED) interruptMissionRepair(next, mission);
         commit(next, false);
         LOGGER.info("Military mission {} at site {} moved from {} to {}", mission.id, site.id, mission.phase, nextPhase);
         return moved;
@@ -1671,7 +1732,8 @@ public final class SimulationData {
                 || site.condition != SiteCondition.RESTORED) return false;
         SiteRepair repair = getSiteRepair(site.id);
         return repair != null && repair.status == SiteRepair.Status.COMMITTED
-                && repair.operator.equals(mission.player) && repair.faction.equals(mission.faction)
+                && mission.id.equals(repair.mission) && repair.operator.equals(mission.player)
+                && repair.faction.equals(mission.faction)
                 && repair.receipt.matches("[0-9a-f]{64}");
     }
 
@@ -2706,6 +2768,15 @@ public final class SimulationData {
                     loaded.floodRevision = phases.getLong("FloodRevision");
                 }
             }
+            loaded.siteRepairs.forEach((id, repair) -> {
+                if (repair.mission == null) return;
+                MissionContract mission = loaded.missions.get(repair.mission);
+                if (mission == null || !mission.site.equals(id) || !mission.player.equals(repair.operator)
+                        || !mission.faction.equals(repair.faction) || !"rpuc_facility_repair".equals(mission.definition)
+                        || repair.status == SiteRepair.Status.RESERVED && mission.phase != MissionContract.Phase.INSPECTED) {
+                    throw new IllegalArgumentException("Invalid mission repair lease " + repair.mission);
+                }
+            });
             loaded.readExperience(root);
             if (version >= 3 && root.hasKey("AiDirector")) {
                 loaded.readDirector(root.getCompoundTag("AiDirector"));

@@ -109,17 +109,33 @@ public class SimulationDataTest {
         data = open();
         assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player));
         assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player));
+        try {
+            data.reserveFactoryRepair(site, asset);
+            fail("A competing operator must not acquire the same reservation");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("REPAIR_LEASE_HELD", expected.getMessage());
+        }
         assertEquals(1, data.getSite(site).stock);
         assertEquals(SimulationData.SiteCondition.DAMAGED, data.getSite(site).condition);
-        assertTrue(data.settleFactoryRepair(site, SiteRepair.Status.RELEASED, "", false));
-        assertFalse(data.settleFactoryRepair(site, SiteRepair.Status.RELEASED, "", false));
+        assertTrue(data.releasePreparedFactoryRepair(site));
+        assertFalse(data.releasePreparedFactoryRepair(site));
         assertEquals(2, open().getSite(site).stock);
         assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player));
 
         String receipt = String.format("%064d", 7);
         data = open();
-        assertTrue(data.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, receipt, true));
-        assertFalse(data.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, receipt, true));
+        assertEquals(SiteRepair.Phase.PREPARED, data.getSiteRepair(site).phase);
+        assertTrue(data.markFactoryRepairSubmitted(site, 2));
+        data = open();
+        assertEquals(SiteRepair.Phase.SUBMITTED, data.getSiteRepair(site).phase);
+        assertFalse(data.markFactoryRepairSubmitted(site, 3));
+        assertFalse(data.releasePreparedFactoryRepair(site));
+        assertTrue(data.observeFactoryRepair(site, receipt));
+        data = open();
+        assertEquals(SiteRepair.Phase.OBSERVED, data.getSiteRepair(site).phase);
+        assertFalse(data.observeFactoryRepair(site, receipt));
+        assertTrue(data.settleObservedFactoryRepair(site, 4));
+        assertFalse(open().settleObservedFactoryRepair(site, 5));
         SimulationData reopened = open();
         assertEquals(receipt, reopened.getSiteRepair(site).receipt);
         assertEquals(1, reopened.getSite(site).stock);
@@ -129,18 +145,73 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void missingNativeRepairAfterDispatchFenceKeepsStockOnHold() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        data.reserveFactoryRepair(site, player);
+        assertTrue(data.markFactoryRepairSubmitted(site, 2));
+
+        data = open();
+        assertFalse(data.settleObservedFactoryRepair(site, 3));
+        assertTrue(data.reviewFactoryRepair(site, "NATIVE_JOB_UNKNOWN"));
+        data = open();
+        assertEquals(SiteRepair.Phase.RECONCILE_NEEDED, data.getSiteRepair(site).phase);
+        assertEquals("NATIVE_JOB_UNKNOWN", data.getSiteRepair(site).reason);
+        assertFalse(data.markFactoryRepairSubmitted(site, 4));
+        assertFalse(data.releasePreparedFactoryRepair(site));
+        assertEquals(factory.stock - 1, data.getSite(site).stock);
+        assertEquals(SimulationData.SiteCondition.DAMAGED, data.getSite(site).condition);
+    }
+
+    @Test
+    public void abandoningWorkOrderRevokesItsPreparedRepairAndReleasesStock() throws Exception {
+        ConfigSnapshot config = new V2ConfigLoader(world.newFolder("repair-abort").toPath()).reload();
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        data.completeContract(UUID.randomUUID(), player, site, factory.owner, 0, 15, 0, 0);
+        MissionContract mission = data.acceptMission(player, site, config, "rpuc_facility_repair", 2);
+        data.progressMission(player, site, 3, MissionContract.Phase.INSPECTED);
+        data.reserveMissionRepair(site, player, mission.id, 4);
+        data.progressMission(player, site, 5, MissionContract.Phase.ABANDONED);
+
+        data = open();
+        assertEquals(mission.id, data.getSiteRepair(site).mission);
+        assertEquals(SiteRepair.Status.INTERRUPTED, data.getSiteRepair(site).status);
+        assertFalse(data.markFactoryRepairSubmitted(site, 6));
+        assertTrue(data.releasePreparedFactoryRepair(site));
+        assertEquals(factory.stock, open().getSite(site).stock);
+        assertEquals(0, open().getStanding(player, factory.owner).credits);
+    }
+
+    @Test
+    public void legacyPendingRepairOpensWithNoNewDispatchAuthority() throws Exception {
+        net.minecraft.nbt.NBTTagCompound legacy = new SiteRepair(player, null, "rdp:rpuc").write();
+        legacy.removeTag("Phase");
+        SiteRepair migrated = SiteRepair.read(legacy);
+        assertEquals(SiteRepair.Status.RESERVED, migrated.status);
+        assertEquals(SiteRepair.Phase.SUBMITTED, migrated.phase);
+        assertNull(migrated.mission);
+    }
+
+    @Test
     public void interruptedFactoryRepairCannotRestoreASiteAfterTransfer() throws Exception {
         SimulationData data = open();
         SimulationData.Site factory = site(site, 0);
         data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
         data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
         data.reserveFactoryRepair(site, player);
+        assertTrue(data.markFactoryRepairSubmitted(site, 2));
         data.transferSite(site, factory.owner, "rdp:civilian_settlements", 2);
         data.transferSite(site, "rdp:civilian_settlements", factory.owner, 3);
 
         SimulationData reopened = open();
         assertEquals(SiteRepair.Status.INTERRUPTED, reopened.getSiteRepair(site).status);
-        assertTrue(reopened.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, String.format("%064d", 7), true));
+        assertTrue(reopened.observeFactoryRepair(site, String.format("%064d", 7)));
+        assertTrue(open().settleObservedFactoryRepair(site, 4));
         assertEquals(SimulationData.SiteCondition.DAMAGED, open().getSite(site).condition);
     }
 
@@ -709,8 +780,10 @@ public class SimulationDataTest {
             assertEquals(MissionContract.Phase.INSPECTED, data.currentMission(player).phase);
         }
 
-        data.reserveFactoryRepair(site, player);
-        assertTrue(data.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, String.format("%064d", 9), true));
+        data.reserveMissionRepair(site, player, mission.id, 4);
+        assertTrue(data.markFactoryRepairSubmitted(site, 4));
+        assertTrue(data.observeFactoryRepair(site, String.format("%064d", 9)));
+        assertTrue(data.settleObservedFactoryRepair(site, 4));
         data = open();
         assertEquals(MissionContract.Phase.COMPLETED,
                 data.progressMission(player, site, 5, MissionContract.Phase.COMPLETED).phase);
@@ -731,7 +804,9 @@ public class SimulationDataTest {
         MissionContract mission = data.acceptMission(player, site, config, "rpuc_facility_repair", 2);
         data.progressMission(player, site, 3, MissionContract.Phase.INSPECTED);
         data.reserveFactoryRepair(site, contract);
-        data.settleFactoryRepair(site, SiteRepair.Status.COMMITTED, String.format("%064d", 10), true);
+        assertTrue(data.markFactoryRepairSubmitted(site, 3));
+        assertTrue(data.observeFactoryRepair(site, String.format("%064d", 10)));
+        assertTrue(data.settleObservedFactoryRepair(site, 3));
 
         try {
             open().progressMission(player, site, 4, MissionContract.Phase.COMPLETED);

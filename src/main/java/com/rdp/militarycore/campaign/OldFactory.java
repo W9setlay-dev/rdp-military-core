@@ -67,14 +67,11 @@ public final class OldFactory extends CommandBase {
                 if (!data.complete(1) || data.dimension() != dimension) {
                     throw new CommandException("A completed factory in this dimension is required");
                 }
-                SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
-                if (data.complete(2) && !data.complete(3) && runtime != null && runtime.isLoaded()) {
-                    SiteRepair repair = runtime.data().getSiteRepair(data.facility());
-                    if (runtime.isWritePending() || repair != null && repair.status != SiteRepair.Status.RELEASED) {
-                        throw new CommandException("A stock-backed repair is already authorized or requires review");
-                    }
+                if (data.complete(2) && !data.complete(3)) {
+                    reserveRepair(world, data, sender);
+                    return;
                 }
-                if (!data.complete(3)) submit(world, data, data.origin(), data.complete(2) ? 3 : 2);
+                if (!data.complete(2)) submit(world, data, data.origin(), 2);
             } else if (args.length != 1 || !"status".equals(args[0])) {
                 throw new WrongUsageException(getUsage(sender));
             }
@@ -147,14 +144,18 @@ public final class OldFactory extends CommandBase {
         }
         SiteRepair prior = runtime.data().getSiteRepair(siteId);
         if (prior != null && prior.status != SiteRepair.Status.RELEASED
-                && (prior.status != SiteRepair.Status.RESERVED || !player.getUniqueID().equals(prior.operator))) {
+                && (prior.status != SiteRepair.Status.RESERVED || !mission.id.equals(prior.mission))) {
             throw new IllegalStateException("The factory repair is already committed or requires review");
         }
         runtime.submit(() -> runtime.data().reserveMissionRepair(siteId, player.getUniqueID(), mission.id,
-                world.getTotalWorldTime()))
+                simulationTick(world)))
                 .whenComplete((status, failure) -> player.sendMessage(new TextComponentString(failure == null
                         ? "Factory work order repair " + status + ". Report after its verified completion."
                         : "Factory work order repair rejected. " + failure.getMessage())));
+    }
+
+    private static long simulationTick(WorldServer world) {
+        return world.getMinecraftServer().getWorld(0).getTotalWorldTime();
     }
 
     private static void tellRepair(ICommandSender sender, String message) {
@@ -237,35 +238,77 @@ public final class OldFactory extends CommandBase {
 
         try {
             AuthoredSites api = rewriter();
-            NBTTagCompound status = api.status(world, OldFactoryData.job(facility, 3));
-            if ("UNKNOWN_JOB".equals(status.getString("reason"))
-                    && (repair.status == SiteRepair.Status.INTERRUPTED || !world.isAirBlock(cell))) {
-                settleRepair(runtime, facility, SiteRepair.Status.RELEASED, "", false);
+            UUID job = OldFactoryData.job(facility, 3);
+            NBTTagCompound status = api.status(world, job);
+            boolean unknown = "UNKNOWN_JOB".equals(status.getString("reason"));
+            if (repair.phase == SiteRepair.Phase.PREPARED) {
+                if (!unknown) {
+                    reviewRepair(runtime, facility, "UNEXPECTED_NATIVE_JOB");
+                } else if (!runtime.data().mayAuthorizeFactoryRepair(facility, simulationTick(world))
+                        || !world.isAirBlock(cell)) {
+                    runtime.submit(() -> runtime.data().releasePreparedFactoryRepair(facility));
+                } else {
+                    queueRepairDispatch(runtime, world, data, cell, api, job);
+                }
                 return;
             }
-            // Revoked work may be observed, but cannot submit another native edit.
-            if (repair.status == SiteRepair.Status.RESERVED) {
-                status = api.submit(world, origin, end(world, data), facility,
-                        OldFactoryData.SITE, 3, cells(world, data, 3));
-            }
             String outcome = status.getString("status");
-            String reason = status.getString("reason");
-            if ("COMPLETE".equals(outcome)) {
-                if (data.accept(data.dimension(), origin, facility, 3, status)) {
-                    boolean repaired = world.getBlockState(cell).equals(Blocks.IRON_BLOCK.getDefaultState());
-                    settleRepair(runtime, facility, SiteRepair.Status.COMMITTED, status.getString("receipt"), repaired);
-                } else {
-                    settleRepair(runtime, facility, SiteRepair.Status.REVIEW, "", false);
-                }
-            } else if ("CONFLICT".equals(outcome) || "CANCELLED".equals(outcome) || "ID_CONFLICT".equals(reason)
-                    || "OUTSIDE_WORLD".equals(reason) || "INVALID_REVISION".equals(reason)) {
-                // The generic owner API has no undo proof. Keep the reservation for review.
-                settleRepair(runtime, facility, SiteRepair.Status.REVIEW, "", false);
+            if (unknown || "CONFLICT".equals(outcome) || "CANCELLED".equals(outcome)
+                    || "REJECTED".equals(outcome)) {
+                reviewRepair(runtime, facility, unknown ? "NATIVE_JOB_UNKNOWN" : "NATIVE_JOB_FAILED");
+            } else if ("COMPLETE".equals(outcome)) {
+                reconcileCompletedRepair(runtime, world, data, cell, repair, status);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             rewriterFailed = true;
             LOG.warn("Could not reconcile stock-backed factory repair {}", facility, failure);
         }
+    }
+
+    private void queueRepairDispatch(SimulationRuntime runtime, WorldServer world, OldFactoryData data,
+                                     BlockPos cell, AuthoredSites api, UUID job) {
+        UUID facility = data.facility();
+        runtime.submit(() -> runtime.data().markFactoryRepairSubmitted(facility, simulationTick(world)))
+                .thenAccept(recorded -> {
+                    if (!recorded || !world.isBlockLoaded(data.origin()) || !world.isBlockLoaded(cell)
+                            || !world.isAirBlock(cell)
+                            || !runtime.data().mayAuthorizeFactoryRepair(facility, simulationTick(world))) return;
+                    try {
+                        if ("UNKNOWN_JOB".equals(api.status(world, job).getString("reason"))) {
+                            api.submit(world, data.origin(), end(world, data), facility,
+                                    OldFactoryData.SITE, 3, cells(world, data, 3));
+                            LOG.info("Factory repair {} dispatched Rewriter job {}", facility, job);
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                        LOG.warn("Factory repair {} dispatch uncertain for Rewriter job {}", facility, job, failure);
+                    }
+                });
+    }
+
+    private void reconcileCompletedRepair(SimulationRuntime runtime, WorldServer world, OldFactoryData data,
+                                          BlockPos cell, SiteRepair repair, NBTTagCompound status) {
+        UUID facility = data.facility();
+        String receipt = status.getString("receipt");
+        if (!world.getBlockState(cell).equals(Blocks.IRON_BLOCK.getDefaultState())
+                || !data.accept(data.dimension(), data.origin(), facility, 3, status)
+                || repair.phase == SiteRepair.Phase.OBSERVED && !receipt.equals(repair.receipt)) {
+            reviewRepair(runtime, facility, "NATIVE_RECEIPT_MISMATCH");
+        } else if (repair.phase == SiteRepair.Phase.SUBMITTED) {
+            runtime.submit(() -> runtime.data().observeFactoryRepair(facility, receipt)).thenAccept(applied -> {
+                if (applied) LOG.info("Factory repair {} observed Rewriter receipt {}", facility, receipt);
+            });
+        } else {
+            runtime.submit(() -> runtime.data().settleObservedFactoryRepair(facility, simulationTick(world)))
+                    .thenAccept(applied -> {
+                        if (applied) LOG.info("Factory repair {} settled Rewriter receipt {}", facility, receipt);
+                    });
+        }
+    }
+
+    private void reviewRepair(SimulationRuntime runtime, UUID facility, String reason) {
+        runtime.submit(() -> runtime.data().reviewFactoryRepair(facility, reason)).thenAccept(applied -> {
+            if (applied) LOG.warn("Factory repair {} requires reconciliation {}", facility, reason);
+        });
     }
 
     private static BlockPos anchor(WorldServer world, OldFactoryData data, String key, BlockPos legacy) {
@@ -311,15 +354,6 @@ public final class OldFactory extends CommandBase {
             AuthoredSites.cell(cells, repair, Blocks.AIR, Blocks.IRON_BLOCK);
         }
         return cells;
-    }
-
-    private void settleRepair(SimulationRuntime runtime, UUID facility, SiteRepair.Status outcome, String receipt,
-                              boolean repaired) {
-        runtime.submit(() -> runtime.data().settleFactoryRepair(facility, outcome, receipt, repaired))
-                .thenAccept(applied -> {
-                    if (applied) LOG.info("Factory repair {} {} receipt {} block verified {}",
-                            facility, outcome, receipt, repaired);
-                });
     }
 
     private void reportIncident(WorldServer world, OldFactoryData data) {
@@ -396,9 +430,8 @@ public final class OldFactory extends CommandBase {
             return;
         }
         try {
-            submit(world, data, data.origin(), 3);
-            tell(player, "Factory sensor | Test bridge connected. Rewriter is checking the repair.");
-        } catch (ReflectiveOperationException | LinkageError | IllegalStateException failure) {
+            reserveRepair(world, data, player);
+        } catch (CommandException | ReflectiveOperationException | LinkageError | IllegalStateException failure) {
             tell(player, "Factory sensor | The repair could not be scheduled. " + failure.getMessage());
         }
     }

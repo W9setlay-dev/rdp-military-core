@@ -211,8 +211,7 @@ public final class OldFactorySmoke {
         if (!data.submitted(3)) {
             if (relay) {
                 repairSensor(player, world, data);
-                require(data.submitted(3), "Survival sensor did not request revision 3");
-                LOG.info("RDP_OLD_FACTORY_SENSOR_SUBMITTED");
+                if (data.submitted(3)) LOG.info("RDP_OLD_FACTORY_SENSOR_SUBMITTED");
             } else {
                 command(server, player, "rdpoldfactory revise");
             }

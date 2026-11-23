@@ -2,7 +2,13 @@
 
 Branch `codex/rdp-military-core-v4`. V3 checkpoint `70e29ac`. V4 code `8750b99`.
 
-## Implemented
+## Old Factory effect ledger
+
+The repair persists stock and authority in `PREPARED`, fences the native call in `SUBMITTED`, observes the Rewriter receipt and iron block in `OBSERVED`, then updates the Military site in `SETTLED`. A resumed server reconciles the existing job. A missing job after the fence, provider conflict, or receipt mismatch holds stock for review. Work-order reservations bind to the exact mission UUID. Pre-ledger pending rows open as potentially submitted because V3 and early V4 could already have called Rewriter. A legacy repair receipt without a mission UUID requires review before it can support a still-open managed contract. Settled historic rewards remain in the saved ledgers.
+
+Reduced Forge verified one native submission, one receipt, one stock debit, and preservation of the receipt and block after cold restart. The test used fixture-installed iron marker cells after the copied `HostileOutpost` template failed the unmodified marker precondition. See the repair ledger evidence under `build/v4-evidence/forge-repair-ledger`.
+
+## Embargo checkpoint
 
 The durable Military Core store checks RDUC political conflict independently of reputation. Missions pin issuer, sponsor, beneficiary, payout authority, objective type, and configuration revision. An active conflict rejects admission, objective work, progress, completion, and credit. Hostility suspends existing work and interrupts its outstanding factory repair reservation. An interrupted repair can reconcile an already submitted native outcome without dispatching another edit. Truce retains the suspension. An operator can close the held contract explicitly, without paying or reopening it.
 
@@ -37,11 +43,11 @@ The unchanged full copied Lab fails Cleanroom dedicated startup when `hotbarlock
 | --- | --- |
 | 0. Recon and baseline | Class-by-class source parity, build, mod hashes and exact loader logs collected. Native registry, NPC template and structure marker inventory is incomplete. |
 | 1. Identity and permissions | RDUC mission embargo, independent RPUC config, diagnostics and native guards implemented. Real client dialogue and reconnect still open. |
-| 2. Mission and effect ledgers | Durable mission parties, suspension and settlement guard tested. General native intents, fenced reservations for all effect types and crash-at-each-phase coverage remain open. |
+| 2. Mission and effect ledgers | The Old Factory repair has a durable stock reservation, exclusive mission or operator lease, submission fence, native receipt and settlement. Snapshot tests reopen each phase. Reduced Forge verified actual repair and post-settlement replay. Generic ledgers and target-runtime crash-at-each-phase coverage remain open. |
 | 3. Native industrial sites | Existing V3 claims and placement paths retained. Native power, extraction, oil, refining, storage and service dependency work remains open. |
 | 4. Logistics, communications and organization | Existing V3 pieces retained. V4 physical transport receipts, radio degradation, shift coverage and native logistics remain open. |
 | 5. Territory and dynamic missions | Independent RPUC service/inspection configuration added. Full faction campaign, parasite objectives, objective outcomes and relocation proof remain open. |
 | 6. Construction and defensive services | Existing Rewriter-backed factory repair retained and hardened. V4 construction templates, usability and native readiness evidence remain open. |
 | 7. Integrated release | Reduced dedicated probes and copied Lab staging only. Full target multiplayer, full demonstration world, profiler and release acceptance remain open. |
 
-The detailed runtime logs, original and candidate JAR fingerprints, configuration validation, copied-save manifest, and contract matrix checkpoint live in `build/v4-evidence`. The acceptance checkpoint records 16 partial cases, 1 blocked case, and 56 cases without target-runtime coverage.
+The embargo checkpoint logs, original and candidate JAR fingerprints, configuration validation, copied-save manifest, and contract matrix checkpoint live in `build/v4-evidence`. The acceptance checkpoint records 16 partial cases, 1 blocked case, and 56 cases without target-runtime coverage.

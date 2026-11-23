@@ -718,7 +718,9 @@ public final class FactionCommand extends CommandBase {
                 if (!site.authoredTemplate.isEmpty()) send(sender, "Rewriter committed template " + site.authoredTemplate);
                 com.rdp.militarycore.simulation.SiteRepair repair = data.getSiteRepair(site.id);
                 if (repair != null) {
-                    send(sender, "Factory repair " + repair.status + " authorized by " + repair.operator
+                    send(sender, "Factory repair " + repair.status + " " + repair.phase + " authorized by " + repair.operator
+                            + (repair.mission == null ? "" : " mission " + repair.mission)
+                            + (repair.reason.isEmpty() ? "" : " reason " + repair.reason)
                             + (repair.receipt.isEmpty() ? "" : " Rewriter receipt " + repair.receipt));
                 }
                 data.getZones(site.id).forEach(zone -> send(sender,
