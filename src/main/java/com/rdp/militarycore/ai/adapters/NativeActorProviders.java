@@ -15,6 +15,7 @@ import java.util.concurrent.Executor;
 
 public final class NativeActorProviders {
     private static final String CUSTOM_NPC_CLASS = "noppes.npcs.entity.EntityCustomNpc";
+    public static final String MCHELI_CREW_CLASS = "com.norwood.mcheli.mob.MCH_EntityGunner";
     private static final int CUSTOM_NPC_FLYING_NAVIGATION = 1;
     private static final String JETPACK_FLIGHT_TAG = "RdpMilitaryJetpackFlight";
     private static final String PRIOR_NAVIGATION_TAG = "RdpMilitaryPriorNavigation";
@@ -28,6 +29,8 @@ public final class NativeActorProviders {
         for (String soldier : new String[]{"ArmySoldier", "Bandit", "Commando", "StormTrooper"}) {
             pins.put("techguns.entities.npcs." + soldier, techguns);
         }
+        pins.put(MCHELI_CREW_CLASS, new Pin("mcheli",
+                com.rdp.militarycore.integration.McHeliVehicleProvider.PROVIDER_SHA256));
         pins.put(CUSTOM_NPC_CLASS, new Pin("customnpcs",
                 "3cca966c65b6b6f84593813864176a518cfa47de7f5355ec4897adead5416df9"));
         PINS = Collections.unmodifiableMap(pins);
@@ -149,6 +152,7 @@ public final class NativeActorProviders {
     }
 
     public java.util.function.BooleanSupplier nativeBusy(Entity entity) {
+        if ("com.norwood.mcheli.mob.MCH_EntityGunner".equals(entity.getClass().getName())) return entity::isRiding;
         if (!CUSTOM_NPC_CLASS.equals(entity.getClass().getName())) return () -> false;
         try {
             java.lang.reflect.Method interacting = entity.getClass().getMethod("isInteracting");

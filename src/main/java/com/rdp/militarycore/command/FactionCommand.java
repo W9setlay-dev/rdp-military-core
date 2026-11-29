@@ -16,6 +16,7 @@ import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.world.EscalationTracker;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.MissionContract;
+import com.rdp.militarycore.simulation.OperationRecord;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
 import net.darkhax.gamestages.GameStageHelper;
@@ -156,6 +157,27 @@ public final class FactionCommand extends CommandBase {
         if (args.length == 2 && "config".equalsIgnoreCase(args[0])) {
             config(sender, args[1]);
             return;
+        }
+        if (args.length == 3 && "config".equals(args[0]) && "migrate-resources".equals(args[1])) {
+            requirePermission(sender, 4);
+            SimulationRuntime runtime = simulation();
+            if (runtime.data().getReadError() != null) throw new CommandException(runtime.data().getReadError());
+            try {
+                if ("dry-run".equals(args[2])) {
+                    send(sender, runtime.resourceMigrationStatus());
+                    return;
+                }
+                if ("apply".equals(args[2])) {
+                    runtime.migrateResourceLedger().whenComplete((applied, failure) -> send(sender, failure != null
+                            ? "Resource migration failed. " + failure.getMessage()
+                            : applied ? "Resource ledger moved to the Military snapshot."
+                            : "No resource ledger migration is pending."));
+                    return;
+                }
+            } catch (IllegalArgumentException | IllegalStateException failure) {
+                throw new CommandException(failure.getMessage());
+            }
+            throw new WrongUsageException("/faction config migrate-resources <dry-run|apply>");
         }
         if (args.length == 3 && "config".equals(args[0]) && "migrate-save".equals(args[1])) {
             requirePermission(sender, 4);
@@ -372,7 +394,7 @@ public final class FactionCommand extends CommandBase {
         }
         if (args.length == 2 && "config".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
             return sender.canUseCommand(4, getName())
-                    ? getListOfStringsMatchingLastWord(args, "validate", "reload", "stage-legacy", "migrate-save")
+                    ? getListOfStringsMatchingLastWord(args, "validate", "reload", "stage-legacy", "migrate-save", "migrate-resources")
                     : getListOfStringsMatchingLastWord(args, "validate");
         }
         if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {
@@ -401,8 +423,10 @@ public final class FactionCommand extends CommandBase {
             if (args.length == 2 && "list".equals(args[1])) {
                 MissionContract active = data.currentMission(id);
                 if (active != null && now < active.deadline) {
+                    OperationRecord operation = data.getOperation(active.operationId());
                     send(sender, active.definition + " " + active.phase + " at " + active.site
-                            + " (" + (active.deadline - now) + " ticks remaining)");
+                            + " (" + (active.deadline - now) + " ticks remaining)"
+                            + (operation == null ? "" : " operation " + operation.id + " " + operation.phase));
                     return;
                 }
                 MissionContract previous = data.lastClosedMission(id);
@@ -718,7 +742,8 @@ public final class FactionCommand extends CommandBase {
                 if (!site.authoredTemplate.isEmpty()) send(sender, "Rewriter committed template " + site.authoredTemplate);
                 com.rdp.militarycore.simulation.SiteRepair repair = data.getSiteRepair(site.id);
                 if (repair != null) {
-                    send(sender, "Factory repair " + repair.status + " " + repair.phase + " authorized by " + repair.operator
+                    String repairName = site.repairCell == null ? "Factory repair" : "Field station repair";
+                    send(sender, repairName + " " + repair.status + " " + repair.phase + " authorized by " + repair.operator
                             + (repair.mission == null ? "" : " mission " + repair.mission)
                             + (repair.reason.isEmpty() ? "" : " reason " + repair.reason)
                             + (repair.receipt.isEmpty() ? "" : " Rewriter receipt " + repair.receipt));

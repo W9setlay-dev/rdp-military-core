@@ -20,8 +20,8 @@ import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.player.FactionReconReport;
 import com.rdp.militarycore.simulation.PlayerIncident;
 import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -264,7 +264,8 @@ public final class JsonEventScheduler {
             return;
         }
         WorldServer world = DimensionManager.getWorld(site.bounds.dimension);
-        if (world == null || world.isRemote) {
+        if (world == null || world.isRemote || !FactionCore.INSTANCE.getSimulation().registeredSites()
+                .permitsPlayerIncidentResponse(world, incident)) {
             return;
         }
         ScheduledEventDefinition definition = selectPlayerIncidentResponse(definitions.values(),
@@ -273,11 +274,7 @@ public final class JsonEventScheduler {
         if (definition == null) {
             return;
         }
-        EntityPlayer player = world.getPlayerEntityByUUID(incident.player);
-        Vec3d position = player != null && player.isEntityAlive() && !player.isSpectator()
-                && !player.capabilities.isCreativeMode
-                ? new Vec3d(player.posX, player.posY, player.posZ)
-                : new Vec3d(incident.position.getX() + 0.5D,
+        Vec3d position = new Vec3d(incident.position.getX() + 0.5D,
                 incident.position.getY() + 0.5D, incident.position.getZ() + 0.5D);
         scheduleEscalation(definition, incident.id, TargetSelector.Target.coordinates(position));
     }
@@ -477,14 +474,24 @@ public final class JsonEventScheduler {
 
     private void execute(WorldServer world, ScheduleKey key, PendingEvent pendingEvent) {
         ScheduledEventDefinition definition = pendingEvent.definition;
+        ScheduledEventDefinition.EscalationTrigger trigger = definition.getEscalationTrigger();
+        boolean playerResponse = trigger != null && trigger.getMode()
+                == ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_PLAYER_INCIDENT;
+        FactionCore core = FactionCore.INSTANCE;
+        SimulationRuntime runtime = core == null ? null : core.getSimulation();
         synchronized (this) {
             if (pending.get(key) != pendingEvent) {
                 return;
             }
-            if (!hasActiveCapacity(definition)) {
+            if (!hasActiveCapacity(definition)
+                    || (playerResponse && runtime != null && runtime.isWritePending())) {
                 return;
             }
             pending.remove(key);
+        }
+        if (playerResponse) {
+            dispatchPlayerResponse(world, key, definition, runtime);
+            return;
         }
         TargetSelector.Target target = pendingEvent.target == null
                 ? TargetSelector.select(new MinecraftTargetWorld(world), definition.getTargetQuery())
@@ -501,7 +508,6 @@ public final class JsonEventScheduler {
         try {
             if (pendingEvent.target != null
                     && definition.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT) {
-                FactionCore core = FactionCore.INSTANCE;
                 boolean launched;
                 try {
                     launched = core != null && core.getSimulation() != null
@@ -527,7 +533,6 @@ public final class JsonEventScheduler {
             Vec3d spawnOrigin = definition.getSpawnOrigin();
             if (definition.getSpawnOriginMode()
                     == ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE) {
-                FactionCore core = FactionCore.INSTANCE;
                 Vec3d resolvedOrigin = core == null || core.getSimulation() == null ? null
                         : core.getSimulation().registeredSites().resolveAirDefenseNetworkOrigin(
                                 world, target.getPosition(), definition.getFactionId());
@@ -580,6 +585,46 @@ public final class JsonEventScheduler {
                 releaseTicket(running);
             }
         }
+    }
+
+    private void dispatchPlayerResponse(WorldServer world, ScheduleKey key, ScheduledEventDefinition definition,
+                                        SimulationRuntime runtime) {
+        PlayerIncident incident = runtime == null || !runtime.isLoaded() ? null
+                : runtime.data().getPlayerIncident(key.operationId);
+        if (incident == null || !definition.getFactionId().equals(incident.faction)
+                || definition.getSpawnType() != EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                || !runtime.registeredSites().permitsPlayerIncidentResponse(world, incident)) {
+            LOGGER.info("Event {} ended because incident {} lost local authority.", definition.getId(), key.operationId);
+            markCompleted(key);
+            return;
+        }
+        long admissionTime = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
+        runtime.submit(() -> runtime.data().preparePlayerResponse(incident.id, admissionTime)).thenCompose(prepared -> {
+            if (prepared == null) return java.util.concurrent.CompletableFuture.completedFuture(false);
+            long now = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
+            boolean issued = false;
+            if (now < prepared.deadline && runtime.registeredSites().permitsPlayerIncidentResponse(world, incident)) {
+                try {
+                    Vec3d target = new Vec3d(incident.position.getX() + 0.5D,
+                            incident.position.getY() + 0.5D, incident.position.getZ() + 0.5D);
+                    issued = runtime.registeredSites().fireAssignedArtillery(
+                            world, definition.getFactionId(), definition.getVariant(), target);
+                } catch (ReflectiveOperationException | RuntimeException failure) {
+                    LOGGER.error("Provider request failed for incident {}", incident.id, failure);
+                }
+            }
+            boolean requested = issued;
+            return runtime.submit(() -> runtime.data().recordPlayerResponseDispatch(prepared.id, now, requested))
+                    .thenApply(recorded -> recorded && requested);
+        }).whenComplete((issued, failure) -> {
+            markCompleted(key);
+            if (failure != null) {
+                LOGGER.error("Could not persist response for incident {}", incident.id, failure);
+            } else if (Boolean.TRUE.equals(issued)) {
+                FactionCore.INSTANCE.getEventBus().post(new ArtilleryStrikeEvent(key.toUuid(),
+                        definition.getFactionId(), definition.getDimension(), incident.position));
+            }
+        });
     }
 
     private static ForgeChunkManager.Ticket forceStrikeChunks(WorldServer world, Vec3d target)

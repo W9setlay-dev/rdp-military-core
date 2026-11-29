@@ -1,5 +1,7 @@
 package com.rdp.militarycore.campaign;
 
+import com.google.common.hash.Hasher;
+import com.google.common.hash.Hashing;
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -8,6 +10,7 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** The version 1 authored placement contract shared by campaign sites. */
@@ -40,6 +43,26 @@ final class AuthoredSites {
 
     NBTTagCompound status(WorldServer world, UUID job) throws ReflectiveOperationException {
         return (NBTTagCompound) status.invoke(null, world, job);
+    }
+
+    static boolean matchesSingleCell(NBTTagCompound outcome, FundedSiteRepair.Plan plan, int dimension) {
+        String coordinates = plan.cell.getX() + "," + plan.cell.getY() + "," + plan.cell.getZ();
+        String footprint = plan.facility + ":" + dimension + ":" + plan.archetype + ":" + plan.revision
+                + ":" + coordinates + ":" + coordinates;
+        String cell = plan.cell.toLong() + ":minecraft:air:0:" + plan.material.getRegistryName() + ":0";
+        String hash = checksum("rdp:authored:v1", footprint, cell);
+        return hash.equals(outcome.getString("hash"))
+                && checksum("rdp:authored-complete:v1", plan.job.toString(), hash).equals(outcome.getString("receipt"));
+    }
+
+    private static String checksum(String... transcript) {
+        Hasher hash = Hashing.sha256().newHasher();
+        for (String part : transcript) {
+            byte[] bytes = part.getBytes(StandardCharsets.UTF_8);
+            // Rewriter's transcript prefixes each UTF-8 part with a big-endian byte count.
+            hash.putInt(Integer.reverseBytes(bytes.length)).putBytes(bytes);
+        }
+        return hash.hash().toString();
     }
 
     static void cell(NBTTagList cells, BlockPos pos, Block before, Block after) {

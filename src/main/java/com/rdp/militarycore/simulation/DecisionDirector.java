@@ -44,11 +44,13 @@ final class DecisionDirector {
         Map<UUID, EntityLiving> nextTargets = new HashMap<>();
         SimulationData data = runtime.data();
         for (CheckpointRecord row : data.checkpoints()) {
-            if (row.handover != null) reconcileTerritory(data, row);
+            CheckpointRecord settlement = data.checkpointForService(row.site);
+            if (settlement != null && settlement.handover != null) reconcileTerritory(data, settlement);
             if (row.phase.terminal()) {
                 holds.remove(row.site);
                 occupationStarts.remove(row.site);
                 observations.remove(row.site);
+                if (data.canPrepareCheckpoint(row)) prepareNextEncounter(row, now, assignments);
                 continue;
             }
             SquadRecord defense = data.getSquad(row.defender);
@@ -59,6 +61,7 @@ final class DecisionDirector {
                 continue;
             }
             if (!authority(row, defense, challenge) || now >= row.deadline()) {
+                waitFor(row, "authority_lost_or_expired");
                 if (!data.isWritePending()) {
                     advance(row, INTERRUPTED, now, "authority_lost_or_expired", "continue_order");
                 }
@@ -72,6 +75,10 @@ final class DecisionDirector {
                 waitFor(row, "control_marker_missing");
                 continue;
             }
+            holds.remove(row.site, "dimension_unloaded");
+            holds.remove(row.site, "authority_lost_or_expired");
+            holds.remove(row.site, "checkpoint_unloaded");
+            holds.remove(row.site, "control_marker_missing");
             if (row.phase == PLANNING) {
                 rallyAtHome(row, defense, row.defensePost, assignments);
                 rallyAtHome(row, challenge, row.challengePost, assignments);
@@ -81,7 +88,7 @@ final class DecisionDirector {
             } else {
                 assign(row, challenge, row.challengeOrder, assignments);
             }
-            if (row.phase == ENGAGING && delegationActive(row.defenseOrder) && delegationActive(row.challengeOrder)) {
+            if (engagementAuthorized(row, world)) {
                 selectTargets(row, defense, challenge, nextTargets);
                 selectTargets(row, challenge, defense, nextTargets);
             }
@@ -129,6 +136,25 @@ final class DecisionDirector {
         territoryFailures.remove(row.site);
     }
 
+    private void prepareNextEncounter(CheckpointRecord previous, long now, Map<UUID, BlockPos> assignments) {
+        WorldServer world = runtime.checkpointWorld(previous.dimension);
+        String revision = runtime.checkpointRevision();
+        if (world == null || revision == null || !loaded(world, previous.objective.down())
+                || !loaded(world, previous.relay) || !loaded(world, previous.defensePost)
+                || !loaded(world, previous.challengePost)
+                || !previous.marker.equals(blockId(world, previous.objective.down()))) return;
+        SimulationData data = runtime.data();
+        SquadRecord defense = data.getSquad(previous.defender);
+        SquadRecord challenge = data.getSquad(previous.challenger);
+        rallyAtHome(previous, defense, previous.defensePost, assignments);
+        rallyAtHome(previous, challenge, previous.challengePost, assignments);
+        if (now % REVIEW_TICKS == 0 && !data.isWritePending() && data.canRearmCheckpoint(previous, now)
+                && ready(defense, previous.defensePost, previous.dimension)
+                && ready(challenge, previous.challengePost, previous.dimension)) {
+            submit(previous, () -> data.rearmCheckpoint(previous, now, revision));
+        }
+    }
+
     private boolean authority(CheckpointRecord row, SquadRecord defense, SquadRecord challenge) {
         SimulationData data = runtime.data();
         SimulationData.Site site = data.getSite(row.site);
@@ -140,6 +166,23 @@ final class DecisionDirector {
                 && data.checkpointHostile(defense.faction, challenge.faction)))
                 && challenge.order != SquadRecord.Order.STAND_DOWN
                 && (captured || defense.order != SquadRecord.Order.STAND_DOWN) && !challenge.members.isEmpty();
+    }
+
+    boolean engagementAuthorized(CheckpointRecord row, WorldServer world) {
+        return row != null && row.phase == ENGAGING && row.dimension == world.provider.getDimension()
+                && runtime.checkpointTime() < row.deadline()
+                && loaded(world, row.objective.down()) && loaded(world, row.relay)
+                && row.marker.equals(blockId(world, row.objective.down()))
+                && delegationActive(row.defenseOrder) && delegationActive(row.challengeOrder)
+                && authority(row, runtime.data().getSquad(row.defender), runtime.data().getSquad(row.challenger));
+    }
+
+    boolean isChallengerAtCheckpoint(CheckpointRecord row, Entity target) {
+        SimulationData.Asset asset = runtime.activeAsset(target);
+        SquadRecord squad = runtime.data().getActorSquad(target.getUniqueID());
+        return asset != null && squad != null && row.challenger.equals(squad.id)
+                && infantry(target.getUniqueID())
+                && row.objective.distanceSq(target.getPosition()) <= CONTACT_DISTANCE_SQUARED;
     }
 
     private void review(WorldServer world, CheckpointRecord row, SquadRecord defense, SquadRecord challenge, long now) {
@@ -291,7 +334,7 @@ final class DecisionDirector {
         for (UUID id : squad.members) {
             EntityLiving actor = runtime.loadedActor(id);
             int offset = slot++ % 5 - 2;
-            if (actor != null && actor.dimension == row.dimension) {
+            if (actor != null && actor.dimension == row.dimension && !assignments.containsKey(id)) {
                 assignments.put(id, near(actor, post, 25, row.dimension) ? null : post.add(0, 0, offset));
             }
         }
@@ -351,19 +394,24 @@ final class DecisionDirector {
     }
 
     boolean deniesTarget(Entity source, Entity target) {
-        if (source == null || target == null) return false;
+        return target != null && isUnderCheckpointOrders(source)
+                && (targets.get(source.getUniqueID()) != target || !permitsCombat(source, target));
+    }
+
+    boolean deniesImpact(Entity source, Entity target) {
+        return target != null && isUnderCheckpointOrders(source) && !permitsCombat(source, target);
+    }
+
+    private boolean isUnderCheckpointOrders(Entity source) {
+        if (source == null) return false;
         SquadRecord squad = runtime.data().getActorSquad(source.getUniqueID());
         if (squad == null || runtime.activeAsset(source) == null) return false;
         for (CheckpointRecord row : runtime.data().checkpoints()) {
             if (row.phase != PLANNING && !row.phase.terminal() && row.involves(squad.id)) {
-                return targets.get(source.getUniqueID()) != target;
+                return true;
             }
         }
         return false;
-    }
-
-    boolean deniesImpact(Entity source, Entity target) {
-        return deniesTarget(source, target) && !permitsCombat(source, target);
     }
 
     boolean permitsCombat(Entity source, Entity target) {
@@ -373,12 +421,12 @@ final class DecisionDirector {
         SquadRecord targetSquad = runtime.data().getActorSquad(target.getUniqueID());
         if (targetSquad == null || sourceSquad == null || sourceSquad.id.equals(targetSquad.id)) return false;
         for (CheckpointRecord row : runtime.data().checkpoints()) {
-            if (row.phase == ENGAGING && row.involves(sourceSquad.id) && row.involves(targetSquad.id)
+            if (row.involves(sourceSquad.id) && row.involves(targetSquad.id)
                     && source.world == target.world
-                    && source.dimension == row.dimension && row.objective.distanceSq(source.getPosition())
+                    && source.world instanceof WorldServer && source.dimension == row.dimension
+                    && row.objective.distanceSq(source.getPosition())
                     <= CONTACT_DISTANCE_SQUARED && row.objective.distanceSq(target.getPosition())
-                    <= CONTACT_DISTANCE_SQUARED && delegationActive(row.defenseOrder) && delegationActive(row.challengeOrder)
-                    && authority(row, runtime.data().getSquad(row.defender), runtime.data().getSquad(row.challenger))) {
+                    <= CONTACT_DISTANCE_SQUARED && engagementAuthorized(row, (WorldServer) source.world)) {
                 return true;
             }
         }
@@ -386,8 +434,7 @@ final class DecisionDirector {
     }
 
     void observeDamage(Entity source, Entity injured, long now) {
-        if (source == null || runtime.activeAsset(source) == null || runtime.activeAsset(injured) == null
-                || !infantry(source.getUniqueID()) || !infantry(injured.getUniqueID())) return;
+        if (!permitsCombat(source, injured)) return;
         SquadRecord attack = runtime.data().getActorSquad(source.getUniqueID());
         SquadRecord defense = runtime.data().getActorSquad(injured.getUniqueID());
         if (attack == null || defense == null) return;
@@ -418,7 +465,7 @@ final class DecisionDirector {
     }
 
     private boolean delegationActive(CheckpointOrder order) {
-        if (!order.started()) return false;
+        if (order == null || !order.started()) return false;
         SimulationData.Asset officer = runtime.data().getAsset(order.officer);
         return officer != null && officer.status != SimulationData.AssetState.RETIRED;
     }

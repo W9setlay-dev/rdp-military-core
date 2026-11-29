@@ -9,6 +9,7 @@ import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import com.rdp.militarycore.integration.RecurrentComplexProvider.Placement;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.MilitaryResourceData;
+import com.rdp.militarycore.simulation.PlayerIncident;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
 import net.minecraft.nbt.CompressedStreamTools;
@@ -67,6 +68,7 @@ public final class RegisteredSites {
     private final LinkedHashMap<UUID, AggressorReceipt> civilianAggressors = new LinkedHashMap<>();
     private final Set<UUID> techgunsInFlight = new HashSet<>();
     private final Set<String> resourceConfigurationFailures = new HashSet<>();
+    private final Set<String> registeredResourceAccounts = new HashSet<>();
     private final Map<UUID, Long> techgunsRetryAfter = new HashMap<>();
     private final Map<String, int[]> sizes = new HashMap<>();
     private Map<String, ConfigSnapshot.StructureBinding> structureBindings = java.util.Collections.emptyMap();
@@ -156,6 +158,19 @@ public final class RegisteredSites {
                                          net.minecraft.util.math.Vec3d target)
             throws ReflectiveOperationException {
         return deployment.fireAssignedArtillery(world, faction, variant, target);
+    }
+
+    public boolean permitsPlayerIncidentResponse(WorldServer world, PlayerIncident incident) {
+        if (!runtime.belongsToServer(world) || !runtime.isLoaded() || runtime.data().requiresMigration()
+                || runtime.data().getReadError() != null || incident == null || incident.position == null
+                || incident.kind == PlayerIncident.Kind.RESTRICTED_ACCESS) return false;
+        SimulationData.Site site = runtime.data().getSite(incident.site);
+        EntityPlayer player = world.getPlayerEntityByUUID(incident.player);
+        return site != null && incident.faction.equals(site.owner) && site.bounds.dimension == world.provider.getDimension()
+                && runtime.data().canUseSite(site.id) && site.bounds.contains(incident.position)
+                && world.isBlockLoaded(incident.position, false)
+                && player != null && player.isEntityAlive() && site.bounds.contains(player.getPosition())
+                && SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), site.owner, player);
     }
 
     public String launch(WorldServer world, String site, String event,
@@ -361,6 +376,11 @@ public final class RegisteredSites {
                         throw new IllegalArgumentException("Offset outside template: " + offset);
                     }
                 }
+                BlockPos repair = site.anchors.get("repair");
+                if (RcSiteConfig.STATION.equals(site.campaign) && repair != null
+                        && !rc.hasGlassWindow(site.id, repair)) {
+                    throw new IllegalArgumentException("Station repair anchor must contain vanilla glass in the template");
+                }
                 for (RcSiteConfig.Slot slot : site.slots) {
                     String problem = diagnose(slot, ai);
                     if (problem != null && slot.duty == null) candidate.errors.add(site.id + "/" + slot.id + ": " + problem);
@@ -398,6 +418,7 @@ public final class RegisteredSites {
             nuclear.clear();
             deployment.clear();
             resourceConfigurationFailures.clear();
+            registeredResourceAccounts.clear();
             status = "RC site mappings " + accepted.size() + ", Techguns ownership mappings "
                     + structureBindings.size() + ", diagnostics " + candidate.errors.size();
         }
@@ -473,6 +494,9 @@ public final class RegisteredSites {
             anchors.setLong(anchor.getKey(), origin.add(anchor.getValue()).toLong());
         }
         binding.setTag("Anchors", anchors);
+        if (RcSiteConfig.STATION.equals(stage) && anchors.hasKey("repair", 4)) {
+            binding.setBoolean("StationWindow", true);
+        }
         journal.put(stage, binding);
         journal.flush(world);
         Placement placement = provider.generate(world, mapping.id, origin, seed);
@@ -761,23 +785,37 @@ public final class RegisteredSites {
         if (mapping.abstractResources.isEmpty()) return;
         for (RcSiteConfig.ResourceField field : mapping.abstractResources) {
             String failureKey = site + "/" + field.resource;
-            if (resourceConfigurationFailures.contains(failureKey)) continue;
+            if (runtime.resourceWritePending()) return;
+            if (resourceConfigurationFailures.contains(failureKey) || registeredResourceAccounts.contains(failureKey)) {
+                continue;
+            }
             try {
-                MilitaryResourceData.RegistrationResult result =
-                        runtime.resources().registerAccount(site, field.resource, field.initialReserve,
-                                field.capacity, field.unitsPerInterval, field.intervalTicks, now, runtime.data());
-                if (result == MilitaryResourceData.RegistrationResult.CAPACITY) {
-                    throw new IllegalStateException("Military resource account capacity reached");
-                }
-                if (result == MilitaryResourceData.RegistrationResult.CREATED) {
-                    LOG.info("Registered finite abstract resource {} at site {}", field.resource, site);
-                }
+                runtime.registerResourceAccount(site, field.resource, field.initialReserve, field.capacity,
+                        field.unitsPerInterval, field.intervalTicks, now).whenComplete((result, failure) -> {
+                    if (failure != null || result == MilitaryResourceData.RegistrationResult.CAPACITY) {
+                        resourceConfigurationFailures.add(failureKey);
+                        LOG.error("Could not register abstract resource {} at site {}", field.resource, site,
+                                failure == null ? new IllegalStateException("Military resource account capacity reached")
+                                        : failure);
+                        return;
+                    }
+                    registeredResourceAccounts.add(failureKey);
+                    if (result == MilitaryResourceData.RegistrationResult.CREATED) {
+                        LOG.info("Registered finite abstract resource {} at site {}", field.resource, site);
+                    }
+                });
             } catch (IllegalArgumentException | IllegalStateException failure) {
                 resourceConfigurationFailures.add(failureKey);
-                LOG.error("Could not register abstract resource {} at site {}: {}",
-                        field.resource, site, failure.getMessage(), failure);
+                LOG.error("Could not register abstract resource {} at site {}", field.resource, site, failure);
             }
         }
+    }
+
+    private static BlockPos stationRepairMarker(WorldServer world, UUID id) {
+        NBTTagCompound saved = binding(world, RcSiteConfig.STATION, id);
+        NBTTagCompound anchors = saved.getCompoundTag("Anchors");
+        return saved.getBoolean("StationWindow") && anchors.hasKey("repair", 4)
+                ? BlockPos.fromLong(anchors.getLong("repair")) : null;
     }
 
     private void admit(WorldServer world, Placement placement, String faction, String archetype, UUID id) {
@@ -789,9 +827,13 @@ public final class RegisteredSites {
         if (!placement.complete) return;
         SimulationData.Site site = new SimulationData.Site(id, placement.bounds, archetype, faction, 0);
         NBTTagCompound factory = binding(world, RcSiteConfig.FACTORY, id);
-        runtime.submit(() -> factory.isEmpty() ? runtime.data().registerSite(site)
-                : runtime.data().registerAuthoredSite(site, RcSiteConfig.FACTORY, SimulationData.ZoneKind.STAFF,
-                        BlockPos.fromLong(factory.getCompoundTag("Anchors").getLong("sensor"))))
+        BlockPos stationRepair = stationRepairMarker(world, id);
+        runtime.submit(() -> {
+            if (stationRepair != null) return runtime.data().registerStationMaintenance(site, stationRepair);
+            if (factory.isEmpty()) return runtime.data().registerSite(site);
+            return runtime.data().registerAuthoredSite(site, RcSiteConfig.FACTORY, SimulationData.ZoneKind.STAFF,
+                    BlockPos.fromLong(factory.getCompoundTag("Anchors").getLong("sensor")));
+        })
                 .whenComplete((result, failure) -> {
             status = failure == null ? "RC " + placement.template + " at " + placement.bounds.min + " " + result
                     : "RC faction assignment failed: " + failure.getMessage();

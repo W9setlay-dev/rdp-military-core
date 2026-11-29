@@ -14,7 +14,6 @@ import com.norwood.mcheli.weapon.MCH_WeaponMachineGun1;
 import com.norwood.mcheli.weapon.MCH_WeaponMachineGun2;
 import com.norwood.mcheli.weapon.MCH_WeaponSet;
 import com.rdp.militarycore.FactionCore;
-import com.rdp.militarycore.simulation.CheckpointRecord;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
@@ -175,7 +174,7 @@ public final class McHeliGround {
         SimulationData.Site site = runtime.data().getSite(asset.siteId);
         return site != null && site.owner.equals(asset.owner) && runtime.data().canUseSite(site.id)
                 && (!requirePosition || (McHeliAir.assigned(vehicle)
-                        ? McHeliAir.inAirspace(site, vehicle.getPosition())
+                        ? McHeliAir.inAirspace((WorldServer) vehicle.world, site, vehicle.getPosition())
                         : site.bounds.contains(vehicle.getPosition()))) ? site : null;
     }
 
@@ -204,7 +203,8 @@ public final class McHeliGround {
         }
         int seat = assignment.getInteger("GunnerSeat");
         boolean pilotDuty = duty == Duty.FRONTLINE || duty == Duty.AIR_PATROL;
-        if (duty != Duty.AIR_PATROL || McHeliAir.inAirspace(site, vehicle.getPosition())) {
+        if (duty != Duty.AIR_PATROL
+                || McHeliAir.inAirspace((WorldServer) vehicle.world, site, vehicle.getPosition())) {
             if (pilotDuty) commission(vehicle, assignment, 0);
             if (seat >= 0 && (!pilotDuty || seat != 0)) commission(vehicle, assignment, seat);
         }
@@ -264,21 +264,16 @@ public final class McHeliGround {
             stop(vehicle, assignment, "NO_CREW_OR_FUEL");
             return;
         }
-        SimulationRuntime runtime = runtime(vehicle);
-        CheckpointRecord checkpoint = runtime.data().getCheckpoint(site.id);
-        boolean contested = checkpoint != null && checkpoint.phase == CheckpointRecord.Phase.ENGAGING;
-        boolean incursion = vehicle.world.playerEntities.stream().anyMatch(player ->
-                site.bounds.contains(player.getPosition()) && SiteCombat.hostile(FactionCore.INSTANCE,
-                        runtime.data(), site.owner, player));
-        BlockPos destination = BlockPos.fromLong(assignment.getLong(contested || incursion ? "Post" : "Pad"));
+        WorldServer world = (WorldServer) vehicle.world;
+        boolean alert = SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site);
+        BlockPos destination = BlockPos.fromLong(assignment.getLong(alert ? "Post" : "Pad"));
         double dx = destination.getX() + .5 - vehicle.posX;
         double dz = destination.getZ() + .5 - vehicle.posZ;
         if (dx * dx + dz * dz < 1.5) {
-            stop(vehicle, assignment, contested || incursion ? "AT_FRONTLINE" : "PARKED");
+            stop(vehicle, assignment, alert ? "AT_FRONTLINE" : "PARKED");
             return;
         }
         double length = Math.sqrt(dx * dx + dz * dz);
-        WorldServer world = (WorldServer) vehicle.world;
         AxisAlignedBB next = vehicle.getEntityBoundingBox().offset(dx / length * 1.5, 0, dz / length * 1.5);
         BlockPos ahead = new BlockPos(vehicle.posX + dx / length * 1.5, vehicle.posY,
                 vehicle.posZ + dz / length * 1.5);
@@ -298,7 +293,7 @@ public final class McHeliGround {
         vehicle.setRotYaw(vehicle.getYaw() + MathHelper.clamp(turn, -5, 5));
         vehicle.setBrake(Math.abs(turn) > 18 || vehicle.getCurrentThrottle() > .30);
         vehicle.throttleUp = Math.abs(turn) <= 18 && vehicle.getCurrentThrottle() < .22;
-        assignment.setString("State", contested || incursion ? "TO_FRONTLINE" : "RETURNING");
+        assignment.setString("State", alert ? "TO_FRONTLINE" : "RETURNING");
     }
 
     private static void stop(MCH_EntityAircraft vehicle, NBTTagCompound assignment, String reason) {
@@ -327,9 +322,12 @@ public final class McHeliGround {
             return false;
         }
         SimulationData.Site site = site(vehicle);
+        String duty = vehicle.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty");
         return site != null && (!McHeliAir.assigned(vehicle) || McHeliAir.onMission(vehicle))
                 && site.bounds.contains(target.getPosition())
-                && SiteCombat.hostile(FactionCore.INSTANCE, runtime(vehicle).data(), site.owner, target);
+                && SiteCombat.hostile(FactionCore.INSTANCE, runtime(vehicle).data(), site.owner, target)
+                && (Duty.TURRET.name().equals(duty) || SiteCombat.frontlineTarget(
+                        FactionCore.INSTANCE, (WorldServer) vehicle.world, site, target));
     }
 
     public static EntityLivingBase target(MCH_EntityGunner gunner, MCH_EntityAircraft vehicle) {
@@ -353,6 +351,8 @@ public final class McHeliGround {
         Entity gunner = seat < 0 ? null : aircraft.getEntityBySeatId(seat);
         MCH_WeaponSet weapon = gunner == null ? null : aircraft.getCurrentWeapon(gunner);
         return " duty=" + assignment.getString("Duty") + " state=" + assignment.getString("State")
+                + (assignment.hasKey("AirControlOwner") ? " movementOwner=" + assignment.getString("AirControlOwner") : "")
+                + (assignment.hasKey("LastAirSortie") ? " lastSortie=" + assignment.getString("LastAirSortie") : "")
                 + " model=" + aircraft.getTypeName() + " texture=" + aircraft.getTextureName()
                 + " fuel=" + aircraft.getFuel() + " pilot=" + (aircraft.getRiddenByEntity() == null ? "-"
                         : aircraft.getRiddenByEntity().getUniqueID())

@@ -111,6 +111,11 @@ final class RcSiteConfig {
             for (String key : required) {
                 if (!anchors.containsKey(key)) throw new IllegalArgumentException("Missing anchor " + key);
             }
+            BlockPos repair = anchors.get("repair");
+            if (STATION.equals(campaign) && repair != null
+                    && (repair.equals(anchors.get("archive")) || repair.equals(anchors.get("actor")))) {
+                throw new IllegalArgumentException("Station repair must use a separate window anchor");
+            }
             Set<String> slotIds = new LinkedHashSet<>();
             for (String kind : new String[]{"techguns", "wartech", "mcheli"}) {
                 if (!row.has(kind)) continue;

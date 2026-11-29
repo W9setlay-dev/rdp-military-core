@@ -120,6 +120,23 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void stationMaintenanceAnchorIsOptionalAndCannotAliasCampaignMarkers() throws Exception {
+        String campaign = ",\"campaign\":\"" + RcSiteConfig.STATION + "\",\"anchors\":"
+                + "{\"archive\":[1,1,1],\"actor\":[2,1,1]";
+        RcSiteConfig legacy = read(site("LegacyStation", campaign + "}"));
+        assertTrue(legacy.errors.isEmpty());
+        assertFalse(legacy.campaign.get(RcSiteConfig.STATION).anchors.containsKey("repair"));
+
+        RcSiteConfig station = read(site("Station", campaign + ",\"repair\":[8,3,3]}"));
+        assertTrue(station.errors.isEmpty());
+        assertEquals(new BlockPos(8, 3, 3), station.campaign.get(RcSiteConfig.STATION).anchors.get("repair"));
+
+        RcSiteConfig aliased = read(site("Aliased", campaign + ",\"repair\":[1,1,1]}"));
+        assertTrue(aliased.campaign.isEmpty());
+        assertTrue(aliased.errors.get(0).contains("separate window anchor"));
+    }
+
+    @Test
     public void configuredSquadsRejectUnknownOrVehicleSlots() throws Exception {
         String slots = ",\"techguns\":[{\"id\":\"guard\",\"type\":\"techguns:armysoldier\","
                 + "\"role\":\"guard\",\"offset\":[1,1,1],\"facing\":\"north\"}],"

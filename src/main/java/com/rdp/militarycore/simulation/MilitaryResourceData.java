@@ -12,9 +12,12 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -109,7 +112,7 @@ public final class MilitaryResourceData extends WorldSavedData {
             long nextTick = resumedLastTick + intervals * intervalTicks;
             boolean reachedCapacity = nextBalance == capacity;
             if (reachedCapacity) {
-                nextTick = now;
+                return copy(nextReserve, nextBalance, now, true, now);
             }
             return copy(nextReserve, nextBalance, nextTick, false, 0);
         }
@@ -227,7 +230,9 @@ public final class MilitaryResourceData extends WorldSavedData {
 
     private final Thread ownerThread = Thread.currentThread();
     private Map<String, Account> accounts = new TreeMap<>();
+    private final Set<String> producers = new TreeSet<>();
     private Map<UUID, Transaction> transactions = new TreeMap<>();
+    private long latestAccountTick;
     private NBTTagCompound unreadable;
 
     public MilitaryResourceData(String name) {
@@ -298,36 +303,76 @@ public final class MilitaryResourceData extends WorldSavedData {
             return RegistrationResult.REPLAYED;
         }
         if (accounts.size() >= MAX_ACCOUNTS) return RegistrationResult.CAPACITY;
-        accounts.put(key, candidate);
+        storeAccount(key, candidate);
         markDirty();
         return RegistrationResult.CREATED;
     }
 
-    /** Advances all accounts using saved site state; this does not load or edit any chunks. */
+    static MilitaryResourceData readSnapshot(NBTTagCompound tag) {
+        MilitaryResourceData data = new MilitaryResourceData(DATA_NAME);
+        data.load(tag);
+        return data;
+    }
+
+    MilitaryResourceData snapshotCopy() {
+        requireReadable();
+        MilitaryResourceData copy = new MilitaryResourceData(DATA_NAME);
+        copy.accounts.putAll(accounts);
+        copy.producers.addAll(producers);
+        copy.transactions.putAll(transactions);
+        copy.latestAccountTick = latestAccountTick;
+        return copy;
+    }
+
+    static final class Production {
+        final MilitaryResourceData ledger;
+        final long produced;
+
+        private Production(MilitaryResourceData ledger, long produced) {
+            this.ledger = ledger;
+            this.produced = produced;
+        }
+    }
+
+    Production prepareProduction(long now, SimulationData simulation) {
+        Map<String, Account> updated = productionChanges(now, simulation);
+        if (updated.isEmpty()) return null;
+        MilitaryResourceData copy = snapshotCopy();
+        return new Production(copy, copy.applyProduction(now, updated));
+    }
+
+    /** Advances production using saved site state without loading chunks. */
     public long advance(long now, SimulationData simulation) {
+        return applyProduction(now, productionChanges(now, simulation));
+    }
+
+    private Map<String, Account> productionChanges(long now, SimulationData simulation) {
         requireWritable();
         Objects.requireNonNull(simulation, "simulation");
-        if (now < 0) throw new IllegalArgumentException("Negative military resource tick");
-        Map<String, Account> updated = new TreeMap<>(accounts);
-        long producedTotal = 0;
-        boolean changed = false;
-        for (Map.Entry<String, Account> row : accounts.entrySet()) {
-            Account account = row.getValue();
+        if (now < latestAccountTick) throw new IllegalArgumentException("Military resource time moved backwards");
+        Map<String, Account> updated = new HashMap<>();
+        for (String key : producers) {
+            Account account = accounts.get(key);
             SimulationData.Site site = simulation.getSite(account.site);
             boolean eligible = site != null && site.bounds.dimension == account.dimension
                     && site.owner.equals(account.owner) && simulation.serviceAvailable(account.site);
             Account next = account.advance(now, eligible);
             if (next != account) {
-                updated.put(row.getKey(), next);
-                producedTotal += next.balance - account.balance;
-                changed = true;
+                updated.put(key, next);
             }
         }
-        if (changed) {
-            accounts = updated;
-            markDirty();
+        return updated;
+    }
+
+    private long applyProduction(long now, Map<String, Account> updated) {
+        long produced = 0;
+        for (Map.Entry<String, Account> change : updated.entrySet()) {
+            produced += change.getValue().balance - accounts.get(change.getKey()).balance;
+            storeAccount(change.getKey(), change.getValue());
         }
-        return producedTotal;
+        if (!updated.isEmpty()) markDirty();
+        latestAccountTick = now;
+        return produced;
     }
 
     public boolean transfer(UUID receipt, UUID sourceSite, UUID destinationSite,
@@ -346,11 +391,14 @@ public final class MilitaryResourceData extends WorldSavedData {
         if (source.balance < amount || amount > destination.capacity - destination.balance) {
             throw new IllegalArgumentException("Insufficient resource balance or destination capacity");
         }
-        Map<String, Account> updated = new TreeMap<>(accounts);
-        updated.put(key(source.site, resourceId), source.withBalance(source.balance - amount));
-        updated.put(key(destination.site, resourceId), destination.withBalance(destination.balance + amount));
+        Account debit = source.withBalance(source.balance - amount);
+        long creditedBalance = destination.balance + amount;
+        Account credit = creditedBalance == destination.capacity && destination.remainingReserve > 0
+                ? destination.copy(destination.remainingReserve, creditedBalance, latestAccountTick, true, latestAccountTick)
+                : destination.withBalance(creditedBalance);
         record(transaction);
-        accounts = updated;
+        storeAccount(key(source.site, resourceId), debit);
+        storeAccount(key(destination.site, resourceId), credit);
         markDirty();
         return true;
     }
@@ -366,7 +414,7 @@ public final class MilitaryResourceData extends WorldSavedData {
         if (source.balance < amount) throw new IllegalArgumentException("Insufficient resource balance");
         Account next = source.withBalance(source.balance - amount);
         record(transaction);
-        accounts.put(key(siteId, resourceId), next);
+        storeAccount(key(siteId, resourceId), next);
         markDirty();
         return true;
     }
@@ -432,8 +480,21 @@ public final class MilitaryResourceData extends WorldSavedData {
                 throw new IllegalArgumentException("Duplicate military resource transaction receipt");
             }
         }
-        accounts = loadedAccounts;
+        accounts.clear();
+        producers.clear();
+        latestAccountTick = 0;
+        loadedAccounts.forEach(this::storeAccount);
         transactions = loadedTransactions;
+    }
+
+    private void storeAccount(String key, Account account) {
+        accounts.put(key, account);
+        latestAccountTick = Math.max(latestAccountTick, Math.max(account.lastAdvancedTick, account.pausedAtTick));
+        if (!account.paused || account.remainingReserve > 0 && account.balance < account.capacity) {
+            producers.add(key);
+        } else {
+            producers.remove(key);
+        }
     }
 
     private Account requireOperationalAccount(UUID siteId, String resource, SimulationData simulation) {

@@ -23,7 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 final class FactionAiCommand {
-    private static final String USAGE = "/faction ai <status|capacity|actor|enroll|vehicle|mobility|squad|routine|checkpoint|intel|escalation|learning|config>";
+    private static final String USAGE = "/faction ai <status|capacity|actor|enroll|vehicle|aviation|mobility|squad|routine|checkpoint|intel|escalation|learning|config>";
 
     static void execute(SimulationRuntime runtime, ICommandSender sender, String[] args) throws CommandException {
         requirePermission(sender, 2);
@@ -51,6 +51,9 @@ final class FactionAiCommand {
                     return;
                 case "vehicle":
                     vehicle(runtime, sender, args);
+                    return;
+                case "aviation":
+                    aviation(runtime, sender, args);
                     return;
                 case "mobility":
                     mobility(runtime, sender, args);
@@ -92,12 +95,16 @@ final class FactionAiCommand {
                     send(sender, player + " vs " + faction + ": reputation " + standing.reputation
                             + ", stage " + profile.sites.escalationFor(standing.reputation)
                             + ", verified access incidents " + data.getPlayerIncidents(player, faction).size());
-                    data.getPlayerIncidents(player, faction).stream().limit(16).forEach(incident ->
-                            send(sender, incident.id + " " + incident.kind + " " + incident.action
+                    data.getPlayerIncidents(player, faction).stream().limit(16).forEach(incident -> {
+                        com.rdp.militarycore.simulation.OperationRecord response = data.getPlayerResponse(incident.id);
+                        send(sender, incident.id + " " + incident.kind + " " + incident.action
                                     + " at site " + incident.site + " tick " + incident.observedAt
                                     + " reputation " + incident.reputationDelta
                                     + (incident.position == null ? "" : " position " + incident.position)
-                                    + " policy " + incident.policyRevision));
+                                    + " policy " + incident.policyRevision
+                                    + (response == null ? "" : " response " + response.id + " "
+                                            + response.phase + " " + response.reason));
+                    });
                     return;
                 }
                 case "learning": {
@@ -204,6 +211,63 @@ final class FactionAiCommand {
         }
     }
 
+    private static void aviation(SimulationRuntime runtime, ICommandSender sender, String[] args)
+            throws CommandException {
+        if (args.length == 4 && "status".equals(args[2])) {
+            send(sender, runtime.aviationStatus(UUID.fromString(args[3])));
+            return;
+        }
+        if (args.length == 5 && "facility".equals(args[2])) {
+            UUID site = UUID.fromString(args[3]);
+            String faction = com.rdp.militarycore.faction.FactionIds.requireValid(args[4]);
+            send(sender, "Aviation facility " + site + " " + runtime.data().aviationAvailability(site, faction));
+            return;
+        }
+        requirePermission(sender, 4);
+        if (args.length == 4 && "cancel".equals(args[2])) {
+            report(sender, runtime.cancelAviationRelocation(UUID.fromString(args[3])), "Aviation cancellation");
+            return;
+        }
+        if (args.length == 4 && "reconcile".equals(args[2])) {
+            report(sender, runtime.reconcileAviationAtOrigin(UUID.fromString(args[3])), "Aviation reconciliation");
+            return;
+        }
+        if (args.length == 7 && "marker".equals(args[2])) {
+            send(sender, runtime.registerAviationMarker(UUID.fromString(args[3]),
+                    new net.minecraft.util.math.BlockPos(Integer.parseInt(args[4]), Integer.parseInt(args[5]),
+                            Integer.parseInt(args[6]))));
+            return;
+        }
+        if ((args.length != 14 && args.length != 15) || !"relocate".equals(args[2])) {
+            throw new WrongUsageException("/faction ai aviation relocate <request-uuid> <aircraft-uuid> <pilot-uuid> "
+                    + "<destination-site-uuid> <origin-base> <origin-parking> <origin-taxi|-> "
+                    + "<destination-base> <destination-parking> <destination-taxi|-> <cruise-y> [seat=passenger-uuid,...]");
+        }
+        UUID request = UUID.fromString(args[3]);
+        runtime.requestAviationRelocation(request, UUID.fromString(args[4]), UUID.fromString(args[5]),
+                UUID.fromString(args[6]), args[7], args[8], "-".equals(args[9]) ? "" : args[9],
+                args[10], args[11], "-".equals(args[12]) ? "" : args[12], Integer.parseInt(args[13]),
+                args.length == 15 ? aviationPassengers(args[14]) : java.util.Collections.emptyMap())
+                .whenComplete((operation, failure) -> {
+                    if (failure != null) {
+                        send(sender, "Aviation reservation failed. " + failure.getMessage());
+                    } else {
+                        send(sender, runtime.aviationStatus(operation.id));
+                    }
+                });
+    }
+
+    private static java.util.Map<Integer, UUID> aviationPassengers(String manifest) {
+        java.util.Map<Integer, UUID> seats = new java.util.TreeMap<>();
+        for (String row : manifest.split(",", -1)) {
+            String[] parts = row.split("=", -1);
+            if (parts.length != 2 || seats.put(Integer.parseInt(parts[0]), UUID.fromString(parts[1])) != null) {
+                throw new IllegalArgumentException("Use distinct native seat numbers and passenger UUIDs");
+            }
+        }
+        return seats;
+    }
+
     private static void vehicle(SimulationRuntime runtime, ICommandSender sender, String[] args)
             throws CommandException {
         if (args.length == 4 && "status".equals(args[2])) {
@@ -246,10 +310,16 @@ final class FactionAiCommand {
 
     private static void checkpoint(SimulationRuntime runtime, ICommandSender sender, String[] args)
             throws CommandException {
-        String usage = "/faction ai checkpoint show <site> | stage <site> <defender> <challenger> "
+        String usage = "/faction ai checkpoint show|history|disarm <site> | stage|arm <site> <defender> <challenger> "
                 + "<objective xyz> <relay xyz> <defense post xyz> <challenge post xyz>";
         if (args.length < 4) throw new WrongUsageException(usage);
         UUID site = UUID.fromString(args[3]);
+        if (args.length == 4 && "history".equals(args[2])) {
+            java.util.List<CheckpointRecord> history = runtime.data().checkpointHistory(site);
+            send(sender, "Archived checkpoint encounters " + history.size());
+            history.stream().limit(16).forEach(record -> send(sender, record.describe()));
+            return;
+        }
         if (args.length == 4 && "show".equals(args[2])) {
             CheckpointRecord record = runtime.data().getCheckpoint(site);
             if (record == null) throw new CommandException("Unknown checkpoint " + site);
@@ -261,9 +331,14 @@ final class FactionAiCommand {
             return;
         }
         requirePermission(sender, 4);
-        if (args.length != 18 || !"stage".equals(args[2])) throw new WrongUsageException(usage);
+        if (args.length == 4 && "disarm".equals(args[2])) {
+            report(sender, runtime.submit(() -> runtime.data().disarmCheckpoint(site)), "Checkpoint " + site + " disarmed");
+            return;
+        }
+        boolean recurring = "arm".equals(args[2]);
+        if (args.length != 18 || (!recurring && !"stage".equals(args[2]))) throw new WrongUsageException(usage);
         report(sender, runtime.stageCheckpoint(site, UUID.fromString(args[4]), UUID.fromString(args[5]),
-                position(args, 6), position(args, 9), position(args, 12), position(args, 15)),
+                position(args, 6), position(args, 9), position(args, 12), position(args, 15), recurring),
                 "Checkpoint " + site + " staged");
     }
 

@@ -153,6 +153,10 @@ public final class ActorTaskArbiter {
         FactionActorRecord record = data.getActor(id);
         SimulationData.Asset asset = data.getAsset(id);
         boolean report = !actor.leased && actor.reportUntil > world.getTotalWorldTime();
+        if (data.aviationCrewAssigned(id)) {
+            pause(actor, "AVIATION_CREW_ASSIGNED");
+            return false;
+        }
         if (config == null || record == null || asset == null || (!actor.leased && !report && record.schedule == null)
                 || asset.status != SimulationData.AssetState.ACTIVE) {
             pause(actor, "NO_ACTIVE_ROUTINE");

@@ -9,6 +9,8 @@ import java.util.UUID;
 /** A bounded, authored operation and the decisions that survive a world restart. */
 public final class CheckpointRecord {
     static final int LIMIT = 16;
+    static final int HISTORY_LIMIT = 128;
+    static final int REARM_TICKS = 6000;
     public static final int OCCUPATION_TICKS = 100;
     static final int PREPARATION_TICKS = 6000;
     static final int OPERATION_TICKS = 24000;
@@ -44,20 +46,29 @@ public final class CheckpointRecord {
     public final boolean commissioned;
     public final String reason;
     public final String alternative;
+    public final boolean recurring;
 
     public CheckpointRecord(UUID site, UUID defender, UUID challenger, int dimension, BlockPos objective,
                             BlockPos relay, BlockPos defensePost, BlockPos challengePost,
                             String marker, String endpoint, String revision, long now) {
         this(site, defender, challenger, dimension, objective, relay, defensePost, challengePost,
+                marker, endpoint, revision, now, false);
+    }
+
+    CheckpointRecord(UUID site, UUID defender, UUID challenger, int dimension, BlockPos objective,
+                     BlockPos relay, BlockPos defensePost, BlockPos challengePost,
+                     String marker, String endpoint, String revision, long now, boolean recurring) {
+        this(site, defender, challenger, dimension, objective, relay, defensePost, challengePost,
                 marker, endpoint, revision, now, now, now, Phase.PLANNING, null, null, null,
-                null, false, "awaiting_local_readiness", "hold_at_home");
+                null, false, "awaiting_local_readiness", "hold_at_home", recurring);
     }
 
     private CheckpointRecord(UUID site, UUID defender, UUID challenger, int dimension, BlockPos objective,
                              BlockPos relay, BlockPos defensePost, BlockPos challengePost, String marker,
                              String endpoint, String revision, long createdAt, long changedAt, long reviewAt,
                              Phase phase, CheckpointOrder defenseOrder, CheckpointOrder challengeOrder,
-                             CheckpointReport contact, UUID handover, boolean commissioned, String reason, String alternative) {
+                             CheckpointReport contact, UUID handover, boolean commissioned, String reason,
+                             String alternative, boolean recurring) {
         if (defender.equals(challenger) || !marker.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
                 || !endpoint.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || !revision.matches("[a-f0-9]{64}")
                 || createdAt < 0 || changedAt < createdAt || reviewAt < changedAt
@@ -91,18 +102,39 @@ public final class CheckpointRecord {
         this.commissioned = commissioned;
         this.reason = reason;
         this.alternative = alternative;
+        this.recurring = recurring;
     }
 
     CheckpointRecord update(Phase next, long now, CheckpointOrder defense, CheckpointOrder challenge,
                             CheckpointReport report, UUID capture, String why, String rejected) {
         return new CheckpointRecord(site, defender, challenger, dimension, objective, relay, defensePost,
                 challengePost, marker, endpoint, revision, createdAt, now, now + 20, next, defense, challenge,
-                report, capture, commissioned || next == Phase.COMMISSIONED, why, rejected);
+                report, capture, commissioned || next == Phase.COMMISSIONED, why, rejected, recurring);
+    }
+
+    public UUID encounterId() {
+        return UUID.nameUUIDFromBytes((site + "/checkpoint/" + createdAt).getBytes(StandardCharsets.UTF_8));
+    }
+
+    UUID orderScope() {
+        return recurring ? encounterId() : site;
+    }
+
+    CheckpointRecord nextEncounter(long now, String currentRevision) {
+        boolean reverse = handover != null;
+        return new CheckpointRecord(site, reverse ? challenger : defender, reverse ? defender : challenger,
+                dimension, objective, relay, reverse ? challengePost : defensePost,
+                reverse ? defensePost : challengePost, marker, endpoint, currentRevision, now, true);
+    }
+
+    CheckpointRecord disarm() {
+        return new CheckpointRecord(site, defender, challenger, dimension, objective, relay, defensePost,
+                challengePost, marker, endpoint, revision, createdAt, changedAt, reviewAt, phase,
+                defenseOrder, challengeOrder, contact, handover, commissioned, reason, alternative, false);
     }
 
     OperationRecord operation(UUID origin) {
-        UUID source = UUID.nameUUIDFromBytes((site + "/checkpoint/" + createdAt).getBytes(StandardCharsets.UTF_8));
-        return new OperationRecord(source, "checkpoint_director", origin, "checkpoint", revision,
+        return new OperationRecord(encounterId(), "checkpoint_director", origin, "checkpoint", revision,
                 dimension, createdAt, deadline());
     }
 
@@ -121,7 +153,8 @@ public final class CheckpointRecord {
 
     public String describe() {
         return site + " " + phase + " " + reason + " alternative=" + alternative + " review=" + reviewAt
-                + " config=" + revision + (handover == null ? "" : " handover=" + handover);
+                + " config=" + revision + " encounter=" + encounterId() + " recurring=" + recurring
+                + (handover == null ? "" : " handover=" + handover);
     }
 
     NBTTagCompound write() {
@@ -143,6 +176,7 @@ public final class CheckpointRecord {
         tag.setString("Phase", phase.name());
         tag.setString("Reason", reason);
         tag.setBoolean("Commissioned", commissioned);
+        if (recurring) tag.setBoolean("Recurring", true);
         tag.setString("Alternative", alternative);
         if (defenseOrder != null) tag.setTag("DefenseOrder", defenseOrder.write());
         if (challengeOrder != null) tag.setTag("ChallengeOrder", challengeOrder.write());
@@ -166,6 +200,6 @@ public final class CheckpointRecord {
                 tag.hasKey("ChallengeOrder") ? CheckpointOrder.read(tag.getCompoundTag("ChallengeOrder")) : null,
                 tag.hasKey("Contact") ? CheckpointReport.read(tag.getCompoundTag("Contact")) : null,
                 tag.hasUniqueId("Handover") ? tag.getUniqueId("Handover") : null, tag.getBoolean("Commissioned"),
-                tag.getString("Reason"), tag.getString("Alternative"));
+                tag.getString("Reason"), tag.getString("Alternative"), tag.getBoolean("Recurring"));
     }
 }

@@ -4,6 +4,7 @@ import com.rdp.militarycore.ai.actor.ActorLoss;
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.SpawnProvenance;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
+import com.rdp.militarycore.ai.adapters.NativeActorProviders;
 import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
 import com.rdp.militarycore.faction.FactionIds;
@@ -42,6 +43,10 @@ public final class SimulationData {
     private static final int VERSION = 4;
     private static final int MAX_RECORDS = 16_384;
     private static final int MAX_LEARNING_SITES = 512;
+    private static final int MAX_ACTIVE_PLAYER_RESPONSES = 16;
+    private static final String PLAYER_RESPONSE_SOURCE = "site_incident";
+    private static final String PLAYER_RESPONSE_TEMPLATE = "player_site_response";
+    static final int MAX_ACTIVE_RELOCATIONS = 16;
 
     public enum AssetState { RESERVED, ACTIVE, UNLOADED, RETIRED, PREPARED, SUBMITTED, RECONCILE_NEEDED }
     public enum Registration { CREATED, REPLAYED, CONFLICT }
@@ -49,6 +54,71 @@ public final class SimulationData {
     public enum SiteCondition { PLACED, DAMAGED, CONTESTED, EVACUATED, ABANDONED, CAPTURED, RESTORED, DESTROYED }
     public enum ZoneKind { PERIMETER, PUBLIC, STAFF, COMMAND, POWER, WAREHOUSE, HANGAR, HAZARD }
     public enum FactionStatus { ACTIVE, DEGRADED, FRAGMENTED, REMNANT, EXTINCT }
+    public enum AviationAvailability { AVAILABLE, RESTRICTED, CONTESTED, SUSPENDED, UNAVAILABLE, UNKNOWN }
+
+    public AviationAvailability aviationAvailability(UUID siteId, String requestingFaction) {
+        Site site = state.sites.get(siteId);
+        if (site == null) return AviationAvailability.UNKNOWN;
+        if (!site.owner.equals(FactionIds.requireValid(requestingFaction))) return AviationAvailability.RESTRICTED;
+        if (getFactionStatus(site.owner) == FactionStatus.EXTINCT || site.condition == SiteCondition.DESTROYED
+                || site.condition == SiteCondition.ABANDONED) return AviationAvailability.UNAVAILABLE;
+        if (site.condition == SiteCondition.CONTESTED) return AviationAvailability.CONTESTED;
+        if (!serviceAvailable(siteId)) return AviationAvailability.SUSPENDED;
+        ConfigSnapshot config = configuration.get();
+        ConfigSnapshot.Facility facility = config == null ? null : config.facilities.get(site.archetype);
+        if (facility == null) return AviationAvailability.UNKNOWN;
+        if (!"airfield".equals(facility.category)
+                && !facility.services.contains("transport_dispatch")) return AviationAvailability.RESTRICTED;
+        return AviationAvailability.AVAILABLE;
+    }
+
+    boolean canRelocateAircraft(UUID origin, UUID destination, String faction) {
+        return aviationAvailability(origin, faction) == AviationAvailability.AVAILABLE
+                && aviationAvailability(destination, faction) == AviationAvailability.AVAILABLE;
+    }
+
+    boolean hasResourceSnapshot() {
+        return state.resourceLedger != null;
+    }
+
+    boolean importResourceLedger(MilitaryResourceData legacy) throws IOException {
+        requireWritable();
+        if (hasResourceSnapshot()) return false;
+        State next = new State(state);
+        next.resourceLedger = legacy.snapshotCopy();
+        commit(next, false);
+        return true;
+    }
+
+    MilitaryResourceData.Account resourceAccount(UUID site, String resource) {
+        if (!hasResourceSnapshot()) throw new IllegalStateException("Resource ledger migration is pending");
+        return state.resourceLedger.getAccount(site, resource);
+    }
+
+    MilitaryResourceData.RegistrationResult registerResourceAccount(UUID site, String resource, long reserve,
+            long capacity, long perInterval, long interval, long now) throws IOException {
+        requireWritable();
+        if (!hasResourceSnapshot()) throw new IllegalStateException("Resource ledger migration is pending");
+        MilitaryResourceData candidate = state.resourceLedger.snapshotCopy();
+        MilitaryResourceData.RegistrationResult result = candidate.registerAccount(site, resource,
+                reserve, capacity, perInterval, interval, now, this);
+        if (result == MilitaryResourceData.RegistrationResult.CREATED) commitResourceLedger(candidate);
+        return result;
+    }
+
+    long advanceResourceSnapshot(long now) throws IOException {
+        requireWritable();
+        MilitaryResourceData.Production production = state.resourceLedger.prepareProduction(now, this);
+        if (production == null) return 0;
+        commitResourceLedger(production.ledger);
+        return production.produced;
+    }
+
+    private void commitResourceLedger(MilitaryResourceData candidate) throws IOException {
+        State next = new State(state);
+        next.resourceLedger = candidate;
+        commit(next, false);
+    }
 
     public boolean canUseSite(UUID siteId) {
         Site site = state.sites.get(siteId);
@@ -57,7 +127,7 @@ public final class SimulationData {
 
     public boolean serviceAvailable(UUID siteId) {
         Site site = state.sites.get(siteId);
-        CheckpointRecord checkpoint = getCheckpoint(siteId);
+        CheckpointRecord checkpoint = checkpointForService(siteId);
         return site != null && canOperate(site) && site.condition != SiteCondition.DAMAGED
                 && (checkpoint == null || checkpoint.commissioned
                 && site.owner.equals(requireSquad(checkpoint.challenger).faction));
@@ -180,6 +250,11 @@ public final class SimulationData {
 
     int reconcileAssets(Map<UUID, Integer> active, Map<UUID, Integer> absent, Map<UUID, Integer> retired,
                         Map<UUID, ActorLoss> nativeLosses) throws IOException {
+        return reconcileAssets(active, absent, retired, nativeLosses, java.util.Collections.emptyMap());
+    }
+
+    int reconcileAssets(Map<UUID, Integer> active, Map<UUID, Integer> absent, Map<UUID, Integer> retired,
+                        Map<UUID, ActorLoss> nativeLosses, Map<UUID, AircraftProfile> aircraft) throws IOException {
         requireWritable();
         State next = new State(state);
         int changes = 0;
@@ -188,7 +263,16 @@ public final class SimulationData {
                     nativeLosses.get(row.getKey()));
         }
         for (Map.Entry<UUID, Integer> row : active.entrySet()) {
-            changes += reconcileAsset(next, row.getKey(), row.getValue(), AssetState.ACTIVE);
+            UUID id = row.getKey();
+            changes += reconcileAsset(next, id, row.getValue(), AssetState.ACTIVE);
+            AircraftProfile profile = aircraft.get(id);
+            VehicleOrderRecord vehicle = next.vehicleOrders.get(id);
+            Asset asset = next.assets.get(id);
+            if (profile != null && vehicle != null && vehicle.aircraft == null
+                    && asset != null && asset.status == AssetState.ACTIVE) {
+                next.vehicleOrders.put(id, vehicle.withAircraft(profile));
+                changes++;
+            }
         }
         for (Map.Entry<UUID, Integer> row : absent.entrySet()) {
             if (!active.containsKey(row.getKey())) {
@@ -345,15 +429,25 @@ public final class SimulationData {
     /** Binds the initial owner receipt and its default subzone in one transaction. */
     public Registration registerAuthoredSite(Site proposed, String template, ZoneKind kind, BlockPos marker)
             throws IOException {
+        return registerAuthoredSite(proposed, template, kind, marker, null);
+    }
+
+    public Registration registerStationMaintenance(Site proposed, BlockPos marker) throws IOException {
+        return registerAuthoredSite(proposed, SiteRepair.STATION_SITE, ZoneKind.STAFF, marker, marker);
+    }
+
+    private Registration registerAuthoredSite(Site proposed, String template, ZoneKind kind, BlockPos marker,
+                                              BlockPos repairCell) throws IOException {
         requireWritable();
         Site prior = state.sites.get(proposed.id);
         if (prior == null ? state.overlaps(proposed.bounds) : !prior.sameFootprint(proposed)) {
             return Registration.CONFLICT;
         }
         if (prior != null && !prior.authoredTemplate.isEmpty()) {
-            return prior.authoredTemplate.equals(template) ? Registration.REPLAYED : Registration.CONFLICT;
+            return prior.authoredTemplate.equals(template) && Objects.equals(prior.repairCell, repairCell)
+                    ? Registration.REPLAYED : Registration.CONFLICT;
         }
-        Site site = (prior == null ? proposed : prior).withAuthoredTemplate(template);
+        Site site = (prior == null ? proposed : prior).withAuthoredTemplate(template, repairCell);
         if (!site.bounds.contains(marker)) throw new IllegalArgumentException("Authored marker outside its site");
         State next = new State(state);
         next.sites.put(site.id, site);
@@ -396,6 +490,13 @@ public final class SimulationData {
     public boolean bindVehicleAsset(UUID entityId, UUID siteId, int dimension, String registryId,
                                     String role, UUID operator, String providerClass, String providerSha256)
             throws IOException {
+        return bindVehicleAsset(entityId, siteId, dimension, registryId, role, operator, providerClass,
+                providerSha256, null);
+    }
+
+    public boolean bindVehicleAsset(UUID entityId, UUID siteId, int dimension, String registryId,
+                                    String role, UUID operator, String providerClass, String providerSha256,
+                                    AircraftProfile aircraft) throws IOException {
         requireWritable();
         Site site = requireSite(siteId);
         if (site.bounds.dimension != dimension || !canOperate(site)) {
@@ -418,8 +519,13 @@ public final class SimulationData {
             if (vehicle != null && prior.status == AssetState.ACTIVE && prior.siteId.equals(siteId)
                     && prior.dimension == dimension && prior.owner.equals(site.owner) && prior.role.equals(role)
                     && prior.registryId.equals(registryId) && vehicle.providerClass.equals(providerClass)
-                    && vehicle.providerSha256.equals(providerSha256)) {
-                return false;
+                    && vehicle.providerSha256.equals(providerSha256)
+                    && (aircraft == null || vehicle.aircraft == null || vehicle.aircraft.sameDefinition(aircraft))) {
+                if (aircraft == null || vehicle.aircraft != null) return false;
+                State next = new State(state);
+                next.vehicleOrders.put(entityId, vehicle.withAircraft(aircraft));
+                commit(next, false);
+                return true;
             }
             throw new IllegalArgumentException("Entity UUID already has a conflicting Military record");
         }
@@ -430,7 +536,7 @@ public final class SimulationData {
         State next = new State(state);
         next.assets.put(entityId, new Asset(entityId, siteId, dimension, AssetState.ACTIVE,
                 registryId, site.owner, role, operator, prior == null ? null : prior.deploymentRevision));
-        next.vehicleOrders.put(entityId, VehicleOrderRecord.enrolled(entityId, providerClass, providerSha256));
+        next.vehicleOrders.put(entityId, VehicleOrderRecord.enrolled(entityId, providerClass, providerSha256, aircraft));
         commit(next, false);
         return true;
     }
@@ -781,15 +887,68 @@ public final class SimulationData {
         return new ArrayList<>(state.checkpoints.values());
     }
 
+    public List<CheckpointRecord> checkpointHistory(UUID site) {
+        List<CheckpointRecord> history = new ArrayList<>();
+        for (CheckpointRecord record : state.checkpointHistory.values()) {
+            if (record.site.equals(site)) history.add(record);
+        }
+        history.sort(java.util.Comparator.comparingLong((CheckpointRecord record) -> record.createdAt).reversed());
+        return history;
+    }
+
+    CheckpointRecord checkpointForService(UUID site) {
+        CheckpointRecord current = getCheckpoint(site);
+        CheckpointRecord prior = state.latestArchivedCapture.get(site);
+        return current != null && current.handover == null && prior != null ? prior : current;
+    }
+
+    boolean canRearmCheckpoint(CheckpointRecord prior, long now) {
+        return now - prior.changedAt >= CheckpointRecord.REARM_TICKS && canPrepareCheckpoint(prior);
+    }
+
+    boolean canPrepareCheckpoint(CheckpointRecord prior) {
+        if (!prior.recurring || !prior.phase.terminal() || getCheckpoint(prior.site) != prior
+                || state.checkpointHistory.size() >= CheckpointRecord.HISTORY_LIMIT) return false;
+        Site site = getSite(prior.site);
+        SquadRecord defense = getSquad(prior.handover == null ? prior.defender : prior.challenger);
+        SquadRecord challenge = getSquad(prior.handover == null ? prior.challenger : prior.defender);
+        return site != null && canOperate(site) && defense != null && challenge != null
+                && site.owner.equals(defense.faction) && checkpointHostile(defense.faction, challenge.faction)
+                && squadCanOperate(defense) && squadCanOperate(challenge)
+                && defense.order == SquadRecord.Order.ROUTINE && challenge.order == SquadRecord.Order.ROUTINE
+                && requireSite(defense.site).stock >= CheckpointRecord.ORDER_STOCK
+                && requireSite(challenge.site).stock >= CheckpointRecord.ORDER_STOCK
+                && !checkpointLeases(defense.id) && !checkpointLeases(challenge.id);
+    }
+
+    boolean rearmCheckpoint(CheckpointRecord prior, long now, String revision) throws IOException {
+        requireWritable();
+        return canRearmCheckpoint(prior, now) && stageCheckpoint(prior.nextEncounter(now, revision), prior);
+    }
+
+    public boolean disarmCheckpoint(UUID site) throws IOException {
+        requireWritable();
+        CheckpointRecord current = getCheckpoint(site);
+        if (current == null || !current.recurring || !current.phase.terminal()) return false;
+        State next = new State(state);
+        next.checkpoints.put(site, current.disarm());
+        commit(next, false);
+        return true;
+    }
+
     public boolean stageCheckpoint(CheckpointRecord record) throws IOException {
+        return stageCheckpoint(record, null);
+    }
+
+    private boolean stageCheckpoint(CheckpointRecord record, CheckpointRecord prior) throws IOException {
         requireWritable();
         Site site = requireSite(record.site);
         SquadRecord defense = requireSquad(record.defender);
         SquadRecord challenge = requireSquad(record.challenger);
         Site defenseHome = requireSite(defense.site);
         Site challengeHome = requireSite(challenge.site);
-        if (state.checkpoints.containsKey(site.id)) return false;
-        if (state.checkpoints.size() >= CheckpointRecord.LIMIT || !canOperate(site)
+        if (getCheckpoint(site.id) != prior) return false;
+        if ((prior == null && state.checkpoints.size() >= CheckpointRecord.LIMIT) || !canOperate(site)
                 || !squadCanOperate(defense) || !squadCanOperate(challenge)
                 || !site.owner.equals(defense.faction) || defense.faction.equals(challenge.faction)
                 || site.id.equals(defenseHome.id) || site.id.equals(challengeHome.id)
@@ -803,7 +962,11 @@ public final class SimulationData {
                 && (row.involves(defense.id) || row.involves(challenge.id)))) {
             throw new IllegalArgumentException("Checkpoint, faction and squad home assignments must agree");
         }
+        OperationRecord operation = record.operation(challengeHome.id);
+        if (state.operations.size() >= MAX_RECORDS || state.operations.containsKey(operation.id)) return false;
         State next = new State(state);
+        if (prior != null) next.archiveCheckpoint(prior);
+        next.operations.put(operation.id, operation);
         next.checkpoints.put(site.id, record);
         commit(next, false);
         return true;
@@ -838,7 +1001,7 @@ public final class SimulationData {
                 || (order != current.defenseOrder && order != current.challengeOrder)) return false;
         Asset officer = order.officer == null ? null : getAsset(order.officer);
         if (officer == null || officer.status != AssetState.RETIRED) return false;
-        CheckpointOrder replacement = order.revise(current.site, order.task, now);
+        CheckpointOrder replacement = order.revise(current.orderScope(), order.task, now);
         State next = new State(state);
         next.checkpoints.put(current.site, current.update(current.phase, now,
                 order == current.defenseOrder ? replacement : current.defenseOrder,
@@ -903,14 +1066,16 @@ public final class SimulationData {
                         home.condition));
                 next.sites.put(depot.id, depot.withState(depot.owner, depot.stock - CheckpointRecord.ORDER_STOCK,
                         depot.condition));
-                if (state.operations.containsKey(operation.id)) return false;
-                next.operations.put(operation.id, operation.advance(OperationRecord.Phase.VALIDATED, now, "eligible")
+                OperationRecord proposed = state.operations.getOrDefault(operation.id, operation);
+                if (proposed.phase != OperationRecord.Phase.PROPOSED
+                        || (!state.operations.containsKey(proposed.id) && state.operations.size() >= MAX_RECORDS)) return false;
+                next.operations.put(operation.id, proposed.advance(OperationRecord.Phase.VALIDATED, now, "eligible")
                         .advance(OperationRecord.Phase.RESERVED, now, "funded")
                         .advance(OperationRecord.Phase.MATERIALIZING, now, "rosters_admitted")
                         .advance(OperationRecord.Phase.ACTIVE, now, "orders_issued"));
-                defenseOrder = new CheckpointOrder(site.id, defense.id, home.id, 1, CheckpointOrder.Task.HOLD,
+                defenseOrder = new CheckpointOrder(current.orderScope(), defense.id, home.id, 1, CheckpointOrder.Task.HOLD,
                         now, current.deadline());
-                challengeOrder = new CheckpointOrder(site.id, challenge.id, depot.id, 1, CheckpointOrder.Task.CONTEST,
+                challengeOrder = new CheckpointOrder(current.orderScope(), challenge.id, depot.id, 1, CheckpointOrder.Task.CONTEST,
                         now, current.deadline());
                 siteChanged = true;
                 break;
@@ -919,7 +1084,7 @@ public final class SimulationData {
                 if (current.contact == null || requireSite(defense.site).stock != 0
                         || !current.contact.freshAt(now) || !defenseOrder.started() || !challengeOrder.started()) return false;
                 // The current officer already received and accepted the local fallback in the hold order.
-                defenseOrder = defenseOrder.revise(site.id, CheckpointOrder.Task.WITHDRAW, now);
+                defenseOrder = defenseOrder.revise(current.orderScope(), CheckpointOrder.Task.WITHDRAW, now);
                 break;
             case CAPTURED:
                 if (!site.owner.equals(defense.faction) || !canOperate(site) || !squadCanOperate(challenge)
@@ -931,7 +1096,7 @@ public final class SimulationData {
                 if (active == null || active.phase != OperationRecord.Phase.ACTIVE) return false;
                 next.operations.put(operation.id, active.advance(OperationRecord.Phase.RESOLVING, now, "handover_verified")
                         .advance(OperationRecord.Phase.COMPLETED, now, "control_transferred"));
-                challengeOrder = challengeOrder.revise(site.id, CheckpointOrder.Task.COMMISSION_RELAY, now);
+                challengeOrder = challengeOrder.revise(current.orderScope(), CheckpointOrder.Task.COMMISSION_RELAY, now);
                 if (defenseOrder.started()) {
                     defenseOrder = defenseOrder.advance(CheckpointOrder.Phase.COMPLETED, defenseOrder.officer,
                             defenseOrder.channel, now);
@@ -948,7 +1113,7 @@ public final class SimulationData {
                 next.operations.put(proposal.id, proposal.advance(OperationRecord.Phase.VALIDATED, now, "relay_available")
                         .advance(OperationRecord.Phase.RESERVED, now, "depot_stock_reserved"));
                 next.sites.put(depot.id, depot.withState(depot.owner, depot.stock - 1, depot.condition));
-                challengeOrder = challengeOrder.revise(site.id, CheckpointOrder.Task.RESUPPLY, now);
+                challengeOrder = challengeOrder.revise(current.orderScope(), CheckpointOrder.Task.RESUPPLY, now);
                 siteChanged = true;
                 break;
             case DELIVERING:
@@ -1050,34 +1215,64 @@ public final class SimulationData {
         if (!siteId.equals(mission.site) || mission.phase != MissionContract.Phase.INSPECTED
                 || now >= mission.deadline || !"rpuc_facility_repair".equals(mission.definition)
                 || !requireSite(siteId).owner.equals(mission.faction)) throw new IllegalArgumentException("NO_AUTHORITY");
-        return reserveFactoryRepair(siteId, operator, mission.id);
+        return reserveFactoryRepair(siteId, operator, mission.id, now);
     }
 
     public SiteRepair.Status reserveFactoryRepair(UUID siteId, UUID operator) throws IOException {
-        return reserveFactoryRepair(siteId, operator, null);
+        return reserveFactoryRepair(siteId, operator, 0L);
     }
 
-    private SiteRepair.Status reserveFactoryRepair(UUID siteId, UUID operator, UUID mission) throws IOException {
+    public SiteRepair.Status reserveFactoryRepair(UUID siteId, UUID operator, long now) throws IOException {
+        return reserveFactoryRepair(siteId, operator, null, now);
+    }
+
+    private SiteRepair.Status reserveFactoryRepair(UUID siteId, UUID operator, UUID mission, long now) throws IOException {
+        return reserveSiteRepair(siteId, operator, mission, SiteRepair.FACTORY_SITE, now);
+    }
+
+    public SiteRepair.Status reserveStationRepair(UUID siteId, UUID operator, long now) throws IOException {
+        return reserveSiteRepair(siteId, operator, null, SiteRepair.STATION_SITE, now);
+    }
+
+    private SiteRepair.Status reserveSiteRepair(UUID siteId, UUID operator, UUID mission, String template, long now)
+            throws IOException {
         requireWritable();
         Site site = requireSite(siteId);
+        BlockPos cell = site.repairCell;
+        if (!template.equals(site.authoredTemplate) || !supportsSiteRepair(site)) {
+            throw new IllegalArgumentException("Unregistered repair template or cell");
+        }
         requireMissionParties(operator, mission, Parties.single(site.owner), "EXECUTE");
         SiteRepair prior = getSiteRepair(siteId);
         if (prior != null && prior.status != SiteRepair.Status.RELEASED) {
             if (prior.operator.equals(operator) && Objects.equals(prior.mission, mission)) return prior.status;
             throw new IllegalArgumentException("REPAIR_LEASE_HELD");
         }
-        if (!"rdp.site.old_factory".equals(site.authoredTemplate) || !canOperate(site)
-                || site.condition != SiteCondition.DAMAGED || site.stock < SiteRepair.COST) {
-            throw new IllegalArgumentException("Repair requires an active, damaged authored Old Factory with stock");
+        if (!canOperate(site) || site.condition != SiteCondition.DAMAGED || site.stock < SiteRepair.COST) {
+            throw new IllegalArgumentException("Repair requires an active, damaged authored site with stock");
         }
         State next = new State(state);
-        next.siteRepairs.put(siteId, new SiteRepair(operator, mission, site.owner));
+        UUID source = prior == null || prior.operation == null ? siteId : prior.operation;
+        OperationRecord operation = new OperationRecord(source,
+                cell == null ? SiteRepair.SOURCE : SiteRepair.STATION_SOURCE, siteId,
+                cell == null ? SiteRepair.TEMPLATE : SiteRepair.STATION_OPERATION,
+                SiteRepair.revision(cell), site.bounds.dimension, now, Long.MAX_VALUE)
+                .advance(OperationRecord.Phase.VALIDATED, now, "authority_verified")
+                .advance(OperationRecord.Phase.RESERVED, now, "stock_reserved");
+        if (next.operations.putIfAbsent(operation.id, operation) != null) {
+            throw new IllegalStateException("Site repair operation already exists");
+        }
+        next.siteRepairs.put(siteId, new SiteRepair(operation.id, operator, mission, site.owner));
         next.sites.put(siteId, site.withState(site.owner, site.stock - SiteRepair.COST, site.condition));
         commit(next, true);
         return SiteRepair.Status.RESERVED;
     }
 
-    public boolean mayAuthorizeFactoryRepair(UUID siteId, long now) {
+    private static boolean supportsSiteRepair(Site site) {
+        return SiteRepair.FACTORY_SITE.equals(site.authoredTemplate) || site.repairCell != null;
+    }
+
+    public boolean mayAuthorizeSiteRepair(UUID siteId, long now) {
         SiteRepair repair = getSiteRepair(siteId);
         if (repair == null || repair.status != SiteRepair.Status.RESERVED) return false;
         Site site = requireSite(siteId);
@@ -1090,43 +1285,102 @@ public final class SimulationData {
                 && missionEligibility(repair.operator, mission) == Decision.ALLOWED;
     }
 
-    /** Acknowledgment of this transaction grants one in-process dispatch opportunity. */
+    /** An in-process acknowledgment that cannot be reconstructed from a saved dispatch fence. */
+    public final class RepairDispatch {
+        private final UUID site;
+        private final UUID operation;
+
+        private RepairDispatch(UUID site, UUID operation) {
+            this.site = site;
+            this.operation = operation;
+        }
+
+        private boolean belongsTo(SimulationData simulation) {
+            return SimulationData.this == simulation;
+        }
+    }
+
     public boolean markFactoryRepairSubmitted(UUID siteId, long now) throws IOException {
+        return fenceSiteRepairDispatch(siteId, now) != null;
+    }
+
+    public RepairDispatch fenceSiteRepairDispatch(UUID siteId, long now) throws IOException {
         requireWritable();
         SiteRepair prior = getSiteRepair(siteId);
-        if (!mayAuthorizeFactoryRepair(siteId, now) || prior.phase != SiteRepair.Phase.PREPARED) return false;
-        return writeRepair(siteId, prior.submitted());
+        if (!mayAuthorizeSiteRepair(siteId, now) || prior.phase != SiteRepair.Phase.PREPARED) return null;
+        writeRepair(siteId, prior.submitted(), OperationRecord.Phase.MATERIALIZING, now, "dispatch_fenced");
+        return new RepairDispatch(siteId, prior.operation);
+    }
+
+    /** Releases stock only when the acknowledgment holder skipped the native call. */
+    public boolean releaseUndispatchedSiteRepair(RepairDispatch dispatch, long now) throws IOException {
+        requireWritable();
+        if (!dispatch.belongsTo(this)) return false;
+        SiteRepair repair = getSiteRepair(dispatch.site);
+        if (repair == null || repair.phase != SiteRepair.Phase.SUBMITTED
+                || !Objects.equals(dispatch.operation, repair.operation)) return false;
+        return releaseSiteRepair(dispatch.site, repair, now, "dispatch_skipped");
     }
 
     /** Records provider evidence independently of settlement. */
-    public boolean observeFactoryRepair(UUID siteId, String receipt) throws IOException {
+    public boolean observeSiteRepair(UUID siteId, String receipt) throws IOException {
+        return observeSiteRepair(siteId, receipt, 0L);
+    }
+
+    public boolean observeSiteRepair(UUID siteId, String receipt, long now) throws IOException {
         requireWritable();
         SiteRepair prior = getSiteRepair(siteId);
         if (prior == null || prior.phase != SiteRepair.Phase.SUBMITTED) return false;
-        return writeRepair(siteId, prior.observed(receipt));
+        return writeRepair(siteId, prior.observed(receipt),
+                OperationRecord.Phase.ACTIVE, now, "receipt_observed");
     }
 
-    public boolean reviewFactoryRepair(UUID siteId, String reason) throws IOException {
+    public boolean reviewSiteRepair(UUID siteId, String reason) throws IOException {
+        return reviewSiteRepair(siteId, reason, 0L);
+    }
+
+    public boolean reviewSiteRepair(UUID siteId, String reason, long now) throws IOException {
         requireWritable();
         SiteRepair prior = getSiteRepair(siteId);
         if (prior == null || !prior.isPending()) return false;
-        return writeRepair(siteId, prior.close(SiteRepair.Status.REVIEW, reason));
+        return writeRepair(siteId, prior.close(SiteRepair.Status.REVIEW, reason),
+                OperationRecord.Phase.FAILED, now, "requires_review");
     }
 
-    private boolean writeRepair(UUID siteId, SiteRepair repair) throws IOException {
+    private static void advanceRepairOperation(State next, SiteRepair repair, OperationRecord.Phase phase,
+                                               long now, String reason) {
+        // Older saves can contain native repair evidence without an operation.
+        if (repair.operation == null) return;
+        OperationRecord operation = next.operations.get(repair.operation);
+        if (operation.phase.isTerminal()) return;
+        next.operations.put(operation.id, operation.advance(phase, Math.max(now, operation.changedAt), reason));
+    }
+
+    private boolean writeRepair(UUID siteId, SiteRepair repair, OperationRecord.Phase phase,
+                                long now, String reason) throws IOException {
         State next = new State(state);
         next.siteRepairs.put(siteId, repair);
+        advanceRepairOperation(next, repair, phase, now, reason);
         commit(next, false);
         return true;
     }
 
-    public boolean releasePreparedFactoryRepair(UUID siteId) throws IOException {
+    public boolean releasePreparedSiteRepair(UUID siteId) throws IOException {
+        return releasePreparedSiteRepair(siteId, 0L);
+    }
+
+    public boolean releasePreparedSiteRepair(UUID siteId, long now) throws IOException {
         requireWritable();
         SiteRepair prior = getSiteRepair(siteId);
         if (prior == null || prior.phase != SiteRepair.Phase.PREPARED) return false;
+        return releaseSiteRepair(siteId, prior, now, "lease_released");
+    }
+
+    private boolean releaseSiteRepair(UUID siteId, SiteRepair prior, long now, String reason) throws IOException {
         Site site = requireSite(siteId);
         State next = new State(state);
         next.siteRepairs.put(siteId, prior.close(SiteRepair.Status.RELEASED, ""));
+        advanceRepairOperation(next, prior, OperationRecord.Phase.CANCELLED, now, reason);
         if (site.condition != SiteCondition.DESTROYED && site.owner.equals(prior.faction)) {
             next.sites.put(siteId, site.withState(site.owner, site.stock + SiteRepair.COST, site.condition));
         }
@@ -1134,16 +1388,33 @@ public final class SimulationData {
         return true;
     }
 
-    public boolean settleObservedFactoryRepair(UUID siteId, long now) throws IOException {
+    public boolean settleObservedSiteRepair(UUID siteId, long now) throws IOException {
         requireWritable();
         SiteRepair prior = getSiteRepair(siteId);
         if (prior == null || prior.phase != SiteRepair.Phase.OBSERVED) return false;
         Site site = requireSite(siteId);
         State next = new State(state);
         next.siteRepairs.put(siteId, prior.close(SiteRepair.Status.COMMITTED, ""));
-        if (mayAuthorizeFactoryRepair(siteId, now)) {
+        if (mayAuthorizeSiteRepair(siteId, now)) {
+            advanceRepairOperation(next, prior, OperationRecord.Phase.RESOLVING, now, "repair_verified");
+            advanceRepairOperation(next, prior, OperationRecord.Phase.COMPLETED, now, "repair_settled");
             next.sites.put(siteId, site.withState(site.owner, site.stock, SiteCondition.RESTORED));
+        } else {
+            advanceRepairOperation(next, prior, OperationRecord.Phase.CANCELLED, now, "authority_lost");
         }
+        commit(next, true);
+        return true;
+    }
+
+    /** Applies a loaded-world loss observation while retaining the historic debit and receipt. */
+    public boolean recordLostSiteRepair(UUID siteId, String receipt) throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        SiteRepair repair = getSiteRepair(siteId);
+        if (site.condition != SiteCondition.RESTORED || repair == null || repair.status != SiteRepair.Status.COMMITTED
+                || !site.owner.equals(repair.faction) || !repair.receipt.equals(receipt)) return false;
+        State next = new State(state);
+        next.sites.put(siteId, site.withState(site.owner, site.stock, SiteCondition.DAMAGED));
         commit(next, true);
         return true;
     }
@@ -1457,14 +1728,17 @@ public final class SimulationData {
                 return mission;
             }
             long changedAt = Math.max(now, mission.changedAt);
-            return mission.advance(changedAt >= mission.deadline
+            return advanceMission(next, mission, changedAt >= mission.deadline
                     ? MissionContract.Phase.EXPIRED : MissionContract.Phase.FAILED, changedAt);
         });
         next.operations.replaceAll((id, operation) -> {
-            if (operation.phase.isTerminal() || !affected.test(next.sites.get(operation.site))) {
-                return operation;
-            }
+            boolean originAffected = affected.test(next.sites.get(operation.site));
+            boolean destinationAffected = operation.aviation != null
+                    && affected.test(next.sites.get(operation.aviation.destination));
+            if (operation.phase.isTerminal() || (!originAffected && !destinationAffected)) return operation;
+            if (operation.aviation != null) releaseAviationLease(next, operation, false);
             long changedAt = Math.max(now, operation.changedAt);
+            next.activePlayerResponses.remove(id);
             if (changedAt >= operation.deadline) {
                 return operation.advance(OperationRecord.Phase.EXPIRED, changedAt, "deadline");
             }
@@ -1476,6 +1750,27 @@ public final class SimulationData {
         return state.missions.get(id);
     }
 
+    private static MissionContract advanceMission(State next, MissionContract mission,
+                                                  MissionContract.Phase phase, long now) {
+        MissionContract updated = mission.advance(phase, now);
+        OperationRecord operation = next.operations.get(mission.operationId());
+        if (operation == null || operation.phase.isTerminal() || updated.isOpen()) return updated;
+        OperationRecord settled;
+        if (phase == MissionContract.Phase.COMPLETED) {
+            settled = operation.advance(OperationRecord.Phase.RESOLVING, now, "objective_observed")
+                    .advance(OperationRecord.Phase.COMPLETED, now, "reward_settled");
+        } else if (now >= operation.deadline) {
+            settled = operation.advance(OperationRecord.Phase.EXPIRED, now, "contract_expired");
+        } else if (phase == MissionContract.Phase.FAILED) {
+            settled = operation.advance(OperationRecord.Phase.FAILED, now, "contract_authority_lost");
+        } else {
+            settled = operation.advance(OperationRecord.Phase.CANCELLED, now,
+                    phase == MissionContract.Phase.SUSPENDED_HOSTILITY ? "contract_suspended" : "contract_abandoned");
+        }
+        next.operations.put(settled.id, settled);
+        return updated;
+    }
+
     /** Returns the first admission for this source and template, including after reload. */
     public OperationRecord admitOperation(OperationRecord proposed) throws IOException {
         requireWritable();
@@ -1484,8 +1779,8 @@ public final class SimulationData {
             return prior;
         }
         Site site = requireSite(proposed.site);
-        if (proposed.phase != OperationRecord.Phase.PROPOSED
-                || site.bounds.dimension != proposed.dimension || !canOperate(site)) {
+        if (SiteRepair.ownsOperation(proposed.sourceOwner) || proposed.phase != OperationRecord.Phase.PROPOSED
+                || proposed.aviation != null || site.bounds.dimension != proposed.dimension || !canOperate(site)) {
             throw new IllegalArgumentException("Invalid operation admission");
         }
         State next = new State(state);
@@ -1500,7 +1795,8 @@ public final class SimulationData {
                                     OperationRecord.Phase phase, long now, String reason) throws IOException {
         requireWritable();
         OperationRecord operation = getOperation(operationId);
-        if (operation == null || operation.phase != expected) {
+        if (operation == null || operation.phase != expected || operation.aviation != null
+                || SiteRepair.ownsOperation(operation.sourceOwner)) {
             return false;
         }
         if (phase != OperationRecord.Phase.CANCELLED && phase != OperationRecord.Phase.EXPIRED
@@ -1509,9 +1805,277 @@ public final class SimulationData {
         }
         State next = new State(state);
         next.operations.put(operationId, operation.advance(phase, now, reason));
+        if (phase.isTerminal()) next.activePlayerResponses.remove(operationId);
         commit(next, false);
         LOGGER.info("Operation {} in dimension {} moved from {} to {} ({})", operationId,
                 operation.dimension, expected, phase, reason);
+        return true;
+    }
+
+    public OperationRecord reserveAviationRelocation(UUID requestId, AviationRelocation flight, long now,
+                                                     long deadline) throws IOException {
+        requireWritable();
+        UUID id = OperationRecord.identity(requestId, AviationRelocation.SOURCE, AviationRelocation.TEMPLATE);
+        OperationRecord prior = getOperation(id);
+        if (prior != null) {
+            if (!prior.aviation.matchesRequest(flight)) {
+                throw new IllegalArgumentException("Aviation request UUID belongs to a different route or crew");
+            }
+            return prior;
+        }
+        Asset aircraft = state.assets.get(flight.aircraft);
+        Asset pilot = state.assets.get(flight.pilot);
+        VehicleOrderRecord vehicle = state.vehicleOrders.get(flight.aircraft);
+        FactionActorRecord member = state.actors.get(flight.pilot);
+        if (aircraft == null || pilot == null || vehicle == null || vehicle.aircraft == null
+                || member == null || member.schedule != null || state.actorSquads.containsKey(flight.pilot)
+                || aircraft.status != AssetState.ACTIVE || pilot.status != AssetState.ACTIVE
+                || aircraft.deploymentRevision != null || pilot.deploymentRevision != null
+                || vehicle.aircraft.uav || aircraft.owner == null || !aircraft.owner.equals(pilot.owner)
+                || !aircraft.siteId.equals(pilot.siteId) || aircraft.dimension != pilot.dimension
+                || !vehicle.availableForRelocation() || aviationCrewAssigned(flight.pilot)
+                || state.operations.size() >= MAX_RECORDS || state.aviationPilots.size() >= MAX_ACTIVE_RELOCATIONS) {
+            throw new IllegalArgumentException("Aircraft or registered pilot is unavailable for relocation");
+        }
+        if ((vehicle.aircraft.category == AircraftProfile.Category.FIXED_WING) == flight.takeoff.route.isEmpty()) {
+            throw new IllegalArgumentException("Native aviation route is incompatible with the aircraft category");
+        }
+        for (Map.Entry<Integer, UUID> passenger : flight.passengers.entrySet()) {
+            FactionActorRecord passengerActor = state.actors.get(passenger.getValue());
+            // Native McHeli crew despawn when left off an aircraft.
+            if (passengerActor != null && NativeActorProviders.MCHELI_CREW_CLASS.equals(
+                    passengerActor.provenance.providerClass)) {
+                throw new IllegalArgumentException("Native McHeli crew cannot disembark as persistent passengers");
+            }
+            if (passenger.getKey() >= vehicle.aircraft.seats || !availablePassenger(passenger.getValue(), aircraft)) {
+                throw new IllegalArgumentException("A registered passenger or its native seat is unavailable");
+            }
+        }
+        Site origin = requireSite(aircraft.siteId);
+        Site destination = requireSite(flight.destination);
+        if (origin.id.equals(destination.id) || origin.bounds.dimension != aircraft.dimension
+                || destination.bounds.dimension != aircraft.dimension || !aircraft.owner.equals(origin.owner)
+                || !aircraft.owner.equals(destination.owner)
+                || !origin.bounds.contains(flight.takeoff.position) || !destination.bounds.contains(flight.landing.position)
+                || !canRelocateAircraft(origin.id, destination.id, aircraft.owner)) {
+            throw new IllegalArgumentException("Relocation requires two operating facilities of the owning faction");
+        }
+        OperationRecord operation = OperationRecord.aviation(requestId, origin.id, vehicle.providerSha256,
+                aircraft.dimension, now, deadline, flight);
+        State next = new State(state);
+        next.operations.put(operation.id, operation);
+        next.aviationPilots.put(flight.pilot, operation.id);
+        flight.passengers.values().forEach(idOfPassenger -> next.aviationPassengers.put(idOfPassenger, operation.id));
+        next.vehicleOrders.put(flight.aircraft, vehicle.reserve(operation.id, origin.id));
+        commit(next, false);
+        return operation;
+    }
+
+    public List<OperationRecord> activeAviationRelocations() {
+        List<OperationRecord> active = new ArrayList<>(state.aviationPilots.size());
+        state.aviationPilots.values().forEach(id -> active.add(state.operations.get(id)));
+        return active;
+    }
+
+    public boolean aviationCrewAssigned(UUID person) {
+        return state.aviationPilots.containsKey(person) || state.aviationPassengers.containsKey(person);
+    }
+
+    private boolean availablePassenger(UUID id, Asset aircraft) {
+        Asset passenger = state.assets.get(id);
+        FactionActorRecord actor = state.actors.get(id);
+        return passenger != null && actor != null && actor.schedule == null && passenger.status == AssetState.ACTIVE
+                && passenger.deploymentRevision == null && aircraft.owner.equals(passenger.owner)
+                && aircraft.siteId.equals(passenger.siteId) && aircraft.dimension == passenger.dimension
+                && !state.actorSquads.containsKey(id) && !aviationCrewAssigned(id);
+    }
+
+    public OperationRecord aviationRelocationForRequest(UUID request) {
+        return getOperation(OperationRecord.identity(request, AviationRelocation.SOURCE, AviationRelocation.TEMPLATE));
+    }
+
+    boolean flightFacilitiesAvailable(OperationRecord operation) {
+        Asset asset = state.assets.get(operation.aviation.aircraft);
+        return asset != null && canRelocateAircraft(operation.site, operation.aviation.destination, asset.owner);
+    }
+
+    boolean prepareAviationDispatch(UUID id, long now) throws IOException {
+        return advanceAviationDispatch(id, OperationRecord.Phase.RESERVED,
+                OperationRecord.Phase.MATERIALIZING, now, "flight_dispatch_fenced");
+    }
+
+    boolean confirmAviationDispatch(UUID id, long now) throws IOException {
+        return advanceAviationDispatch(id, OperationRecord.Phase.MATERIALIZING,
+                OperationRecord.Phase.ACTIVE, now, "flight_native_order");
+    }
+
+    private boolean advanceAviationDispatch(UUID id, OperationRecord.Phase expected, OperationRecord.Phase phase,
+                                            long now, String reason) throws IOException {
+        requireWritable();
+        OperationRecord operation = getOperation(id);
+        if (operation == null || operation.aviation == null || operation.phase != expected || now >= operation.deadline
+                || !flightFacilitiesAvailable(operation)) return false;
+        State next = new State(state);
+        next.operations.put(id, operation.advance(phase, now, reason));
+        VehicleOrderRecord vehicle = next.vehicleOrders.get(operation.aviation.aircraft);
+        next.vehicleOrders.put(vehicle.entity, vehicle.withState(VehicleOrderState.DISPATCHED));
+        commit(next, false);
+        return true;
+    }
+
+    boolean observeAviationLeg(UUID id, AviationRelocation.Leg expected, AviationRelocation.Leg observed, long now)
+            throws IOException {
+        requireWritable();
+        OperationRecord operation = getOperation(id);
+        if (operation == null || operation.aviation == null || operation.phase != OperationRecord.Phase.ACTIVE
+                || operation.aviation.leg != expected || now >= operation.deadline
+                || !flightFacilitiesAvailable(operation)) return false;
+        State next = new State(state);
+        next.operations.put(id, operation.withFlightLeg(observed, now));
+        commit(next, false);
+        return true;
+    }
+
+    boolean finishAviationRelocation(UUID id, boolean verifiedArrival, long now, String reason) throws IOException {
+        requireWritable();
+        OperationRecord operation = getOperation(id);
+        if (operation == null || operation.aviation == null || operation.phase.isTerminal()) return false;
+        State next = new State(state);
+        OperationRecord finished;
+        if (verifiedArrival) {
+            if (operation.phase != OperationRecord.Phase.ACTIVE || operation.aviation.leg != AviationRelocation.Leg.PARKED
+                    || now >= operation.deadline || !flightFacilitiesAvailable(operation)) return false;
+            Asset aircraft = next.assets.get(operation.aviation.aircraft);
+            Asset pilot = next.assets.get(operation.aviation.pilot);
+            Site destination = next.sites.get(operation.aviation.destination);
+            if (aircraft.status != AssetState.ACTIVE || pilot.status != AssetState.ACTIVE
+                    || !aircraft.owner.equals(destination.owner) || !pilot.owner.equals(destination.owner)) return false;
+            for (UUID idOfPassenger : operation.aviation.passengers.values()) {
+                Asset passenger = next.assets.get(idOfPassenger);
+                if (passenger == null || passenger.status != AssetState.ACTIVE
+                        || !destination.owner.equals(passenger.owner)) return false;
+                next.assets.put(idOfPassenger, passenger.relocate(destination.id));
+            }
+            next.assets.put(aircraft.id, aircraft.relocate(destination.id));
+            next.assets.put(pilot.id, pilot.relocate(destination.id));
+            finished = operation.advance(OperationRecord.Phase.RESOLVING, now, "flight_parked")
+                    .advance(OperationRecord.Phase.COMPLETED, now, "flight_arrival_verified");
+        } else {
+            OperationRecord.Phase result = now >= operation.deadline ? OperationRecord.Phase.EXPIRED
+                    : "flight_cancelled".equals(reason) ? OperationRecord.Phase.CANCELLED : OperationRecord.Phase.FAILED;
+            finished = operation.advance(result, Math.max(now, operation.changedAt), reason);
+        }
+        next.operations.put(id, finished);
+        releaseAviationLease(next, operation, verifiedArrival);
+        commit(next, false);
+        return true;
+    }
+
+    boolean abortUndispatchedAviation(UUID id, long now, String reason) throws IOException {
+        requireWritable();
+        OperationRecord operation = getOperation(id);
+        if (operation == null || operation.aviation == null
+                || operation.phase != OperationRecord.Phase.MATERIALIZING) return false;
+        State next = new State(state);
+        OperationRecord.Phase phase = now >= operation.deadline ? OperationRecord.Phase.EXPIRED
+                : OperationRecord.Phase.FAILED;
+        next.operations.put(id, operation.advance(phase, now, reason));
+        clearAviationCrewReservation(next, operation);
+        VehicleOrderRecord vehicle = next.vehicleOrders.get(operation.aviation.aircraft);
+        next.vehicleOrders.put(vehicle.entity, vehicle.withState(VehicleOrderState.ABORTED));
+        commit(next, false);
+        return true;
+    }
+
+    boolean reconcileAviationAtOrigin(UUID id) throws IOException {
+        requireWritable();
+        OperationRecord operation = getOperation(id);
+        if (operation == null || operation.aviation == null || !operation.phase.isTerminal()) return false;
+        Asset aircraft = state.assets.get(operation.aviation.aircraft);
+        VehicleOrderRecord vehicle = state.vehicleOrders.get(aircraft.id);
+        if (aircraft.status != AssetState.ACTIVE || !aircraft.siteId.equals(operation.site)
+                || !id.equals(vehicle.operation) || vehicle.state != VehicleOrderState.RECONCILE_NEEDED
+                || !serviceAvailable(operation.site)) return false;
+        State next = new State(state);
+        next.vehicleOrders.put(vehicle.entity, vehicle.withState(VehicleOrderState.ABORTED));
+        commit(next, false);
+        return true;
+    }
+
+    private static void clearAviationCrewReservation(State next, OperationRecord operation) {
+        next.aviationPilots.remove(operation.aviation.pilot, operation.id);
+        operation.aviation.passengers.values().forEach(passenger ->
+                next.aviationPassengers.remove(passenger, operation.id));
+    }
+
+    private static void releaseAviationLease(State next, OperationRecord operation, boolean verifiedArrival) {
+        clearAviationCrewReservation(next, operation);
+        VehicleOrderRecord vehicle = next.vehicleOrders.get(operation.aviation.aircraft);
+        VehicleOrderState state = verifiedArrival ? VehicleOrderState.COMPLETED
+                : operation.phase == OperationRecord.Phase.RESERVED ? VehicleOrderState.ABORTED
+                : VehicleOrderState.RECONCILE_NEEDED;
+        next.vehicleOrders.put(vehicle.entity, vehicle.withState(state));
+    }
+
+    public OperationRecord preparePlayerResponse(UUID incidentId, long now) throws IOException {
+        requireWritable();
+        PlayerIncident incident = getPlayerIncident(incidentId);
+        if (incident == null || incident.position == null || incident.kind == PlayerIncident.Kind.RESTRICTED_ACCESS
+                || state.operations.size() >= MAX_RECORDS
+                || state.activePlayerResponses.size() >= MAX_ACTIVE_PLAYER_RESPONSES) return null;
+        Site site = getSite(incident.site);
+        if (site == null || !site.owner.equals(incident.faction) || !canOperate(site)
+                || !site.bounds.contains(incident.position)) return null;
+        OperationRecord proposed = new OperationRecord(incident.id, PLAYER_RESPONSE_SOURCE, site.id,
+                PLAYER_RESPONSE_TEMPLATE, incident.policyRevision, site.bounds.dimension, now, now + 200);
+        if (state.operations.containsKey(proposed.id)) return null;
+        for (UUID active : state.activePlayerResponses) {
+            OperationRecord operation = state.operations.get(active);
+            PlayerIncident subject = getPlayerIncident(operation.sourceId);
+            if (operation.site.equals(site.id) || subject.player.equals(incident.player)) return null;
+        }
+        OperationRecord prepared = proposed.advance(OperationRecord.Phase.VALIDATED, now, "incident_verified")
+                .advance(OperationRecord.Phase.RESERVED, now, "response_slot_reserved")
+                .advance(OperationRecord.Phase.MATERIALIZING, now, "pending_provider_request");
+        State next = new State(state);
+        next.operations.put(prepared.id, prepared);
+        next.activePlayerResponses.add(prepared.id);
+        commit(next, false);
+        return prepared;
+    }
+
+    public OperationRecord getPlayerResponse(UUID incidentId) {
+        return getOperation(OperationRecord.identity(incidentId, PLAYER_RESPONSE_SOURCE, PLAYER_RESPONSE_TEMPLATE));
+    }
+
+    public boolean recordPlayerResponseDispatch(UUID id, long now, boolean issued) throws IOException {
+        requireWritable();
+        OperationRecord operation = getOperation(id);
+        if (!state.activePlayerResponses.contains(id) || operation.phase != OperationRecord.Phase.MATERIALIZING
+                || now >= operation.deadline) return false;
+        State next = new State(state);
+        next.operations.put(id, operation.advance(issued ? OperationRecord.Phase.ACTIVE : OperationRecord.Phase.FAILED,
+                now, issued ? "provider_request_issued" : "provider_request_unavailable"));
+        if (!issued) next.activePlayerResponses.remove(id);
+        commit(next, false);
+        return true;
+    }
+
+    boolean hasExpiredPlayerResponses(long now) {
+        return state.activePlayerResponses.stream().anyMatch(id -> now >= state.operations.get(id).deadline);
+    }
+
+    boolean expirePlayerResponses(long now) throws IOException {
+        requireWritable();
+        if (!hasExpiredPlayerResponses(now)) return false;
+        State next = new State(state);
+        next.activePlayerResponses.removeIf(id -> {
+            OperationRecord operation = next.operations.get(id);
+            if (now < operation.deadline) return false;
+            next.operations.put(id, operation.advance(OperationRecord.Phase.EXPIRED, now, "provider_outcome_unverified"));
+            return true;
+        });
+        commit(next, false);
         return true;
     }
 
@@ -1564,7 +2128,8 @@ public final class SimulationData {
                 }
                 SiteRepair repair = next.siteRepairs.get(mission.site);
                 if (repair != null && repair.operator.equals(player)) interruptRepair(next, mission.site);
-                return mission.advance(MissionContract.Phase.SUSPENDED_HOSTILITY, Math.max(now, mission.changedAt));
+                return advanceMission(next, mission, MissionContract.Phase.SUSPENDED_HOSTILITY,
+                        Math.max(now, mission.changedAt));
             });
         }
         commit(next, false);
@@ -1580,9 +2145,9 @@ public final class SimulationData {
         }
         requireMissionParties(mission.player, id, mission.parties, "REVIEW");
         long reviewedAt = Math.max(now, mission.changedAt);
-        MissionContract reviewed = mission.advance(reviewedAt >= mission.deadline
-                ? MissionContract.Phase.EXPIRED : MissionContract.Phase.ABANDONED, reviewedAt);
         State next = new State(state);
+        MissionContract reviewed = advanceMission(next, mission, reviewedAt >= mission.deadline
+                ? MissionContract.Phase.EXPIRED : MissionContract.Phase.ABANDONED, reviewedAt);
         next.missions.put(id, reviewed);
         commit(next, false);
         return reviewed;
@@ -1656,14 +2221,19 @@ public final class SimulationData {
         if (!offersMission(player, site, config, definition, now)) {
             throw new IllegalArgumentException("Mission is unavailable at this site");
         }
+        if (state.operations.size() >= MAX_RECORDS) {
+            throw new IllegalArgumentException("Operation record limit reached");
+        }
         State next = new State(state);
         MissionContract expired = currentMission(player);
         if (expired != null) {
-            next.missions.put(expired.id, expired.advance(MissionContract.Phase.EXPIRED, now));
+            next.missions.put(expired.id, advanceMission(next, expired, MissionContract.Phase.EXPIRED, now));
             interruptMissionRepair(next, expired);
         }
         MissionContract mission = new MissionContract(player, site, definition, config.revision,
                 config.missions.get(definition), now);
+        OperationRecord operation = mission.createOperation(site.bounds.dimension);
+        next.operations.put(operation.id, operation);
         next.missions.put(mission.id, mission);
         commit(next, false);
         return mission;
@@ -1710,7 +2280,7 @@ public final class SimulationData {
             throw new IllegalArgumentException("Visit the assigned site and complete the current objective");
         }
         State next = new State(state);
-        MissionContract moved = mission.advance(nextPhase, now);
+        MissionContract moved = advanceMission(next, mission, nextPhase, now);
         next.missions.put(mission.id, moved);
         if (nextPhase == MissionContract.Phase.COMPLETED) {
             requireMissionEligibility(player, mission, "REWARD");
@@ -1867,7 +2437,7 @@ public final class SimulationData {
         return tag.getLong(key);
     }
 
-    private static NBTTagList requireList(NBTTagCompound tag, String key) {
+    static NBTTagList requireList(NBTTagCompound tag, String key) {
         if (!tag.hasKey(key, 9)) {
             throw new IllegalArgumentException("Missing list " + key);
         }
@@ -1892,13 +2462,14 @@ public final class SimulationData {
         public final int stock;
         public final SiteCondition condition;
         public final String authoredTemplate;
+        public final BlockPos repairCell;
 
         public Site(UUID id, SiteBounds bounds, String archetype, String owner, int stock) {
-            this(id, bounds, archetype, owner, stock, SiteCondition.PLACED, "");
+            this(id, bounds, archetype, owner, stock, SiteCondition.PLACED, "", null);
         }
 
         private Site(UUID id, SiteBounds bounds, String archetype, String owner, int stock, SiteCondition condition,
-                     String authoredTemplate) {
+                     String authoredTemplate, BlockPos repairCell) {
             this.id = Objects.requireNonNull(id, "id");
             this.bounds = Objects.requireNonNull(bounds, "bounds");
             if (!archetype.matches("[a-z][a-z0-9_]{0,63}") || stock < 0) {
@@ -1912,6 +2483,10 @@ public final class SimulationData {
                 throw new IllegalArgumentException("Invalid authored template");
             }
             this.authoredTemplate = authoredTemplate;
+            if (repairCell != null && (!SiteRepair.STATION_SITE.equals(authoredTemplate) || !bounds.contains(repairCell))) {
+                throw new IllegalArgumentException("Invalid station maintenance cell");
+            }
+            this.repairCell = repairCell == null ? null : repairCell.toImmutable();
         }
 
         private boolean sameFootprint(Site other) {
@@ -1920,12 +2495,12 @@ public final class SimulationData {
         }
 
         private Site withState(String newOwner, int newStock, SiteCondition newCondition) {
-            return new Site(id, bounds, archetype, newOwner, newStock, newCondition, authoredTemplate);
+            return new Site(id, bounds, archetype, newOwner, newStock, newCondition, authoredTemplate, repairCell);
         }
 
-        private Site withAuthoredTemplate(String template) {
+        private Site withAuthoredTemplate(String template, BlockPos repairCell) {
             if (template.isEmpty()) throw new IllegalArgumentException("Authored template required");
-            return new Site(id, bounds, archetype, owner, stock, condition, template);
+            return new Site(id, bounds, archetype, owner, stock, condition, template, repairCell);
         }
 
         private NBTTagCompound write() {
@@ -1937,6 +2512,7 @@ public final class SimulationData {
             tag.setInteger("Stock", stock);
             tag.setString("Condition", condition.name());
             if (!authoredTemplate.isEmpty()) tag.setString("AuthoredTemplate", authoredTemplate);
+            if (repairCell != null) tag.setLong("RepairCell", repairCell.toLong());
             return tag;
         }
     }
@@ -2072,6 +2648,11 @@ public final class SimulationData {
             }
         }
 
+        private Asset relocate(UUID destination) {
+            return new Asset(id, destination, dimension, status, registryId, owner, role, operator,
+                    deploymentRevision);
+        }
+
         private boolean awaitingBinding() {
             return status == AssetState.RESERVED || status == AssetState.SUBMITTED
                     || status == AssetState.RECONCILE_NEEDED;
@@ -2094,7 +2675,7 @@ public final class SimulationData {
         }
     }
 
-    public enum VehicleOrderState { ENROLLED, DISPATCHED, RETURNING, RECONCILE_NEEDED, COMPLETED, ABORTED }
+    public enum VehicleOrderState { ENROLLED, RESERVED, DISPATCHED, RETURNING, RECONCILE_NEEDED, COMPLETED, ABORTED }
 
     public static final class VehicleOrderRecord {
         public final UUID entity;
@@ -2104,9 +2685,11 @@ public final class SimulationData {
         public final UUID operation;
         public final UUID operationSite;
         public final long revision;
+        public final AircraftProfile aircraft;
 
         private VehicleOrderRecord(UUID entity, String providerClass, String providerSha256,
-                                   VehicleOrderState state, UUID operation, UUID operationSite, long revision) {
+                                   VehicleOrderState state, UUID operation, UUID operationSite, long revision,
+                                   AircraftProfile aircraft) {
             this.entity = Objects.requireNonNull(entity, "entity");
             if (providerClass == null || !providerClass.matches("[A-Za-z0-9_.$]{1,192}")
                     || providerSha256 == null || !providerSha256.matches("[0-9a-f]{64}")
@@ -2124,11 +2707,33 @@ public final class SimulationData {
             this.operation = operation;
             this.operationSite = operationSite;
             this.revision = revision;
+            this.aircraft = aircraft;
         }
 
-        private static VehicleOrderRecord enrolled(UUID entity, String providerClass, String providerSha256) {
+        private static VehicleOrderRecord enrolled(UUID entity, String providerClass, String providerSha256,
+                                                   AircraftProfile aircraft) {
             return new VehicleOrderRecord(entity, providerClass, providerSha256,
-                    VehicleOrderState.ENROLLED, null, null, 0);
+                    VehicleOrderState.ENROLLED, null, null, 0, aircraft);
+        }
+
+        private boolean availableForRelocation() {
+            return state == VehicleOrderState.ENROLLED || state == VehicleOrderState.COMPLETED
+                    || state == VehicleOrderState.ABORTED;
+        }
+
+        private VehicleOrderRecord reserve(UUID operationId, UUID origin) {
+            return new VehicleOrderRecord(entity, providerClass, providerSha256, VehicleOrderState.RESERVED,
+                    operationId, origin, Math.addExact(revision, 1), aircraft);
+        }
+
+        private VehicleOrderRecord withState(VehicleOrderState phase) {
+            return new VehicleOrderRecord(entity, providerClass, providerSha256, phase, operation, operationSite,
+                    Math.addExact(revision, 1), aircraft);
+        }
+
+        private VehicleOrderRecord withAircraft(AircraftProfile profile) {
+            return new VehicleOrderRecord(entity, providerClass, providerSha256, state,
+                    operation, operationSite, revision, profile);
         }
 
         private NBTTagCompound write() {
@@ -2137,6 +2742,7 @@ public final class SimulationData {
             tag.setString("ProviderClass", providerClass);
             tag.setString("ProviderSha256", providerSha256);
             tag.setString("State", state.name());
+            if (aircraft != null) tag.setTag("Aircraft", aircraft.write());
             if (operation != null) {
                 tag.setUniqueId("Operation", operation);
                 tag.setUniqueId("OperationSite", operationSite);
@@ -2155,9 +2761,14 @@ public final class SimulationData {
             UUID operation = hasOperation ? requireUuid(tag, "Operation") : null;
             UUID operationSite = hasOperation ? requireUuid(tag, "OperationSite") : null;
             long revision = hasOperation ? tag.getLong("Revision") : 0;
+            AircraftProfile aircraft = null;
+            if (tag.hasKey("Aircraft")) {
+                if (!tag.hasKey("Aircraft", 10)) throw new IllegalArgumentException("Malformed aircraft profile");
+                aircraft = AircraftProfile.read(tag.getCompoundTag("Aircraft"));
+            }
             return new VehicleOrderRecord(requireUuid(tag, "Entity"), tag.getString("ProviderClass"),
                     tag.getString("ProviderSha256"), VehicleOrderState.valueOf(tag.getString("State")),
-                    operation, operationSite, revision);
+                    operation, operationSite, revision, aircraft);
         }
     }
 
@@ -2314,7 +2925,13 @@ public final class SimulationData {
         final Map<UUID, SiteRepair> siteRepairs = new TreeMap<>();
         final Map<UUID, FactionExperienceLedger> experience = new TreeMap<>();
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
+        final java.util.Set<UUID> activePlayerResponses = new java.util.TreeSet<>();
+        final Map<UUID, UUID> aviationPilots = new TreeMap<>();
+        final Map<UUID, UUID> aviationPassengers = new HashMap<>();
+        MilitaryResourceData resourceLedger;
         final Map<UUID, CheckpointRecord> checkpoints = new TreeMap<>();
+        final Map<UUID, CheckpointRecord> checkpointHistory = new TreeMap<>();
+        final Map<UUID, CheckpointRecord> latestArchivedCapture = new HashMap<>();
         final Map<UUID, AccessEvidence> accessEvidence = new TreeMap<>();
         final Map<UUID, PlayerIncident> playerIncidents = new TreeMap<>();
         final Map<String, FactionStatus> factionStatuses = new TreeMap<>();
@@ -2344,7 +2961,13 @@ public final class SimulationData {
             siteRepairs.putAll(old.siteRepairs);
             experience.putAll(old.experience);
             operations.putAll(old.operations);
+            activePlayerResponses.addAll(old.activePlayerResponses);
+            aviationPilots.putAll(old.aviationPilots);
+            aviationPassengers.putAll(old.aviationPassengers);
+            resourceLedger = old.resourceLedger;
             checkpoints.putAll(old.checkpoints);
+            checkpointHistory.putAll(old.checkpointHistory);
+            latestArchivedCapture.putAll(old.latestArchivedCapture);
             accessEvidence.putAll(old.accessEvidence);
             playerIncidents.putAll(old.playerIncidents);
             factionStatuses.putAll(old.factionStatuses);
@@ -2356,6 +2979,14 @@ public final class SimulationData {
             civilizationPhases.putAll(old.civilizationPhases);
             harvestTick = old.harvestTick;
             floodRevision = old.floodRevision;
+        }
+
+        void archiveCheckpoint(CheckpointRecord record) {
+            putUnique(checkpointHistory, record.encounterId(), record);
+            if (record.handover != null) {
+                latestArchivedCapture.merge(record.site, record,
+                        (previous, candidate) -> previous.createdAt > candidate.createdAt ? previous : candidate);
+            }
         }
 
         boolean overlaps(SiteBounds bounds) {
@@ -2422,10 +3053,18 @@ public final class SimulationData {
             NBTTagList siteRows = new NBTTagList();
             sites.values().forEach(site -> siteRows.appendTag(site.write()));
             root.setTag("Sites", siteRows);
+            if (resourceLedger != null) {
+                root.setTag("ResourceLedger", resourceLedger.writeToNBT(new NBTTagCompound()));
+            }
             if (!checkpoints.isEmpty()) {
                 NBTTagList rows = new NBTTagList();
                 checkpoints.values().forEach(checkpoint -> rows.appendTag(checkpoint.write()));
                 root.setTag("Checkpoints", rows);
+            }
+            if (!checkpointHistory.isEmpty()) {
+                NBTTagList history = new NBTTagList();
+                checkpointHistory.values().forEach(record -> history.appendTag(record.write()));
+                root.setTag("CheckpointHistory", history);
             }
             if (!siteSupplies.isEmpty()) {
                 NBTTagList supplies = new NBTTagList();
@@ -2536,16 +3175,24 @@ public final class SimulationData {
                 throw new IllegalArgumentException("Unsupported military simulation schema version");
             }
             State loaded = new State();
+            if (root.hasKey("ResourceLedger")) {
+                if (!root.hasKey("ResourceLedger", 10)) throw new IllegalArgumentException("Malformed resource ledger");
+                loaded.resourceLedger = MilitaryResourceData.readSnapshot(root.getCompoundTag("ResourceLedger"));
+            }
             NBTTagList siteRows = requireList(root, "Sites");
             for (int i = 0; i < siteRows.tagCount(); i++) {
                 NBTTagCompound row = siteRows.getCompoundTagAt(i);
                 if (row.hasKey("AuthoredTemplate") && !row.hasKey("AuthoredTemplate", 8)) {
                     throw new IllegalArgumentException("Invalid authored template record");
                 }
+                if (row.hasKey("RepairCell") && !row.hasKey("RepairCell", 4)) {
+                    throw new IllegalArgumentException("Invalid site maintenance cell record");
+                }
                 Site site = new Site(requireUuid(row, "Id"), SiteBounds.read(row),
                         row.getString("Archetype"), row.getString("Owner"), requireInt(row, "Stock"),
                         version == 2 ? SiteCondition.PLACED : SiteCondition.valueOf(row.getString("Condition")),
-                        row.getString("AuthoredTemplate"));
+                        row.getString("AuthoredTemplate"),
+                        row.hasKey("RepairCell") ? BlockPos.fromLong(row.getLong("RepairCell")) : null);
                 putUnique(loaded.sites, site.id, site);
             }
             if (root.hasKey("Checkpoints")) {
@@ -2561,7 +3208,21 @@ public final class SimulationData {
                     putUnique(loaded.checkpoints, row.site, row);
                 }
             }
-            loaded.readSiteRecovery(root);
+            if (root.hasKey("CheckpointHistory")) {
+                NBTTagList history = requireList(root, "CheckpointHistory");
+                if (history.tagCount() > CheckpointRecord.HISTORY_LIMIT) {
+                    throw new IllegalArgumentException("Too much checkpoint history");
+                }
+                for (int i = 0; i < history.tagCount(); i++) {
+                    CheckpointRecord archived = CheckpointRecord.read(history.getCompoundTagAt(i));
+                    CheckpointRecord current = loaded.checkpoints.get(archived.site);
+                    if (current == null || !archived.phase.terminal() || current.dimension != archived.dimension
+                            || archived.changedAt >= current.createdAt) {
+                        throw new IllegalArgumentException("Invalid archived checkpoint");
+                    }
+                    loaded.archiveCheckpoint(archived);
+                }
+            }
             NBTTagList assetRows = requireList(root, "Assets");
             for (int i = 0; i < assetRows.tagCount(); i++) {
                 NBTTagCompound row = assetRows.getCompoundTagAt(i);
@@ -2674,6 +3335,41 @@ public final class SimulationData {
                     throw new IllegalArgumentException("Operation references an invalid site " + operation.id);
                 }
                 putUnique(loaded.operations, operation.id, operation);
+                if (operation.aviation != null) {
+                    AviationRelocation flight = operation.aviation;
+                    Site destination = loaded.sites.get(flight.destination);
+                    VehicleOrderRecord vehicle = loaded.vehicleOrders.get(flight.aircraft);
+                    if (destination == null || destination.bounds.dimension != operation.dimension
+                            || vehicle == null || vehicle.aircraft == null || !loaded.assets.containsKey(flight.pilot)
+                            || !loaded.assets.keySet().containsAll(flight.passengers.values())
+                            || !site.bounds.contains(flight.takeoff.position)
+                            || !destination.bounds.contains(flight.landing.position)) {
+                        throw new IllegalArgumentException("Aviation operation refers to invalid facilities or assets");
+                    }
+                    if (!operation.phase.isTerminal()) {
+                        boolean reserved = operation.phase == OperationRecord.Phase.RESERVED;
+                        if (!operation.id.equals(vehicle.operation) || !operation.site.equals(vehicle.operationSite)
+                                || vehicle.state != (reserved ? VehicleOrderState.RESERVED : VehicleOrderState.DISPATCHED)
+                                || (!reserved && operation.phase != OperationRecord.Phase.MATERIALIZING
+                                && operation.phase != OperationRecord.Phase.ACTIVE)
+                                || loaded.aviationPilots.containsKey(flight.pilot)
+                                || loaded.aviationPassengers.containsKey(flight.pilot)
+                                || loaded.aviationPilots.size() >= MAX_ACTIVE_RELOCATIONS) {
+                            throw new IllegalArgumentException("Aviation operation has a conflicting execution lease");
+                        }
+                        loaded.aviationPilots.put(flight.pilot, operation.id);
+                        for (UUID passenger : flight.passengers.values()) {
+                            if (loaded.aviationPilots.containsKey(passenger)
+                                    || loaded.aviationPassengers.putIfAbsent(passenger, operation.id) != null) {
+                                throw new IllegalArgumentException("Aviation crewmember is reserved more than once");
+                            }
+                        }
+                    }
+                }
+                if (PLAYER_RESPONSE_SOURCE.equals(operation.sourceOwner)
+                        && PLAYER_RESPONSE_TEMPLATE.equals(operation.template) && !operation.phase.isTerminal()) {
+                    loaded.activePlayerResponses.add(operation.id);
+                }
             }
             if (root.hasKey("NoticeActors")) {
                 NBTTagList noticeRows = requireList(root, "NoticeActors");
@@ -2768,6 +3464,7 @@ public final class SimulationData {
                     loaded.floodRevision = phases.getLong("FloodRevision");
                 }
             }
+            loaded.readSiteRecovery(root);
             loaded.siteRepairs.forEach((id, repair) -> {
                 if (repair.mission == null) return;
                 MissionContract mission = loaded.missions.get(repair.mission);
@@ -2782,6 +3479,11 @@ public final class SimulationData {
                 loaded.readDirector(root.getCompoundTag("AiDirector"));
             }
             loaded.rebuildIndex();
+            if (loaded.activePlayerResponses.size() > MAX_ACTIVE_PLAYER_RESPONSES
+                    || loaded.activePlayerResponses.stream().anyMatch(id ->
+                            !loaded.playerIncidents.containsKey(loaded.operations.get(id).sourceId))) {
+                throw new IllegalArgumentException("Invalid active player response receipts");
+            }
             for (CheckpointRecord checkpoint : loaded.checkpoints.values()) {
                 if (!loaded.squads.containsKey(checkpoint.defender) || !loaded.squads.containsKey(checkpoint.challenger)) {
                     throw new IllegalArgumentException("Checkpoint references missing squads");
@@ -2832,10 +3534,21 @@ public final class SimulationData {
                     UUID id = requireUuid(row, "Site");
                     Site site = sites.get(id);
                     SiteRepair repair = SiteRepair.read(row);
-                    if (site == null || !"rdp.site.old_factory".equals(site.authoredTemplate)
+                    if (site == null || !supportsSiteRepair(site)
+                            || site.repairCell != null && (repair.operation == null || repair.mission != null)
                             || repair.status == SiteRepair.Status.RESERVED
                             && (!repair.faction.equals(site.owner) || site.condition != SiteCondition.DAMAGED)) {
                         throw new IllegalArgumentException("Invalid authored site repair");
+                    }
+                    if (repair.operation != null) {
+                        OperationRecord operation = operations.get(repair.operation);
+                        String source = site.repairCell == null ? SiteRepair.SOURCE : SiteRepair.STATION_SOURCE;
+                        String template = site.repairCell == null ? SiteRepair.TEMPLATE : SiteRepair.STATION_OPERATION;
+                        if (operation == null || !id.equals(operation.site) || operation.dimension != site.bounds.dimension
+                                || !source.equals(operation.sourceOwner) || !template.equals(operation.template)
+                                || !SiteRepair.revision(site.repairCell).equals(operation.revision)) {
+                            throw new IllegalArgumentException("Invalid site repair operation link");
+                        }
                     }
                     putUnique(siteRepairs, id, repair);
                 }

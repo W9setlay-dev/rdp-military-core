@@ -67,12 +67,34 @@ public class MilitaryResourceDataTest {
         resources.registerAccount(siteId, OIL, 100, 2, 1, 10, 0, simulation);
 
         assertEquals(2, resources.advance(20, simulation));
-        assertEquals(0, resources.advance(21, simulation));
+        assertTrue(resources.getAccount(siteId, OIL).paused);
         assertTrue(resources.consume(new UUID(4, 1), siteId, OIL, 1, simulation));
         assertEquals(0, resources.advance(1000, simulation));
         assertEquals(1, resources.advance(1018, simulation));
         assertEquals(0, resources.advance(1019, simulation));
         assertEquals(2, resources.getAccount(siteId, OIL).balance);
+    }
+
+    @Test
+    public void incomingTransferFillsProducerAndRestartsItsClockWhenStorageReopens() throws Exception {
+        SimulationData simulation = simulation();
+        UUID source = new UUID(0, 3);
+        UUID destination = new UUID(0, 4);
+        simulation.registerSite(site(source, 0, "rdp:rpuc", 0));
+        simulation.registerSite(site(destination, 0, "rdp:rpuc", 64));
+        MilitaryResourceData data = new MilitaryResourceData(MilitaryResourceData.DATA_NAME);
+        data.registerAccount(source, OIL, 2, 2, 2, 1, 0, simulation);
+        data.registerAccount(destination, OIL, 10, 2, 1, 20, 0, simulation);
+        data.advance(17, simulation);
+        data.transfer(new UUID(2, 1), source, destination, OIL, 2, simulation);
+        assertTrue(data.getAccount(destination, OIL).paused);
+        MilitaryResourceData reopened = new MilitaryResourceData(MilitaryResourceData.DATA_NAME);
+        reopened.readFromNBT(data.writeToNBT(new NBTTagCompound()));
+        reopened.consume(new UUID(3, 1), destination, OIL, 1, simulation);
+        assertEquals(0, reopened.advance(1000, simulation));
+        assertEquals(0, reopened.advance(1019, simulation));
+        assertEquals(1, reopened.advance(1020, simulation));
+        assertEquals(9, reopened.getAccount(destination, OIL).remainingReserve);
     }
 
     @Test

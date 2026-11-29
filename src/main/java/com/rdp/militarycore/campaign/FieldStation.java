@@ -1,5 +1,9 @@
 package com.rdp.militarycore.campaign;
 
+import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
+import com.rdp.militarycore.simulation.SiteRepair;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
@@ -25,6 +29,7 @@ import java.util.UUID;
 /** Server entry points for the first campaign site. */
 public final class FieldStation extends CommandBase {
     private static final Logger LOG = LogManager.getLogger("rdp_military_field_station");
+    private final FundedSiteRepair fundedRepair = new FundedSiteRepair("Field station", LOG);
     private FieldStationLayout rewriter;
     private boolean rewriterFailed;
     private boolean npcFailed;
@@ -38,7 +43,7 @@ public final class FieldStation extends CommandBase {
     public String getName() { return "rdpfieldstation"; }
 
     @Override
-    public String getUsage(ICommandSender sender) { return "/rdpfieldstation place <x> <y> <z> | status"; }
+    public String getUsage(ICommandSender sender) { return "/rdpfieldstation place <x> <y> <z> | repair | status"; }
 
     @Override
     public int getRequiredPermissionLevel() { return 4; }
@@ -52,6 +57,8 @@ public final class FieldStation extends CommandBase {
         try {
             if (args.length == 4 && "place".equals(args[0])) {
                 sender.sendMessage(new TextComponentString(place(world, parseBlockPos(sender, args, 1, false))));
+            } else if (args.length == 1 && "repair".equals(args[0])) {
+                reserveRepair(world, site, sender);
             } else if (args.length == 1 && "status".equals(args[0])) {
                 sender.sendMessage(new TextComponentString(status(world, site)));
             } else {
@@ -60,6 +67,40 @@ public final class FieldStation extends CommandBase {
         } catch (ReflectiveOperationException | IllegalArgumentException | IllegalStateException ex) {
             throw new CommandException("Field station: %s", ex.getMessage());
         }
+    }
+
+    private void reserveRepair(WorldServer world, FieldStationData station, ICommandSender sender)
+            throws CommandException {
+        SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
+        if (!fundedRepair.available(runtime)) throw new CommandException("Verified Rewriter repair unavailable");
+        SimulationData.Site site = station.isComplete() ? runtime.data().getSite(station.facility()) : null;
+        if (site == null || site.repairCell == null || site.bounds.dimension != world.provider.getDimension()) {
+            throw new CommandException("A committed field station with an authored repair window is required");
+        }
+        SiteRepair prior = runtime.data().getSiteRepair(site.id);
+        if (prior != null && !prior.isPending() && prior.status != SiteRepair.Status.RELEASED) {
+            sender.sendMessage(new TextComponentString("Field station repair " + prior.status));
+            return;
+        }
+        UUID operator = sender == sender.getServer() ? new UUID(0, 0) : getCommandSenderAsPlayer(sender).getUniqueID();
+        runtime.submit(() -> runtime.data().reserveStationRepair(site.id, operator, FundedSiteRepair.tick(world)))
+                .whenComplete((status, failure) -> sender.sendMessage(new TextComponentString(failure == null
+                        ? "Field station repair " + status : "Field station repair rejected. " + failure.getMessage())));
+    }
+
+    private void reconcileRepair(WorldServer world, FieldStationData station) {
+        SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
+        if (!fundedRepair.available(runtime) || runtime.isWritePending() || !station.isComplete()) return;
+        SimulationData.Site site = runtime.data().getSite(station.facility());
+        if (site == null || site.repairCell == null || site.bounds.dimension != world.provider.getDimension()) return;
+        SiteRepair repair = runtime.data().getSiteRepair(site.id);
+        if (repair == null) return;
+        BlockPos cell = site.repairCell;
+        // This Rewriter footprint is independent of the RC campaign placement.
+        FundedSiteRepair.Plan plan = new FundedSiteRepair.Plan(site.id, repair.operation,
+                "rdp.site.field_station_window", 1, cell, cell, cell, Blocks.GLASS);
+        fundedRepair.reconcile(runtime, world, repair, plan,
+                status -> AuthoredSites.matchesSingleCell(status, plan, site.bounds.dimension));
     }
 
     String place(WorldServer world, BlockPos origin) throws ReflectiveOperationException {
@@ -110,8 +151,9 @@ public final class FieldStation extends CommandBase {
 
     void update(WorldServer world) {
         FieldStationData site = FieldStationData.get(world);
-        if (!site.isProvisioned() || world.provider.getDimension() != site.dimension()
-                || !world.isBlockLoaded(CampaignTemplate.anchor(world, FieldStationData.SITE, site.facility(), "actor", FieldStationLayout.actor(site.origin())))) return;
+        if (!site.isProvisioned() || world.provider.getDimension() != site.dimension()) return;
+        reconcileRepair(world, site);
+        if (!world.isBlockLoaded(CampaignTemplate.anchor(world, FieldStationData.SITE, site.facility(), "actor", FieldStationLayout.actor(site.origin())))) return;
         if (!site.isComplete() && !rewriterFailed) {
             try {
                 site.confirm(placementStatus(world, site));

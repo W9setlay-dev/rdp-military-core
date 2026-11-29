@@ -117,31 +117,204 @@ public class SimulationDataTest {
         }
         assertEquals(1, data.getSite(site).stock);
         assertEquals(SimulationData.SiteCondition.DAMAGED, data.getSite(site).condition);
-        assertTrue(data.releasePreparedFactoryRepair(site));
-        assertFalse(data.releasePreparedFactoryRepair(site));
+        UUID released = data.getSiteRepair(site).operation;
+        assertEquals(OperationRecord.Phase.RESERVED, open().getOperation(released).phase);
+        assertTrue(data.releasePreparedSiteRepair(site));
+        assertEquals(OperationRecord.Phase.CANCELLED, open().getOperation(released).phase);
+        assertFalse(data.releasePreparedSiteRepair(site));
         assertEquals(2, open().getSite(site).stock);
         assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player));
 
         String receipt = String.format("%064d", 7);
         data = open();
+        UUID operation = data.getSiteRepair(site).operation;
+        assertNotEquals(released, operation);
+        assertEquals(released, data.getOperation(operation).sourceId);
         assertEquals(SiteRepair.Phase.PREPARED, data.getSiteRepair(site).phase);
         assertTrue(data.markFactoryRepairSubmitted(site, 2));
         data = open();
         assertEquals(SiteRepair.Phase.SUBMITTED, data.getSiteRepair(site).phase);
+        assertEquals(OperationRecord.Phase.MATERIALIZING, data.getOperation(operation).phase);
         assertFalse(data.markFactoryRepairSubmitted(site, 3));
-        assertFalse(data.releasePreparedFactoryRepair(site));
-        assertTrue(data.observeFactoryRepair(site, receipt));
+        assertFalse(data.releasePreparedSiteRepair(site));
+        assertTrue(data.observeSiteRepair(site, receipt));
         data = open();
         assertEquals(SiteRepair.Phase.OBSERVED, data.getSiteRepair(site).phase);
-        assertFalse(data.observeFactoryRepair(site, receipt));
-        assertTrue(data.settleObservedFactoryRepair(site, 4));
-        assertFalse(open().settleObservedFactoryRepair(site, 5));
+        assertEquals(OperationRecord.Phase.ACTIVE, data.getOperation(operation).phase);
+        assertFalse(data.observeSiteRepair(site, receipt));
+        assertTrue(data.settleObservedSiteRepair(site, 4));
+        assertFalse(open().settleObservedSiteRepair(site, 5));
         SimulationData reopened = open();
+        assertEquals(OperationRecord.Phase.COMPLETED, reopened.getOperation(operation).phase);
         assertEquals(receipt, reopened.getSiteRepair(site).receipt);
         assertEquals(1, reopened.getSite(site).stock);
         assertEquals(SimulationData.SiteCondition.RESTORED, reopened.getSite(site).condition);
         assertEquals(10, reopened.getSite(asset).stock);
         assertEquals(SimulationData.SiteCondition.PLACED, reopened.getSite(asset).condition);
+
+        assertTrue(reopened.serviceAvailable(site));
+        assertFalse(reopened.recordLostSiteRepair(site, "different receipt"));
+        assertTrue(reopened.recordLostSiteRepair(site, receipt));
+        reopened = open();
+        assertFalse(reopened.serviceAvailable(site));
+        assertFalse(reopened.recordLostSiteRepair(site, receipt));
+        assertEquals(1, reopened.getSite(site).stock);
+        assertEquals(receipt, reopened.getSiteRepair(site).receipt);
+        assertEquals(SiteRepair.Status.COMMITTED, reopened.getSiteRepair(site).status);
+    }
+
+    @Test
+    public void repairReservationPublishesTheOperationLeaseAndDebitTogether() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        java.util.Queue<Runnable> writer = new java.util.ArrayDeque<>();
+        java.util.Queue<Runnable> server = new java.util.ArrayDeque<>();
+        java.util.concurrent.CompletableFuture<SiteRepair.Status> reservation = data.submit(
+                () -> data.reserveFactoryRepair(site, player, 2), writer::add, server::add);
+        assertTrue(data.submit(() -> data.reserveFactoryRepair(site, asset, 2),
+                writer::add, server::add).isCompletedExceptionally());
+        assertNull(open().getSiteRepair(site));
+        writer.remove().run();
+
+        SimulationData recovered = open();
+        UUID operation = recovered.getSiteRepair(site).operation;
+        assertEquals(OperationRecord.Phase.RESERVED, recovered.getOperation(operation).phase);
+        assertEquals(factory.stock - 1, recovered.getSite(site).stock);
+        assertNull(data.getSiteRepair(site));
+        assertTrue(data.getOperations().isEmpty());
+        assertEquals(factory.stock, data.getSite(site).stock);
+        assertFalse(reservation.isDone());
+
+        server.remove().run();
+        assertEquals(SiteRepair.Status.RESERVED, reservation.get());
+        assertEquals(operation, data.getSiteRepair(site).operation);
+        assertFalse(data.advanceOperation(operation, OperationRecord.Phase.RESERVED,
+                OperationRecord.Phase.CANCELLED, 3, "external_cancel"));
+        assertTrue(data.releasePreparedSiteRepair(site, 4));
+        assertEquals(factory.stock, open().getSite(site).stock);
+    }
+
+    @Test
+    public void oldSubmittedRepairSettlesWithoutInventingAnOperationOrSpendingTwice() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        data.reserveFactoryRepair(site, player, 2);
+        data.markFactoryRepairSubmitted(site, 3);
+
+        NBTTagCompound snapshot = file().read();
+        snapshot.getTagList("Operations", 10).removeTag(0);
+        file().replace(snapshot);
+        assertNotNull(open().getReadError());
+        assertEquals(snapshot, file().read());
+
+        NBTTagCompound oldRow = snapshot.getTagList("SiteRepairs", 10).getCompoundTagAt(0);
+        oldRow.removeTag("OperationMost");
+        oldRow.removeTag("OperationLeast");
+        file().replace(snapshot);
+        data = open();
+        assertNull(data.getReadError());
+        assertFalse(data.markFactoryRepairSubmitted(site, 4));
+        assertTrue(data.observeSiteRepair(site, String.format("%064d", 8), 5));
+        assertTrue(data.settleObservedSiteRepair(site, 6));
+        data = open();
+        assertTrue(data.serviceAvailable(site));
+        assertEquals(factory.stock - 1, data.getSite(site).stock);
+        assertTrue(data.getOperations().isEmpty());
+    }
+
+    @Test
+    public void acknowledgedDispatchCanRefundKnownSkipOnceInItsOwningServer() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        data.reserveFactoryRepair(site, player, 2);
+
+        UUID operation = data.getSiteRepair(site).operation;
+        java.util.Queue<Runnable> writer = new java.util.ArrayDeque<>();
+        java.util.Queue<Runnable> server = new java.util.ArrayDeque<>();
+        java.util.concurrent.CompletableFuture<SimulationData.RepairDispatch> fence = data.submit(
+                () -> data.fenceSiteRepairDispatch(site, 3), writer::add, server::add);
+        writer.remove().run();
+        assertEquals(SiteRepair.Phase.SUBMITTED, open().getSiteRepair(site).phase);
+        assertEquals(SiteRepair.Phase.PREPARED, data.getSiteRepair(site).phase);
+        assertFalse(fence.isDone());
+
+        server.remove().run();
+        SimulationData.RepairDispatch dispatch = fence.get();
+        assertNotNull(dispatch);
+        assertFalse(open().releaseUndispatchedSiteRepair(dispatch, 4));
+        assertTrue(data.releaseUndispatchedSiteRepair(dispatch, 4));
+        assertFalse(data.releaseUndispatchedSiteRepair(dispatch, 4));
+
+        SimulationData reopened = open();
+        assertEquals(factory.stock, reopened.getSite(site).stock);
+        assertEquals(SiteRepair.Status.RELEASED, reopened.getSiteRepair(site).status);
+        assertEquals(OperationRecord.Phase.CANCELLED, reopened.getOperation(operation).phase);
+        assertEquals("dispatch_skipped", reopened.getOperation(operation).reason);
+        assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player, 5));
+        assertNotEquals(operation, data.getSiteRepair(site).operation);
+        assertNotNull(data.fenceSiteRepairDispatch(site, 6));
+        assertFalse(data.releaseUndispatchedSiteRepair(dispatch, 7));
+        assertEquals(factory.stock - 1, open().getSite(site).stock);
+    }
+
+    @Test
+    public void stationWindowMaintenanceUsesTheRegisteredCellAndOneDurableDebit() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site station = site(site, 0);
+        BlockPos window = station.bounds.min.add(2, 2, 2);
+        assertEquals(SimulationData.Registration.CREATED, data.registerStationMaintenance(station, window));
+        assertEquals(SimulationData.Registration.CONFLICT,
+                data.registerStationMaintenance(station, window.up()));
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        try {
+            data.reserveFactoryRepair(site, player);
+            fail("The factory template must not reserve the station's stock");
+        } catch (IllegalArgumentException expected) {
+            assertEquals(station.stock, data.getSite(site).stock);
+        }
+        assertEquals(SiteRepair.Status.RESERVED, data.reserveStationRepair(site, player, 2));
+        assertEquals(SiteRepair.Status.RESERVED, data.reserveStationRepair(site, player, 3));
+        try {
+            data.reserveStationRepair(site, asset, 3);
+            fail("A second operator must not take a funded station lease");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("REPAIR_LEASE_HELD", expected.getMessage());
+        }
+
+        UUID operation = data.getSiteRepair(site).operation;
+        assertFalse(data.advanceOperation(operation, OperationRecord.Phase.RESERVED,
+                OperationRecord.Phase.CANCELLED, 3, "external_cancel"));
+        assertNotNull(data.fenceSiteRepairDispatch(site, 4));
+
+        SimulationData reopened = open();
+        assertEquals(window, reopened.getSite(site).repairCell);
+        assertEquals(station.stock - 1, reopened.getSite(site).stock);
+        assertEquals("station_window_repair", reopened.getOperation(operation).template);
+        assertNull(reopened.fenceSiteRepairDispatch(site, 5));
+        String receipt = String.format("%064d", 10);
+        assertTrue(reopened.observeSiteRepair(site, receipt, 6));
+        assertTrue(reopened.settleObservedSiteRepair(site, 7));
+        assertFalse(reopened.settleObservedSiteRepair(site, 8));
+        assertEquals(OperationRecord.Phase.COMPLETED, reopened.getOperation(operation).phase);
+        assertTrue(reopened.serviceAvailable(site));
+        assertTrue(reopened.recordLostSiteRepair(site, receipt));
+
+        reopened = open();
+        assertFalse(reopened.serviceAvailable(site));
+        assertEquals(station.stock - 1, reopened.getSite(site).stock);
+        assertEquals(receipt, reopened.getSiteRepair(site).receipt);
+        assertFalse(reopened.recordLostSiteRepair(site, receipt));
+
+        NBTTagCompound corrupted = file().read();
+        corrupted.getTagList("Sites", 10).getCompoundTagAt(0).setLong("RepairCell", window.up().toLong());
+        file().replace(corrupted);
+        assertNotNull(open().getReadError());
     }
 
     @Test
@@ -154,13 +327,14 @@ public class SimulationDataTest {
         assertTrue(data.markFactoryRepairSubmitted(site, 2));
 
         data = open();
-        assertFalse(data.settleObservedFactoryRepair(site, 3));
-        assertTrue(data.reviewFactoryRepair(site, "NATIVE_JOB_UNKNOWN"));
+        assertFalse(data.settleObservedSiteRepair(site, 3));
+        assertTrue(data.reviewSiteRepair(site, "NATIVE_JOB_UNKNOWN"));
         data = open();
         assertEquals(SiteRepair.Phase.RECONCILE_NEEDED, data.getSiteRepair(site).phase);
         assertEquals("NATIVE_JOB_UNKNOWN", data.getSiteRepair(site).reason);
+        assertEquals(OperationRecord.Phase.FAILED, data.getOperation(data.getSiteRepair(site).operation).phase);
         assertFalse(data.markFactoryRepairSubmitted(site, 4));
-        assertFalse(data.releasePreparedFactoryRepair(site));
+        assertFalse(data.releasePreparedSiteRepair(site));
         assertEquals(factory.stock - 1, data.getSite(site).stock);
         assertEquals(SimulationData.SiteCondition.DAMAGED, data.getSite(site).condition);
     }
@@ -182,14 +356,14 @@ public class SimulationDataTest {
         assertEquals(mission.id, data.getSiteRepair(site).mission);
         assertEquals(SiteRepair.Status.INTERRUPTED, data.getSiteRepair(site).status);
         assertFalse(data.markFactoryRepairSubmitted(site, 6));
-        assertTrue(data.releasePreparedFactoryRepair(site));
+        assertTrue(data.releasePreparedSiteRepair(site));
         assertEquals(factory.stock, open().getSite(site).stock);
         assertEquals(0, open().getStanding(player, factory.owner).credits);
     }
 
     @Test
     public void legacyPendingRepairOpensWithNoNewDispatchAuthority() throws Exception {
-        net.minecraft.nbt.NBTTagCompound legacy = new SiteRepair(player, null, "rdp:rpuc").write();
+        net.minecraft.nbt.NBTTagCompound legacy = new SiteRepair(null, player, null, "rdp:rpuc").write();
         legacy.removeTag("Phase");
         SiteRepair migrated = SiteRepair.read(legacy);
         assertEquals(SiteRepair.Status.RESERVED, migrated.status);
@@ -210,8 +384,8 @@ public class SimulationDataTest {
 
         SimulationData reopened = open();
         assertEquals(SiteRepair.Status.INTERRUPTED, reopened.getSiteRepair(site).status);
-        assertTrue(reopened.observeFactoryRepair(site, String.format("%064d", 7)));
-        assertTrue(open().settleObservedFactoryRepair(site, 4));
+        assertTrue(reopened.observeSiteRepair(site, String.format("%064d", 7)));
+        assertTrue(open().settleObservedSiteRepair(site, 4));
         assertEquals(SimulationData.SiteCondition.DAMAGED, open().getSite(site).condition);
     }
 
@@ -327,6 +501,190 @@ public class SimulationDataTest {
         SimulationData retired = open();
         assertEquals(SimulationData.AssetState.RETIRED, retired.getAsset(asset).status);
         assertEquals(SimulationData.VehicleOrderState.ENROLLED, retired.getVehicleOrder(asset).state);
+    }
+
+    @Test
+    public void aircraftDefinitionBackfillsAnExistingAssetAndSurvivesUnloadAndLoss() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        String provider = "com.norwood.mcheli.aircraft.MCH_EntityAircraft";
+        String fingerprint = "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
+        assertTrue(data.bindVehicleAsset(asset, site, 0, "mcheli:test_aircraft", "transport",
+                player, provider, fingerprint));
+        assertNull(open().getVehicleOrder(asset).aircraft);
+
+        AircraftProfile profile = new AircraftProfile(AircraftProfile.Category.FIXED_WING,
+                "cargo_plane", 4, 1, 12, 120, false);
+        java.util.Map<UUID, Integer> observed = java.util.Collections.singletonMap(asset, 0);
+        assertEquals(1, data.reconcileAssets(observed, java.util.Collections.emptyMap(),
+                java.util.Collections.emptyMap(), java.util.Collections.emptyMap(),
+                java.util.Collections.singletonMap(asset, profile)));
+        assertEquals(0, data.reconcileAssets(observed, java.util.Collections.emptyMap(),
+                java.util.Collections.emptyMap(), java.util.Collections.emptyMap(),
+                java.util.Collections.singletonMap(asset, profile)));
+
+        data.observeAsset(asset, 0, SimulationData.AssetState.UNLOADED);
+        data = open();
+        assertEquals(SimulationData.AssetState.UNLOADED, data.getAsset(asset).status);
+        AircraftProfile saved = data.getVehicleOrder(asset).aircraft;
+        assertEquals(AircraftProfile.Category.FIXED_WING, saved.category);
+        assertEquals("cargo_plane", saved.definition);
+        assertEquals(4, saved.seats);
+        assertEquals(1, saved.racks);
+        assertEquals(12, saved.cargoSlots);
+        assertEquals(120, saved.fuelCapacity);
+
+        data.observeAsset(asset, 0, SimulationData.AssetState.ACTIVE);
+        AircraftProfile different = new AircraftProfile(AircraftProfile.Category.HELICOPTER,
+                "cargo_helicopter", 4, 0, 12, 120, false);
+        try {
+            data.bindVehicleAsset(asset, site, 0, "mcheli:test_aircraft", "transport",
+                    player, provider, fingerprint, different);
+            fail("Expected a distinct native definition to conflict with the asset's persistent binding");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("conflicting"));
+        }
+        data.observeAsset(asset, 0, SimulationData.AssetState.RETIRED);
+        assertEquals(0, data.reconcileAssets(observed, java.util.Collections.emptyMap(),
+                java.util.Collections.emptyMap()));
+        data = open();
+        assertEquals(SimulationData.AssetState.RETIRED, data.getAsset(asset).status);
+        assertEquals("cargo_plane", data.getVehicleOrder(asset).aircraft.definition);
+    }
+
+    @Test
+    public void aircraftRelocationReservesCrewAndSettlesOnlyAfterObservedParking() throws Exception {
+        ConfigSnapshot config = new V2ConfigLoader(world.newFolder("aviation-profile").toPath()).reload();
+        SimulationData data = new SimulationData(file(), () -> config);
+        UUID destination = new UUID(0, 5);
+        UUID pilot = new UUID(0, 6);
+        UUID passenger = new UUID(0, 61);
+        SimulationData.Site home = site(site, 0);
+        data.registerSite(new SimulationData.Site(site, home.bounds, "rpuc_airfield", home.owner, 0));
+        data.registerSite(new SimulationData.Site(destination, new SiteBounds(0,
+                new BlockPos(32, 60, 32), new BlockPos(47, 70, 47)), "rpuc_airfield", "rdp:rpuc", 0));
+        String provider = "com.norwood.mcheli.aircraft.MCH_EntityAircraft";
+        String fingerprint = "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
+        AircraftProfile profile = new AircraftProfile(AircraftProfile.Category.HELICOPTER,
+                "transport_helicopter", 4, 0, 12, 120, false);
+        data.bindVehicleAsset(asset, site, 0, "mcheli:test_aircraft", "transport",
+                player, provider, fingerprint, profile);
+        data.enrollActor(pilot, site, 0, "mcheli:gunner", "rdp:rpuc", "pilot",
+                provenance(new UUID(0, 7), "com.norwood.mcheli.mob.MCH_EntityGunner"), null);
+        data.enrollActor(passenger, site, 0, "techguns:armysoldier", "rdp:rpuc", "evacuee",
+                provenance(new UUID(0, 62), "techguns.entities.npcs.ArmySoldier"), null);
+        AviationRelocation flight = new AviationRelocation(asset, pilot, destination, 95,
+                new AviationRelocation.Endpoint("origin", "origin_pad", new BlockPos(-8, 65, -8), ""),
+                new AviationRelocation.Endpoint("arrival", "arrival_pad", new BlockPos(40, 65, 40), ""),
+                java.util.Collections.singletonMap(1, passenger));
+        UUID aircraftOnlyCrew = new UUID(0, 63);
+        data.enrollActor(aircraftOnlyCrew, site, 0, "mcheli:gunner", "rdp:rpuc", "engineer",
+                provenance(new UUID(0, 64), "com.norwood.mcheli.mob.MCH_EntityGunner"), null);
+        AviationRelocation unsupportedPassenger = new AviationRelocation(asset, pilot, destination, 95,
+                flight.takeoff, flight.landing, java.util.Collections.singletonMap(1, aircraftOnlyCrew));
+        try {
+            data.reserveAviationRelocation(UUID.randomUUID(), unsupportedPassenger, 10, 100);
+            fail("An aircraft-bound gunner would despawn after disembarking");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("disembark"));
+        }
+        OperationRecord mission = data.reserveAviationRelocation(contract, flight, 10, 100);
+        assertEquals(OperationRecord.Phase.RESERVED, mission.phase);
+        assertEquals(SimulationData.VehicleOrderState.RESERVED, data.getVehicleOrder(asset).state);
+        assertEquals(mission.id, data.reserveAviationRelocation(contract, flight, 11, 101).id);
+        try {
+            data.reserveAviationRelocation(UUID.randomUUID(), flight, 11, 101);
+            fail("The aircraft and pilot are already leased");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("unavailable"));
+        }
+
+        assertTrue(data.prepareAviationDispatch(mission.id, 12));
+        data = new SimulationData(file(), () -> config);
+        assertEquals(1, data.activeAviationRelocations().size());
+        assertTrue(data.aviationCrewAssigned(passenger));
+        assertEquals(passenger, data.getOperation(mission.id).aviation.passengers.get(1));
+        assertFalse(data.prepareAviationDispatch(mission.id, 13));
+        assertTrue(data.confirmAviationDispatch(mission.id, 13));
+        assertFalse(data.finishAviationRelocation(mission.id, true, 14, "ignored"));
+        AviationRelocation.Leg leg = AviationRelocation.Leg.PREPARED;
+        long tick = 15;
+        for (AviationRelocation.Leg next : new AviationRelocation.Leg[]{AviationRelocation.Leg.DEPARTURE,
+                AviationRelocation.Leg.TRANSIT, AviationRelocation.Leg.ARRIVAL, AviationRelocation.Leg.PARKED}) {
+            assertTrue(data.observeAviationLeg(mission.id, leg, next, tick));
+            assertFalse(data.observeAviationLeg(mission.id, leg, next, tick));
+            data = new SimulationData(file(), () -> config);
+            assertEquals(next, data.getOperation(mission.id).aviation.leg);
+            leg = next;
+            tick++;
+        }
+        assertEquals(OperationRecord.Phase.ACTIVE, data.getOperation(mission.id).phase);
+        assertEquals(AviationRelocation.Leg.PARKED, data.getOperation(mission.id).aviation.leg);
+        assertTrue(data.aviationCrewAssigned(passenger));
+        assertTrue(data.finishAviationRelocation(mission.id, true, tick, "ignored"));
+        data = new SimulationData(file(), () -> config);
+        assertEquals(OperationRecord.Phase.COMPLETED, data.getOperation(mission.id).phase);
+        assertEquals(destination, data.getAsset(passenger).siteId);
+        assertFalse(data.aviationCrewAssigned(passenger));
+        assertEquals(destination, data.getAsset(asset).siteId);
+        assertEquals(destination, data.getAsset(pilot).siteId);
+        assertEquals(SimulationData.VehicleOrderState.COMPLETED, data.getVehicleOrder(asset).state);
+        assertTrue(data.activeAviationRelocations().isEmpty());
+        assertFalse(data.finishAviationRelocation(mission.id, true, tick, "ignored"));
+
+        AviationRelocation returnFlight = new AviationRelocation(asset, pilot, site, 95,
+                flight.landing, flight.takeoff);
+        OperationRecord returning = data.reserveAviationRelocation(new UUID(0, 8), returnFlight, tick, 100);
+        assertTrue(data.prepareAviationDispatch(returning.id, tick + 1));
+        data = new SimulationData(file(), () -> config);
+        assertTrue(data.finishAviationRelocation(returning.id, false, tick + 2, "native_execution_unverified"));
+        data = new SimulationData(file(), () -> config);
+        assertEquals(OperationRecord.Phase.FAILED, data.getOperation(returning.id).phase);
+        assertEquals(SimulationData.VehicleOrderState.RECONCILE_NEEDED, data.getVehicleOrder(asset).state);
+        assertEquals(destination, data.getAsset(asset).siteId);
+        assertEquals(destination, data.getAsset(pilot).siteId);
+        assertTrue(data.activeAviationRelocations().isEmpty());
+        assertTrue(data.reconcileAviationAtOrigin(returning.id));
+        assertFalse(new SimulationData(file(), () -> config).reconcileAviationAtOrigin(returning.id));
+        assertEquals(OperationRecord.Phase.FAILED, new SimulationData(file(), () -> config).getOperation(returning.id).phase);
+
+        OperationRecord undispatched = data.reserveAviationRelocation(new UUID(0, 9), returnFlight, tick + 3, 100);
+        assertTrue(data.prepareAviationDispatch(undispatched.id, tick + 4));
+        assertTrue(data.abortUndispatchedAviation(undispatched.id, tick + 5, "departure_changed_before_dispatch"));
+        data = new SimulationData(file(), () -> config);
+        assertEquals(SimulationData.VehicleOrderState.ABORTED, data.getVehicleOrder(asset).state);
+        assertTrue(data.activeAviationRelocations().isEmpty());
+
+        assertEquals(SimulationData.AviationAvailability.AVAILABLE, data.aviationAvailability(site, "rdp:rpuc"));
+        assertEquals(SimulationData.AviationAvailability.RESTRICTED,
+                data.aviationAvailability(site, "rdp:rpuc_industrial"));
+        assertEquals(SimulationData.AviationAvailability.UNKNOWN,
+                data.aviationAvailability(new UUID(0, 10), "rdp:rpuc"));
+        assertTrue(data.applySiteIncident(new UUID(0, 11), site, SimulationData.SiteCondition.DAMAGED, 0, tick + 6));
+        assertEquals(SimulationData.AviationAvailability.SUSPENDED, data.aviationAvailability(site, "rdp:rpuc"));
+    }
+
+    @Test
+    public void importedResourceLedgerPreservesExistingReceiptsAndBecomesTheOnlyWriter() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        MilitaryResourceData legacy = new MilitaryResourceData(MilitaryResourceData.DATA_NAME);
+        String resource = "rdp:aircraft_fuel";
+        legacy.registerAccount(site, resource, 100, 20, 4, 10, 0, data);
+        assertEquals(8, legacy.advance(20, data));
+        assertTrue(legacy.consume(contract, site, resource, 3, data));
+        assertTrue(data.importResourceLedger(legacy));
+        assertEquals(5, data.resourceAccount(site, resource).balance);
+
+        data = open();
+        assertTrue(data.hasResourceSnapshot());
+        assertFalse(data.importResourceLedger(legacy));
+        assertEquals(1, file().read().getCompoundTag("ResourceLedger").getTagList("Transactions", 10).tagCount());
+        assertEquals(4, data.advanceResourceSnapshot(30));
+        assertEquals(9, open().resourceAccount(site, resource).balance);
+        assertEquals(5, legacy.getAccount(site, resource).balance);
+        assertEquals(0, data.advanceResourceSnapshot(31));
+        assertEquals(1, file().read().getCompoundTag("ResourceLedger").getTagList("Transactions", 10).tagCount());
     }
 
     @Test
@@ -702,6 +1060,7 @@ public class SimulationDataTest {
         data.registerSite(site(site, 0));
         MissionContract accepted = data.acceptMission(player, site, config, "rpuc_site_inspection", 10);
         assertEquals(config.revision, accepted.revision);
+        assertEquals(OperationRecord.Phase.ACTIVE, data.getOperation(accepted.operationId()).phase);
         assertFalse(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 11));
         try {
             data.progressMission(player, asset, 12, MissionContract.Phase.INSPECTED);
@@ -722,12 +1081,14 @@ public class SimulationDataTest {
         assertEquals(25, updated.missions.get("rpuc_site_inspection").deadlineTicks);
         data = open();
         assertEquals(accepted.id, data.currentMission(player).id);
+        assertEquals(accepted.id, data.getOperation(accepted.operationId()).sourceId);
         assertEquals(12_010, data.currentMission(player).deadline);
         assertEquals(MissionContract.Phase.INSPECTED, data.currentMission(player).phase);
         assertEquals(MissionContract.Phase.COMPLETED,
                 data.progressMission(player, site, 14, MissionContract.Phase.COMPLETED).phase);
         data = open();
         assertNull(data.currentMission(player));
+        assertEquals(OperationRecord.Phase.COMPLETED, data.getOperation(accepted.operationId()).phase);
         assertEquals(3, data.getStanding(player, "rdp:rpuc").credits);
         assertFalse(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 15));
         assertTrue(data.offersMission(player, data.getSite(site), config, "rpuc_site_inspection", 12_014));
@@ -782,8 +1143,8 @@ public class SimulationDataTest {
 
         data.reserveMissionRepair(site, player, mission.id, 4);
         assertTrue(data.markFactoryRepairSubmitted(site, 4));
-        assertTrue(data.observeFactoryRepair(site, String.format("%064d", 9)));
-        assertTrue(data.settleObservedFactoryRepair(site, 4));
+        assertTrue(data.observeSiteRepair(site, String.format("%064d", 9)));
+        assertTrue(data.settleObservedSiteRepair(site, 4));
         data = open();
         assertEquals(MissionContract.Phase.COMPLETED,
                 data.progressMission(player, site, 5, MissionContract.Phase.COMPLETED).phase);
@@ -805,8 +1166,8 @@ public class SimulationDataTest {
         data.progressMission(player, site, 3, MissionContract.Phase.INSPECTED);
         data.reserveFactoryRepair(site, contract);
         assertTrue(data.markFactoryRepairSubmitted(site, 3));
-        assertTrue(data.observeFactoryRepair(site, String.format("%064d", 10)));
-        assertTrue(data.settleObservedFactoryRepair(site, 3));
+        assertTrue(data.observeSiteRepair(site, String.format("%064d", 10)));
+        assertTrue(data.settleObservedSiteRepair(site, 3));
 
         try {
             open().progressMission(player, site, 4, MissionContract.Phase.COMPLETED);
@@ -1098,6 +1459,40 @@ public class SimulationDataTest {
         assertEquals(profile.revision, saved.policyRevision);
         assertEquals(1, reopened.getPlayerIncidents(player, home.owner).size());
         assertEquals(-5, reopened.getStanding(player, home.owner).reputation);
+    }
+
+    @Test
+    public void playerResponseDispatchIsFencedAcrossReopenAndExpiresWithoutClaimingAnOutcome() throws IOException {
+        SimulationData data = open();
+        SimulationData.Site home = site(site, 0);
+        data.registerSite(home);
+        V3Profile profile = shortNoticeProfile();
+        BlockPos position = new BlockPos(0, 64, 0);
+        PlayerIncident incident = data.recordUnauthorizedEntry(player, site, 0, home.owner, position, profile, 1000);
+        PlayerIncident other = data.recordUnauthorizedEntry(contract, site, 0, home.owner, position, profile, 1000);
+        OperationRecord prepared = data.preparePlayerResponse(incident.id, 1001);
+        assertNotNull(prepared);
+        assertEquals(OperationRecord.Phase.MATERIALIZING, prepared.phase);
+        assertEquals(incident.id, prepared.sourceId);
+
+        SimulationData reopened = open();
+        assertNull(reopened.preparePlayerResponse(incident.id, 1002));
+        assertNull(reopened.preparePlayerResponse(other.id, 1002));
+        assertTrue(reopened.recordPlayerResponseDispatch(prepared.id, 1002, true));
+        assertFalse(reopened.recordPlayerResponseDispatch(prepared.id, 1003, true));
+        assertEquals(OperationRecord.Phase.ACTIVE, reopened.getOperation(prepared.id).phase);
+        assertFalse(reopened.expirePlayerResponses(prepared.deadline - 1));
+        assertTrue(reopened.expirePlayerResponses(prepared.deadline));
+
+        SimulationData expired = open();
+        assertEquals(OperationRecord.Phase.EXPIRED, expired.getOperation(prepared.id).phase);
+        assertEquals("provider_outcome_unverified", expired.getOperation(prepared.id).reason);
+        assertNull(expired.preparePlayerResponse(incident.id, prepared.deadline));
+        OperationRecord next = expired.preparePlayerResponse(other.id, prepared.deadline);
+        assertNotNull(next);
+        assertTrue(expired.transferSite(site, home.owner, "rdp:chaos_insurgency", prepared.deadline + 1));
+        assertEquals(OperationRecord.Phase.CANCELLED, expired.getOperation(next.id).phase);
+        assertFalse(expired.expirePlayerResponses(next.deadline));
     }
 
     @Test

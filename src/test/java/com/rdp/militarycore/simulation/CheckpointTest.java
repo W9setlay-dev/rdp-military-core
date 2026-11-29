@@ -146,6 +146,69 @@ public class CheckpointTest {
     }
 
     @Test
+    public void recurringCheckpointArchivesCaptureAndReservesFreshOrdersAfterReopen() throws Exception {
+        SimulationData data = open();
+        setup(data, true);
+        CheckpointRecord planned = get(data);
+        assertEquals(OperationRecord.Phase.PROPOSED, data.getOperation(planned.operation(challengeHome).id).phase);
+        assertTrue(advance(data, ENGAGING));
+        UUID firstChallengerOrder = get(data).challengeOrder.id;
+        acknowledge(data, true);
+        acknowledge(data, false);
+        CheckpointReport report = new CheckpointReport(UUID.randomUUID(), challenger, officer,
+                planned.objective, now, now, CheckpointReport.Channel.FACE_TO_FACE, -1, null);
+        assertTrue(data.recordCheckpointContact(get(data), report, ++now));
+        assertTrue(advance(data, WITHDRAWING));
+        acknowledge(data, true);
+        assertTrue(advance(data, CAPTURED));
+        acknowledge(data, false);
+        assertTrue(advance(data, COMMISSIONED));
+        assertTrue(advance(data, INTERRUPTED));
+        CheckpointRecord first = get(data);
+        assertFalse(data.rearmCheckpoint(first, now + CheckpointRecord.REARM_TICKS - 1, REVISION));
+        now += CheckpointRecord.REARM_TICKS;
+        assertFalse(data.rearmCheckpoint(first, now, REVISION)); // Original defenders have no reserve.
+        assertTrue(data.recordSiteSupply(UUID.randomUUID(), defenseHome, permit, 1));
+        data.setRelation(DEFENSE, CHALLENGE, FactionRelation.NEUTRAL);
+        assertFalse(data.rearmCheckpoint(first, now, REVISION));
+        data.setRelation(DEFENSE, CHALLENGE, FactionRelation.HOSTILE);
+        assertTrue(data.rearmCheckpoint(first, now, REVISION));
+        assertFalse(data.rearmCheckpoint(first, now, REVISION));
+
+        SimulationData reopened = open();
+        CheckpointRecord second = get(reopened);
+        assertEquals(PLANNING, second.phase);
+        assertEquals(challenge, second.defender);
+        assertEquals(defense, second.challenger);
+        assertEquals(first.challengePost, second.defensePost);
+        assertNotEquals(first.encounterId(), second.encounterId());
+        assertEquals(first.handover, reopened.checkpointHistory(target).get(0).handover);
+        assertTrue(reopened.serviceAvailable(target));
+        assertEquals(CHALLENGE, reopened.getSite(target).owner);
+        assertEquals(OperationRecord.Phase.PROPOSED, reopened.getOperation(second.operation(defenseHome).id).phase);
+        assertTrue(advance(reopened, ENGAGING));
+        assertNotEquals(firstChallengerOrder, get(reopened).defenseOrder.id);
+        assertEquals(0, reopened.getSite(defenseHome).stock);
+        assertEquals(2, reopened.getSite(challengeHome).stock);
+    }
+
+    @Test
+    public void interruptedProposalDoesNotDebitStockAndCanBeDisarmed() throws Exception {
+        SimulationData data = open();
+        setup(data, true);
+        CheckpointRecord initial = get(data);
+        assertFalse(data.disarmCheckpoint(target));
+        assertTrue(advance(data, INTERRUPTED));
+        assertTrue(data.disarmCheckpoint(target));
+        SimulationData reopened = open();
+        assertFalse(get(reopened).recurring);
+        assertFalse(reopened.rearmCheckpoint(get(reopened), now + CheckpointRecord.REARM_TICKS, REVISION));
+        assertEquals(1, reopened.getSite(defenseHome).stock);
+        assertEquals(4, reopened.getSite(challengeHome).stock);
+        assertEquals(OperationRecord.Phase.CANCELLED, reopened.getOperation(initial.operation(challengeHome).id).phase);
+    }
+
+    @Test
     public void expiredOrSupersededOrderCannotBeStarted() throws Exception {
         SimulationData data = open();
         setup(data);
@@ -194,6 +257,10 @@ public class CheckpointTest {
     }
 
     private void setup(SimulationData data) throws IOException {
+        setup(data, false);
+    }
+
+    private void setup(SimulationData data, boolean recurring) throws IOException {
         register(data, defenseHome, -24, DEFENSE, 1);
         register(data, challengeHome, 8, CHALLENGE, 4);
         register(data, target, -8, DEFENSE, 0);
@@ -206,7 +273,7 @@ public class CheckpointTest {
         assertTrue(data.stageCheckpoint(new CheckpointRecord(target, defense, challenge, 0,
                 new BlockPos(0, 64, 0), new BlockPos(1, 63, 0),
                 new BlockPos(-16, 64, 0), new BlockPos(16, 64, 0),
-                "minecraft:gold_block", "minecraft:iron_block", REVISION, now)));
+                "minecraft:gold_block", "minecraft:iron_block", REVISION, now, recurring)));
     }
 
     private void register(SimulationData data, UUID id, int x, String faction, int stock) throws IOException {

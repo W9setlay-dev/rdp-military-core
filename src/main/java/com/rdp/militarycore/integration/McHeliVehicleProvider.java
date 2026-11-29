@@ -1,7 +1,11 @@
 package com.rdp.militarycore.integration;
 
+import com.norwood.mcheli.aircraft.MCH_AircraftInfo;
 import com.norwood.mcheli.aircraft.MCH_EntityAircraft;
+import com.norwood.mcheli.helicopter.MCH_EntityHeli;
+import com.norwood.mcheli.plane.MCH_EntityPlane;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
+import com.rdp.militarycore.simulation.AircraftProfile;
 import net.minecraft.entity.Entity;
 
 import java.nio.file.Path;
@@ -17,6 +21,25 @@ public final class McHeliVehicleProvider {
     public static String verifiedHash(Entity entity) {
         if (!(entity instanceof MCH_EntityAircraft) || !isVerified()) return null;
         return PROVIDER_SHA256;
+    }
+
+    public static AircraftProfile aircraftProfile(Entity entity) {
+        AircraftProfile.Category category;
+        if (entity instanceof MCH_EntityHeli) {
+            category = AircraftProfile.Category.HELICOPTER;
+        } else if (entity instanceof MCH_EntityPlane) {
+            category = AircraftProfile.Category.FIXED_WING;
+        } else {
+            return null;
+        }
+        if (!isVerified()) return null;
+        MCH_EntityAircraft aircraft = (MCH_EntityAircraft) entity;
+        MCH_AircraftInfo info = aircraft.getAcInfo();
+        String definition = aircraft.getTypeName();
+        if (info == null || definition == null || definition.isEmpty()) return null;
+        int cargoSlots = Math.min(info.inventorySize, aircraft.getInventory().getSlots());
+        return new AircraftProfile(category, definition, info.getNumSeat(), info.getNumRack(),
+                cargoSlots, aircraft.getMaxFuel(), aircraft.isUAV());
     }
 
     public static boolean isVerified() {

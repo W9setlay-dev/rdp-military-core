@@ -20,9 +20,17 @@ public final class ProviderArchive {
     }
 
     public static boolean matches(Path archive, String sha256) {
+        return matchesAny(archive, sha256);
+    }
+
+    public static boolean matchesAny(Path archive, String... sha256) {
         if (archive == null) return false;
         try {
-            return sha256.equals(digest(archive));
+            String actual = digest(archive);
+            for (String expected : sha256) {
+                if (expected.equals(actual)) return true;
+            }
+            return false;
         } catch (IOException failure) {
             LogManager.getLogger("rdp_military_ai").warn("Could not verify provider {}", archive, failure);
             return false;

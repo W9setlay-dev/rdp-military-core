@@ -9,6 +9,7 @@ import java.util.UUID;
 
 /** A mission pins its issuer, revision and rewards at acceptance. */
 public final class MissionContract {
+    private static final String OPERATION_SOURCE = "player_contract";
     public enum Phase { ACCEPTED, INSPECTED, COMPLETED, ABANDONED, EXPIRED, FAILED, SUSPENDED_HOSTILITY }
 
     public final UUID id;
@@ -70,6 +71,18 @@ public final class MissionContract {
 
     public boolean isOpen() {
         return phase == Phase.ACCEPTED || phase == Phase.INSPECTED;
+    }
+
+    public UUID operationId() {
+        return OperationRecord.identity(id, OPERATION_SOURCE, definition);
+    }
+
+    OperationRecord createOperation(int dimension) {
+        return new OperationRecord(id, OPERATION_SOURCE, site, definition, revision, dimension, changedAt, deadline)
+                .advance(OperationRecord.Phase.VALIDATED, changedAt, "contract_eligible")
+                .advance(OperationRecord.Phase.RESERVED, changedAt, "contract_assigned")
+                .advance(OperationRecord.Phase.MATERIALIZING, changedAt, "contract_issued")
+                .advance(OperationRecord.Phase.ACTIVE, changedAt, "contract_accepted");
     }
 
     MissionContract advance(Phase next, long now) {

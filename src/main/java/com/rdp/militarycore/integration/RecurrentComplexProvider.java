@@ -1,6 +1,7 @@
 package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.simulation.SiteBounds;
+import net.minecraft.init.Blocks;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -75,6 +76,15 @@ final class RecurrentComplexProvider {
         Object structure = lookup.invoke(registry, id);
         if (structure == null) throw new IllegalArgumentException("Unknown RC registry ID " + id);
         return (int[]) structureSize.invoke(structure);
+    }
+
+    boolean hasGlassWindow(String id, BlockPos local) throws ReflectiveOperationException {
+        Object structure = lookup.invoke(registry, id);
+        Class<?> generic = rc("world.gen.feature.structure.generic.GenericStructure");
+        if (!generic.isInstance(structure)) return false;
+        Method blocks = generic.getMethod("blockCollection");
+        Method state = blocks.getReturnType().getMethod("getBlockState", BlockPos.class);
+        return Blocks.GLASS.getDefaultState().equals(state.invoke(blocks.invoke(structure), local));
     }
 
     @SuppressWarnings("unchecked")

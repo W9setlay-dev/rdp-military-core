@@ -33,6 +33,7 @@ import java.util.UUID;
 /** Provisioning and authoritative block interactions for One Floor Too Many. */
 public final class OldFactory extends CommandBase {
     private static final Logger LOG = LogManager.getLogger("rdp_military_old_factory");
+    private final FundedSiteRepair fundedRepair = new FundedSiteRepair("Factory", LOG);
     private AuthoredSites rewriter;
     private boolean rewriterFailed;
     private Method reportRevision;
@@ -107,7 +108,7 @@ public final class OldFactory extends CommandBase {
         }
         UUID facility = data.facility();
         UUID operator = sender == sender.getServer() ? new UUID(0, 0) : getCommandSenderAsPlayer(sender).getUniqueID();
-        runtime.submit(() -> runtime.data().reserveFactoryRepair(facility, operator)).whenComplete((status, failure) ->
+        runtime.submit(() -> runtime.data().reserveFactoryRepair(facility, operator, simulationTick(world))).whenComplete((status, failure) ->
                 tellRepair(sender, failure == null ? "Factory repair " + status
                         : "Factory repair rejected. " + failure.getMessage()));
     }
@@ -227,88 +228,16 @@ public final class OldFactory extends CommandBase {
 
     private void reconcileRepair(WorldServer world, OldFactoryData data) {
         SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
-        if (runtime == null || !runtime.isLoaded() || runtime.isWritePending() || !runtime.isRepairProviderVerified()
-                || runtime.data().getReadError() != null || runtime.data().requiresMigration()) return;
+        if (!fundedRepair.available(runtime) || runtime.isWritePending()) return;
         UUID facility = data.facility();
         SiteRepair repair = runtime.data().getSiteRepair(facility);
-        if (repair == null || !repair.isPending()) return;
+        if (repair == null) return;
         BlockPos origin = data.origin();
         BlockPos cell = anchor(world, data, "repair", OldFactoryLayout.repairCell(origin));
-        if (!world.isBlockLoaded(cell)) return;
-
-        try {
-            AuthoredSites api = rewriter();
-            UUID job = OldFactoryData.job(facility, 3);
-            NBTTagCompound status = api.status(world, job);
-            boolean unknown = "UNKNOWN_JOB".equals(status.getString("reason"));
-            if (repair.phase == SiteRepair.Phase.PREPARED) {
-                if (!unknown) {
-                    reviewRepair(runtime, facility, "UNEXPECTED_NATIVE_JOB");
-                } else if (!runtime.data().mayAuthorizeFactoryRepair(facility, simulationTick(world))
-                        || !world.isAirBlock(cell)) {
-                    runtime.submit(() -> runtime.data().releasePreparedFactoryRepair(facility));
-                } else {
-                    queueRepairDispatch(runtime, world, data, cell, api, job);
-                }
-                return;
-            }
-            String outcome = status.getString("status");
-            if (unknown || "CONFLICT".equals(outcome) || "CANCELLED".equals(outcome)
-                    || "REJECTED".equals(outcome)) {
-                reviewRepair(runtime, facility, unknown ? "NATIVE_JOB_UNKNOWN" : "NATIVE_JOB_FAILED");
-            } else if ("COMPLETE".equals(outcome)) {
-                reconcileCompletedRepair(runtime, world, data, cell, repair, status);
-            }
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            rewriterFailed = true;
-            LOG.warn("Could not reconcile stock-backed factory repair {}", facility, failure);
-        }
-    }
-
-    private void queueRepairDispatch(SimulationRuntime runtime, WorldServer world, OldFactoryData data,
-                                     BlockPos cell, AuthoredSites api, UUID job) {
-        UUID facility = data.facility();
-        runtime.submit(() -> runtime.data().markFactoryRepairSubmitted(facility, simulationTick(world)))
-                .thenAccept(recorded -> {
-                    if (!recorded || !world.isBlockLoaded(data.origin()) || !world.isBlockLoaded(cell)
-                            || !world.isAirBlock(cell)
-                            || !runtime.data().mayAuthorizeFactoryRepair(facility, simulationTick(world))) return;
-                    try {
-                        if ("UNKNOWN_JOB".equals(api.status(world, job).getString("reason"))) {
-                            api.submit(world, data.origin(), end(world, data), facility,
-                                    OldFactoryData.SITE, 3, cells(world, data, 3));
-                            LOG.info("Factory repair {} dispatched Rewriter job {}", facility, job);
-                        }
-                    } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                        LOG.warn("Factory repair {} dispatch uncertain for Rewriter job {}", facility, job, failure);
-                    }
-                });
-    }
-
-    private void reconcileCompletedRepair(SimulationRuntime runtime, WorldServer world, OldFactoryData data,
-                                          BlockPos cell, SiteRepair repair, NBTTagCompound status) {
-        UUID facility = data.facility();
-        String receipt = status.getString("receipt");
-        if (!world.getBlockState(cell).equals(Blocks.IRON_BLOCK.getDefaultState())
-                || !data.accept(data.dimension(), data.origin(), facility, 3, status)
-                || repair.phase == SiteRepair.Phase.OBSERVED && !receipt.equals(repair.receipt)) {
-            reviewRepair(runtime, facility, "NATIVE_RECEIPT_MISMATCH");
-        } else if (repair.phase == SiteRepair.Phase.SUBMITTED) {
-            runtime.submit(() -> runtime.data().observeFactoryRepair(facility, receipt)).thenAccept(applied -> {
-                if (applied) LOG.info("Factory repair {} observed Rewriter receipt {}", facility, receipt);
-            });
-        } else {
-            runtime.submit(() -> runtime.data().settleObservedFactoryRepair(facility, simulationTick(world)))
-                    .thenAccept(applied -> {
-                        if (applied) LOG.info("Factory repair {} settled Rewriter receipt {}", facility, receipt);
-                    });
-        }
-    }
-
-    private void reviewRepair(SimulationRuntime runtime, UUID facility, String reason) {
-        runtime.submit(() -> runtime.data().reviewFactoryRepair(facility, reason)).thenAccept(applied -> {
-            if (applied) LOG.warn("Factory repair {} requires reconciliation {}", facility, reason);
-        });
+        FundedSiteRepair.Plan plan = new FundedSiteRepair.Plan(facility, facility, OldFactoryData.SITE, 3,
+                origin, end(world, data), cell, Blocks.IRON_BLOCK);
+        fundedRepair.reconcile(runtime, world, repair, plan,
+                status -> data.accept(data.dimension(), origin, facility, 3, status));
     }
 
     private static BlockPos anchor(WorldServer world, OldFactoryData data, String key, BlockPos legacy) {
