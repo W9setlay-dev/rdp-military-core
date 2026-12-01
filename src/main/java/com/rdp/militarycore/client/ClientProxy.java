@@ -2,8 +2,6 @@ package com.rdp.militarycore.client;
 
 import com.rdp.militarycore.CommonProxy;
 import com.rdp.militarycore.campaign.FieldStationSmoke;
-import com.rdp.militarycore.campaign.LivingPerimeterSmoke;
-import com.rdp.militarycore.campaign.OldFactorySmoke;
 import com.rdp.militarycore.projectile.CoreGuidedProjectile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.RenderSnowball;
@@ -20,7 +18,5 @@ public final class ClientProxy extends CommonProxy {
                 manager -> new RenderSnowball<CoreGuidedProjectile>(manager, Items.ARROW,
                         Minecraft.getMinecraft().getRenderItem()));
         FieldStationSmoke.registerIfRequested();
-        OldFactorySmoke.registerIfRequested();
-        LivingPerimeterSmoke.registerIfRequested();
     }
 }

@@ -5,4 +5,11 @@ out/
 logs/
 *.iml
 .idea/
+.vscode/
 hs_err_pid*.log
+/src/legacyBetterQuesting/
+/scripts/*
+!/scripts/verify-native-vehicle.cjs
+/integration/
+*.md
+README.md/

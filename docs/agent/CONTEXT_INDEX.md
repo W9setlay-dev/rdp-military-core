@@ -1,5 +1,9 @@
 # Persistent faction confrontation context
 
+Ground work is isolated in `D:\Forge Modding\RDP-Military-Core-Ground` on `codex/rdp-military-core-ground`, based on aviation commit `8801cba` and its 14 working edits. Start with the GRD checkpoint, integration registry and requirements matrix. Facility readiness is assembled from the existing store by `SiteReadiness`. Ground service requests are entries in the `OperationRecord` journal and can reference the existing funded repair or aircraft relocation operation.
+
+For the current source/profile status, config drift, provider fingerprint changes, and project-owner workflow, read the [source and modpack integration audit](SOURCE_AND_MODPACK_INTEGRATION_AUDIT.md) before treating older runtime evidence as current.
+
 The isolated aviation implementation is in `D:\Forge Modding\RDP-Military-Core-Aviation` on `codex/rdp-military-core-aviation`. It starts from the Overhaul checkout's staged, working and untracked files at `8170e9c`. Read the AVI checkpoint below before changing flight code. The existing Overhaul notes describe the inherited faction baseline.
 
 The inherited faction work lives in `D:\Forge Modding\RDP-Military-Core-Overhaul` on `codex/rdp-military-core-overhaul` at baseline `8170e9c`. For AVI work in the isolated aviation checkout, open the [implementation state](IMPLEMENTATION_STATE.md), [integration registry](INTEGRATION_REGISTRY.md), [requirements matrix](REQUIREMENTS_MATRIX.md), and [decisions](DECISIONS.md).
@@ -17,3 +21,5 @@ The inherited faction work lives in `D:\Forge Modding\RDP-Military-Core-Overhaul
 | Strategic resource production | `simulation/MilitaryResourceData.java` owns finite abstract stock and replay-safe account transfers. Site stock for legacy scenarios remains in `SimulationData`. |
 
 One active record per checkpoint site supports durable recurrence after terminal settlement. Older V4 snapshots have no recurrence flag or archive and retain their original behavior. Existing V2 and V3 migrations use the explicit dry-run and apply command.
+
+- AFA continuation: [baseline evidence and next action](AFA_BASELINE.md), [AFA requirements and acceptance](AFA_REQUIREMENTS.md).

@@ -21,6 +21,7 @@ final class FactionCapacity {
             Territory territory = capacity.in(site.bounds.dimension);
             territory.sites++;
             if (data.canUseSite(site.id)) territory.operating++;
+            territory.facilities.merge(SiteReadiness.infrastructure(data, site), 1, Integer::sum);
             territory.recordedStock += site.stock;
             if (data.serviceAvailable(site.id) && liveServices.test(site.id)) {
                 territory.accessibleStock += site.stock;
@@ -35,7 +36,7 @@ final class FactionCapacity {
                 territory.observe(role, Readiness.LOST);
             } else if (asset.status != SimulationData.AssetState.ACTIVE || !actorLoaded.test(asset.id)) {
                 territory.observe(role, Readiness.UNCONFIRMED);
-            } else if (data.isActorCommitted(asset.id)) {
+            } else if (data.isActorCommitted(asset.id) || data.aviationCrewAssigned(asset.id)) {
                 territory.observe(role, Readiness.COMMITTED);
             } else {
                 territory.observe(role, Readiness.AVAILABLE);
@@ -58,6 +59,7 @@ final class FactionCapacity {
         int recordedStock;
         int accessibleStock;
         int poweredCheckpoints;
+        final Map<SiteReadiness.State, Integer> facilities = new java.util.EnumMap<>(SiteReadiness.State.class);
         final Map<String, int[]> roles = new TreeMap<>();
 
         void observe(String role, Readiness readiness) {
@@ -75,6 +77,7 @@ final class FactionCapacity {
                         + ", unconfirmed " + counts[Readiness.UNCONFIRMED.ordinal()]
                         + ", retired " + counts[Readiness.LOST.ordinal()]);
             });
+            output.add("Facility evidence " + facilities + ". Use /faction site readiness <site-uuid> for live details.");
         }
     }
 }

@@ -59,7 +59,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|launch|nuclear|mission|conflict|policy|config|site|ai|lifecycle|diagnostics|adapter status>";
+        return "/faction <status|events|launch|nuclear|mission|conflict|policy|config|site|service|ai|lifecycle|diagnostics|adapter status>";
     }
 
     @Override
@@ -222,6 +222,10 @@ public final class FactionCommand extends CommandBase {
             site(server, sender, args);
             return;
         }
+        if ("service".equalsIgnoreCase(args[0])) {
+            service(sender, args);
+            return;
+        }
         if (args.length >= 2 && "entity".equals(args[0])) {
             entity(sender, args);
             return;
@@ -257,6 +261,14 @@ public final class FactionCommand extends CommandBase {
             }
             return;
         }
+        if (args.length >= 2 && "native".equals(args[0]) && "vehicle".equals(args[1])) {
+            nativeVehicle(sender, args);
+            return;
+        }
+        if (args.length >= 2 && "native".equals(args[0]) && "vehicles".equals(args[1])) {
+            nativeVehicles(sender, args);
+            return;
+        }
         if (args.length == 2 && (("adapter".equalsIgnoreCase(args[0]) && "status".equalsIgnoreCase(args[1]))
                 || ("native".equals(args[0]) && "capabilities".equals(args[1])))) {
             requirePermission(sender, 2);
@@ -289,6 +301,49 @@ public final class FactionCommand extends CommandBase {
                     + data.civilizationPhase("flood") + ", terminal survivor status UNDETERMINED");
         } else {
             throw new WrongUsageException(getUsage(sender));
+        }
+    }
+
+    private void nativeVehicle(ICommandSender sender, String[] args) throws CommandException {
+        requirePermission(sender, 2);
+        if (args.length < 4 || args.length > 5) {
+            throw new WrongUsageException("/faction native vehicle <dimension> <entity-uuid> [page]");
+        }
+        if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) {
+            send(sender, "McHeliCE unavailable; no native vehicle state");
+            return;
+        }
+        try {
+            int dimension = Integer.parseInt(args[2]);
+            UUID id = UUID.fromString(args[3]);
+            int page = args.length == 5 ? Integer.parseInt(args[4]) : 1;
+            WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dimension);
+            if (world == null) {
+                send(sender, "Dimension is not loaded; native vehicle state UNKNOWN");
+                return;
+            }
+            com.rdp.militarycore.integration.McHeliVehicleObservation.describe(world.getEntityFromUuid(id), page)
+                    .forEach(line -> send(sender, line));
+        } catch (IllegalArgumentException invalid) {
+            throw new CommandException("Vehicle observation rejected. " + invalid.getMessage());
+        }
+    }
+
+    private void nativeVehicles(ICommandSender sender, String[] args) throws CommandException {
+        requirePermission(sender, 2);
+        if (args.length > 4) {
+            throw new WrongUsageException("/faction native vehicles [helicopter|plane|ship [page|id:<registry-key>]]");
+        }
+        if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) {
+            send(sender, "McHeliCE unavailable; no native vehicle definitions");
+            return;
+        }
+        try {
+            com.rdp.militarycore.integration.McHeliVehicleCatalog.describe(
+                    args.length > 2 ? args[2] : "", args.length > 3 ? args[3] : "1")
+                    .forEach(line -> send(sender, line));
+        } catch (IllegalArgumentException invalid) {
+            throw new CommandException(invalid.getMessage());
         }
     }
 
@@ -382,10 +437,24 @@ public final class FactionCommand extends CommandBase {
     @Override
     public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender,
                                           String[] args, BlockPos targetPosition) {
+        if (args.length == 2 && "native".equals(args[0]) && sender.canUseCommand(2, getName())) {
+            return getListOfStringsMatchingLastWord(args, "capabilities", "vehicles", "vehicle");
+        }
+        if (args.length == 3 && "native".equals(args[0]) && "vehicles".equals(args[1])
+                && sender.canUseCommand(2, getName())) {
+            return getListOfStringsMatchingLastWord(args, "helicopter", "plane", "ship");
+        }
+        if (args.length == 2 && "site".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
+            return getListOfStringsMatchingLastWord(args, "list", "inspect", "describe", "readiness");
+        }
+        if (args.length == 2 && "service".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
+            return sender.canUseCommand(4, getName()) ? getListOfStringsMatchingLastWord(args, "request", "status", "link", "cancel")
+                    : getListOfStringsMatchingLastWord(args, "status");
+        }
         if (args.length == 1) {
             return sender.canUseCommand(2, getName())
                     ? getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "config",
-                    "site", "lifecycle", "diagnostics", "doctor", "adapter", "entity", "entities",
+                    "site", "service", "lifecycle", "diagnostics", "doctor", "adapter", "entity", "entities",
                     "operations", "incidents", "access", "native")
                     : getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "access");
         }
@@ -675,13 +744,55 @@ public final class FactionCommand extends CommandBase {
                 });
     }
 
+    private void service(ICommandSender sender, String[] args) throws CommandException {
+        if (args.length < 3) throw new WrongUsageException("/faction service <request|status|link|cancel>");
+        String action = args[1];
+        requirePermission(sender, "status".equals(action) ? 2 : 4);
+        SimulationRuntime runtime = simulation();
+        try {
+            UUID id = UUID.fromString(args[2]);
+            if ("status".equals(action) && args.length == 3) {
+                send(sender, runtime.describeService(id));
+                return;
+            }
+            if ("request".equals(action) && args.length == 6) {
+                runtime.requestService(id, UUID.fromString(args[3]), args[4], args[5])
+                        .whenComplete((operation, failure) -> serviceResult(sender, runtime,
+                                operation == null ? null : operation.id, failure));
+                return;
+            }
+            if ("link".equals(action) && args.length == 4) {
+                runtime.linkService(id, UUID.fromString(args[3]))
+                        .whenComplete((changed, failure) -> serviceResult(sender, runtime, id, failure));
+                return;
+            }
+            if ("cancel".equals(action) && args.length == 3) {
+                runtime.cancelService(id).whenComplete((changed, failure) -> serviceResult(sender, runtime, id, failure));
+                return;
+            }
+        } catch (IllegalArgumentException failure) {
+            throw new CommandException("Service request rejected. " + failure.getMessage());
+        }
+        throw new WrongUsageException("/faction service request <request-uuid> <site-uuid> <type> <objective>"
+                + " | status <operation-uuid> | link <operation-uuid> <provider-operation-uuid> | cancel <operation-uuid>");
+    }
+
+    private static void serviceResult(ICommandSender sender, SimulationRuntime runtime, UUID id, Throwable failure) {
+        send(sender, failure == null ? runtime.describeService(id) : "Service request rejected. " + failure.getMessage());
+    }
+
     private void site(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         String action = args[1];
         requirePermission(sender, "inspect".equals(action) || "describe".equals(action) || "list".equals(action)
-                || "city-status".equals(action) ? 2 : 4);
+                || "city-status".equals(action) || "readiness".equals(action) ? 2 : 4);
         SimulationRuntime runtime = simulation();
         SimulationData data = runtime.data();
         try {
+            if ("readiness".equals(action)) {
+                if (args.length != 3) throw new WrongUsageException("/faction site readiness <site-uuid>");
+                runtime.siteReadiness(UUID.fromString(args[2])).forEach(row -> send(sender, row));
+                return;
+            }
             if ("import-city".equals(action) && args.length == 5) {
                 ConfigSnapshot config = core.getV2Config().current();
                 ConfigSnapshot.Facility facility = config == null ? null : config.facilities.get(args[2]);
@@ -726,6 +837,24 @@ public final class FactionCommand extends CommandBase {
                     send(sender, site.id + " " + site.archetype + " " + site.owner + " dimension "
                             + site.bounds.dimension);
                 }
+                return;
+            }
+            if ("build".equals(action)) {
+                if (args.length != 7) {
+                    throw new WrongUsageException(
+                            "/faction site build <manual-template-id> <minX> <minY> <minZ> confirm");
+                }
+                if (!"confirm".equals(args[6])) {
+                    throw new WrongUsageException("/faction site build <manual-template-id> <minX> <minY> <minZ> confirm");
+                }
+                if (!(sender.getEntityWorld() instanceof WorldServer)) {
+                    throw new CommandException("Manual RC building requires a loaded server world");
+                }
+                BlockPos origin = coordinates(args, 3);
+                String result = runtime.registeredSites().buildManual(
+                        (WorldServer) sender.getEntityWorld(), args[2], origin);
+                LOGGER.info("Operator {} requested manual RC build {} at {}", sender.getName(), args[2], origin);
+                send(sender, result);
                 return;
             }
             if (("inspect".equals(action) || "describe".equals(action)) && args.length == 3) {
@@ -860,11 +989,12 @@ public final class FactionCommand extends CommandBase {
                         });
                 return;
             }
-        } catch (IllegalArgumentException error) {
+        } catch (IllegalArgumentException | IllegalStateException | ReflectiveOperationException error) {
             throw new CommandException("Site action rejected. " + error.getMessage());
         }
         throw new WrongUsageException("/faction site list | inspect <uuid> | register <archetype> <dimension> "
                 + "<minX> <minY> <minZ> <maxX> <maxY> <maxZ> | transfer <uuid> <expected-owner> <new-faction>"
+                + " | build <manual-template-id> <minX> <minY> <minZ> confirm"
                 + " | record-condition <site> <operator-receipt> <condition> <stock-loss>"
                 + " | record-supply <site> <operator-receipt> <units>");
     }

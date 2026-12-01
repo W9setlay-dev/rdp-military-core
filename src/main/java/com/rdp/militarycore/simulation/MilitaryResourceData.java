@@ -545,9 +545,13 @@ public final class MilitaryResourceData extends WorldSavedData {
         return site.toString() + "/" + resource;
     }
 
+    static boolean isResourceId(String resource) {
+        return resource != null && resource.length() <= 128 && RESOURCE_ID.matcher(resource).matches();
+    }
+
     private static String requireResourceId(String resource) {
         Objects.requireNonNull(resource, "resource");
-        if (resource.length() > 128 || !RESOURCE_ID.matcher(resource).matches()) {
+        if (!isResourceId(resource)) {
             throw new IllegalArgumentException("Invalid strategic resource ID");
         }
         return resource;

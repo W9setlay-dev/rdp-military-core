@@ -72,6 +72,10 @@ final class RecurrentComplexProvider {
         facing = transform.getMethod("apply", EnumFacing.class);
     }
 
+    boolean contains(String id) throws ReflectiveOperationException {
+        return lookup.invoke(registry, id) != null;
+    }
+
     int[] size(String id) throws ReflectiveOperationException {
         Object structure = lookup.invoke(registry, id);
         if (structure == null) throw new IllegalArgumentException("Unknown RC registry ID " + id);
@@ -151,6 +155,21 @@ final class RecurrentComplexProvider {
         String key = (String) generationId.get(row);
         return key != null && !key.isEmpty()
                 && natural.isInstance(generationType.invoke(lookup.invoke(registry, id), key));
+    }
+
+    boolean matchesManual(Object row, String id) throws ReflectiveOperationException {
+        return matchesManual((String) getStructure.invoke(row), (String) generationId.get(row), id);
+    }
+
+    boolean matchesManual(WorldServer world, UUID id, String expectedStructureId)
+            throws ReflectiveOperationException {
+        Object row = byId.invoke(journal.invoke(null, world), id);
+        return entry.isInstance(row) && matchesManual(row, expectedStructureId);
+    }
+
+    static boolean matchesManual(String structureId, String generationInfoId, String expectedStructureId) {
+        return expectedStructureId.equals(structureId)
+                && (generationInfoId == null || generationInfoId.isEmpty());
     }
 
     Placement read(WorldServer world, Object row) throws ReflectiveOperationException {

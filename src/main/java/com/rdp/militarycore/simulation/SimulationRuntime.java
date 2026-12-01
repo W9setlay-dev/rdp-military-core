@@ -18,6 +18,7 @@ import com.rdp.militarycore.ai.actor.SpawnProvenance;
 import com.rdp.militarycore.ai.adapters.NativeActorProviders;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
 import com.rdp.militarycore.config.V2ConfigLoader;
+import com.rdp.militarycore.integration.AviationExecution;
 import com.rdp.militarycore.integration.StructurePlacementBridge;
 import com.rdp.militarycore.integration.McHeliVehicleProvider;
 import com.rdp.militarycore.integration.McHeliRelocation;
@@ -82,7 +83,7 @@ public final class SimulationRuntime {
     private final Map<UUID, Integer> deaths = new LinkedHashMap<>();
     private final Map<UUID, PendingDeath> pendingDeaths = new LinkedHashMap<>();
     private final Map<UUID, ActorLoss> actorLosses = new HashMap<>();
-    private final Map<UUID, McHeliRelocation> relocationOrders = new HashMap<>();
+    private final Map<UUID, AviationExecution> relocationOrders = new HashMap<>();
     private boolean aviationStopping;
     private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
         Thread thread = new Thread(task, "Military snapshot writer");
@@ -185,6 +186,71 @@ public final class SimulationRuntime {
                 actor -> loadedActor(actor) != null, this::checkpointServiceReady);
     }
 
+    public List<String> siteReadiness(UUID siteId) {
+        requireServerThread();
+        SimulationData.Site site = data.getSite(siteId);
+        if (site == null) throw new IllegalArgumentException("Unknown registered site");
+        com.rdp.militarycore.config.ConfigSnapshot profile = config.current();
+        List<String> rows = SiteReadiness.inspect(data, site, profile == null ? null : profile.facilities.get(site.archetype),
+                server.getWorld(0).getTotalWorldTime(), id -> loadedActor(id) != null,
+                id -> NativeActorProviders.hasCallOfTheHive(loadedAssets.get(id)), this::equipmentReadiness,
+                resource -> {
+                    if (data.hasResourceSnapshot()) return data.resourceAccount(siteId, resource);
+                    return legacyResources != null && legacyResources.isReadable()
+                            ? legacyResources.getAccount(siteId, resource) : null;
+                });
+        if (data.getCheckpoint(siteId) != null) {
+            rows.add("Checkpoint relay " + (checkpointServiceReady(siteId) ? "OPERATIONAL"
+                    : "SUSPENDED or unconfirmed in the loaded world"));
+        }
+        rows.addAll(registeredSites.nativeIndustrialReadiness(checkpointWorld(site.bounds.dimension), site));
+        return rows;
+    }
+
+    private String equipmentReadiness(UUID id) {
+        SimulationData.VehicleOrderRecord order = data.getVehicleOrder(id);
+        if (order != null && order.state == SimulationData.VehicleOrderState.RECONCILE_NEEDED) {
+            return "SUSPENDED vehicle order requires reconciliation";
+        }
+        if (order != null && (order.state == SimulationData.VehicleOrderState.RESERVED
+                || order.state == SimulationData.VehicleOrderState.DISPATCHED
+                || order.state == SimulationData.VehicleOrderState.RETURNING)) return "RESTRICTED committed";
+        Entity entity = loadedAssets.get(id);
+        if (!isPresent(entity) || entity.isDead) return "UNKNOWN native entity unconfirmed";
+        if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) return "UNKNOWN native provider unverified";
+        return McHeliVehicleProvider.readiness(entity);
+    }
+
+    public CompletableFuture<OperationRecord> requestService(UUID request, UUID site, String type, String objective) {
+        requireServerThread();
+        if (config.current() == null) throw new IllegalArgumentException("Load a valid faction configuration first");
+        long now = server.getWorld(0).getTotalWorldTime();
+        ServiceRequest.Type category = ServiceRequest.Type.valueOf(type.toUpperCase(java.util.Locale.ROOT));
+        return submit(() -> data.requestService(request, site, category, objective, config.current().revision, now));
+    }
+
+    public CompletableFuture<Boolean> linkService(UUID operation, UUID provider) {
+        requireServerThread();
+        long now = server.getWorld(0).getTotalWorldTime();
+        return submit(() -> data.linkService(operation, provider, now));
+    }
+
+    public CompletableFuture<Boolean> cancelService(UUID operation) {
+        requireServerThread();
+        long now = server.getWorld(0).getTotalWorldTime();
+        return submit(() -> data.cancelService(operation, now));
+    }
+
+    public String describeService(UUID operation) {
+        requireServerThread();
+        OperationRecord row = data.requireService(operation);
+        ServiceRequest request = row.service;
+        return "Service " + row.id + " request " + row.sourceId + " " + request.type + " " + row.phase
+                + " " + row.reason + " site " + row.site + " owner " + request.faction + " objective "
+                + request.objective + " deadline " + row.deadline
+                + (request.providerOperation == null ? "" : " provider operation " + request.providerOperation);
+    }
+
     public SimulationData data() {
         requireServerThread();
         return data;
@@ -264,7 +330,7 @@ public final class SimulationRuntime {
 
     public void stop() {
         aviationStopping = true;
-        relocationOrders.values().forEach(McHeliRelocation::release);
+        relocationOrders.values().forEach(AviationExecution::release);
         relocationOrders.clear();
         writer.shutdown();
         try {
@@ -313,11 +379,11 @@ public final class SimulationRuntime {
         ResourceLocation type = EntityList.getKey(entity);
         if (!belongsToServer(entity.world) || !isPresent(entity) || entity.isDead || type == null
                 || site == null || !site.bounds.contains(entity.getPosition())) {
-            throw new IllegalArgumentException("Choose a live registered McHeli aircraft inside an operating site");
+            throw new IllegalArgumentException("Choose a live registered McHeli vehicle inside an operating site");
         }
         String hash = McHeliVehicleProvider.verifiedHash(entity);
         if (hash == null) {
-            throw new IllegalArgumentException("McHeli aircraft class or provider archive is not verified");
+            throw new IllegalArgumentException("McHeli vehicle class or provider archive is not verified");
         }
         UUID id = entity.getUniqueID();
         int dimension = entity.dimension;
@@ -359,6 +425,10 @@ public final class SimulationRuntime {
         SimulationData.VehicleOrderRecord vehicle = data.getVehicleOrder(aircraft);
         Entity entity = loadedAssets.get(aircraft);
         Entity crew = loadedAssets.get(pilot);
+        if (vehicle != null && vehicle.aircraft != null
+                && vehicle.aircraft.category == AircraftProfile.Category.NAVAL) {
+            throw new IllegalArgumentException("Naval assets cannot use aviation relocation");
+        }
         if (asset == null || vehicle == null || vehicle.aircraft == null || entity == null
                 || !isPresent(entity) || crew == null || !isPresent(crew)
                 || !aviationProviderMatches(entity, vehicle)) {
@@ -466,7 +536,7 @@ public final class SimulationRuntime {
     private void tickAviationOperation(OperationRecord operation, long now) {
         AviationRelocation flight = operation.aviation;
         Entity aircraft = loadedAssets.get(flight.aircraft);
-        McHeliRelocation active = relocationOrders.get(operation.id);
+        AviationExecution active = relocationOrders.get(operation.id);
         if (now >= operation.deadline) {
             concludeAviation(operation, active, now, "flight_deadline");
             return;
@@ -492,7 +562,7 @@ public final class SimulationRuntime {
                 }
                 try {
                     validateAviationDeparture(operation, aircraft);
-                    McHeliRelocation nativeOrder = McHeliRelocation.start(aircraft, flight, observedAt);
+                    AviationExecution nativeOrder = McHeliRelocation.start(aircraft, flight, observedAt);
                     if (nativeOrder != null) {
                         relocationOrders.put(operation.id, nativeOrder);
                         return;
@@ -560,7 +630,7 @@ public final class SimulationRuntime {
                 data.getSite(flight.destination));
     }
 
-    private void concludeAviation(OperationRecord operation, McHeliRelocation active, long now, String reason) {
+    private void concludeAviation(OperationRecord operation, AviationExecution active, long now, String reason) {
         if (active != null && !data.isWritePending()) {
             LOGGER.info("Aviation operation {} stopped with {}. {}", operation.id, reason, active.flightState());
         }
@@ -586,7 +656,7 @@ public final class SimulationRuntime {
                 + asset.status + " order=" + order.state + " dimension=" + asset.dimension
                 + " loaded=" + loaded + " provider=" + order.providerClass + " sha256=" + order.providerSha256
                 + " current=" + (!loaded ? "unloaded" : providerMatches ? "verified" : "mismatch")
-                + (order.aircraft == null ? "" : " aviation=" + order.aircraft.describe())
+                + (order.aircraft == null ? "" : " nativeProfile=" + order.aircraft.describe())
                 + (providerMatches ? com.rdp.militarycore.integration.McHeliGround.status(entity) : "");
     }
 
@@ -872,6 +942,9 @@ public final class SimulationRuntime {
             submit(() -> data.expirePlayerResponses(tick));
         }
         tickAviation(tick);
+        if (!data.isWritePending() && tick % 10 == 0 && data.hasActiveServices()) {
+            submit(() -> data.reconcileServices(tick));
+        }
         if (!data.isWritePending() && data.hasResourceSnapshot() && tick % 5 == 0) {
             submit(() -> data.advanceResourceSnapshot(tick)).thenAccept(produced -> {
                 if (produced > 0) LOGGER.debug("Advanced {} abstract strategic resource units", produced);

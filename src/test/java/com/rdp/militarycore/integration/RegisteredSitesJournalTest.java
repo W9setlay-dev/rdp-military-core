@@ -20,6 +20,18 @@ public class RegisteredSitesJournalTest {
     }
 
     @Test
+    public void manualRcReceiptRequiresExactTemplateAndNoGenerationInfo() {
+        assertTrue(RecurrentComplexProvider.matchesManual(
+                "RDP_Snow_Airbase", null, "RDP_Snow_Airbase"));
+        assertTrue(RecurrentComplexProvider.matchesManual(
+                "RDP_Snow_Airbase", "", "RDP_Snow_Airbase"));
+        assertFalse(RecurrentComplexProvider.matchesManual(
+                "RDP_Snow_Airbase", "natural_default", "RDP_Snow_Airbase"));
+        assertFalse(RecurrentComplexProvider.matchesManual(
+                "OtherTemplate", null, "RDP_Snow_Airbase"));
+    }
+
+    @Test
     public void legacyJournalMissingOperationsIsMarkedForOneTimeRewrite() {
         NBTTagCompound legacy = new NBTTagCompound();
         NBTTagCompound bindings = new NBTTagCompound();

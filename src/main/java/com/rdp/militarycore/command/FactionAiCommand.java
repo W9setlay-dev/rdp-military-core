@@ -303,7 +303,7 @@ final class FactionAiCommand {
         }
         WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(site.bounds.dimension);
         Entity entity = world == null ? null : world.getEntityFromUuid(entityId);
-        if (entity == null) throw new CommandException("McHeli aircraft UUID is not loaded in the selected site dimension.");
+        if (entity == null) throw new CommandException("McHeli vehicle UUID is not loaded in the selected site dimension.");
         report(sender, runtime.enrollLoadedAircraft(entity, siteId, args[5], operator),
                 "Vehicle enrollment " + entityId);
     }

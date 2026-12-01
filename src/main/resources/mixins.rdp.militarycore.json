@@ -24,7 +24,8 @@
     "MixinWarTechSiteDefense",
     "MixinTechgunsCheckpointDamage",
     "MixinTechgunsWorldgenStructure",
-    "MixinTechgunsMilitaryBaseStructure"
+    "MixinTechgunsMilitaryBaseStructure",
+    "MixinHbmOilGarrison"
   ],
   "client": [],
   "server": [],

@@ -30,9 +30,9 @@ final class TerritoryRegistry extends WorldSavedData {
         CREATED, UPDATED, REPLAYED, FULL, INVALID
     }
 
-    private final Map<TerritoryKey, TerritoryClaim> claims = new HashMap<TerritoryKey, TerritoryClaim>();
+    private final Map<TerritoryKey, TerritoryClaim> claims = new HashMap<>();
     private final Map<ChunkKey, Map<UUID, TerritoryClaim>> chunkClaims =
-            new HashMap<ChunkKey, Map<UUID, TerritoryClaim>>();
+            new HashMap<>();
     private transient Integer boundDimension;
 
     TerritoryRegistry(String name) {

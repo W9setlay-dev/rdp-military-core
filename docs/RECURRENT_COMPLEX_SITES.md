@@ -12,6 +12,26 @@ For cross-site mappings that enable `reports`, the configured `range` bounds act
 
 The mapping and template were statically audited only. `/faction config validate`, live registry-size lookup, fresh-world generation, and server-side placement/reload checks remain outstanding. Do not copy or enable the broader templates based only on their names.
 
+## Native HBM oil and persistent garrison
+
+The source mapping for the natural `oil` template uses `nativeHbmOil: true` instead of an `abstractResources` account. Startup validation resolves HBM's `Fluids.OIL` and its registered Forge fluid, and verifies the installed `TileEntityOilDrillBase.canPump()Z` hook. The server-side hook pauses only HBM oil-well machines inside a mapped oil site's bounds while any configured garrison slot has a persistent `ACTIVE` or `UNLOADED` asset record. It leaves HBM's own tank and fluid accounting untouched; extraction can resume after all assigned assets are retired.
+
+The oil template is 28×19×28. The configured Techguns guard at `[14,3,3]` and parked McHeli M1A2 at `[24,3,3]` use separate 5×5 pads with solid dirt/dirt-dead floors, three clear blocks above, and no template tile entities or entities in those pad areas. This is static template evidence only; successful spawn, garrison lifecycle, and pump pause/resume still require a disposable-world runtime test.
+
+The active RDP-V3-Lab override is not changed by this source implementation: its installed Military Core JAR does not recognize `nativeHbmOil`. Promote the matching rebuilt JAR and config together; the older strict config parser would reject the new field.
+
+## Manual-only templates
+
+`RDP_Snow_Airbase` is mapped to `rdp:rduc` / `rpuc_airfield` with `natural: false` and `manual: true`. It is not eligible for natural generation. A permission-level-4 operator can build the exact mapped template at its lower corner with:
+
+```text
+/faction site build RDP_Snow_Airbase <minX> <minY> <minZ> confirm
+```
+
+The command uses Recurrent Complex's original transform and writes a persistent placement binding only after RC reports a completed placement with no generation-info ID. It refuses unknown or non-manual templates, dimensions not enabled by the mapping, unloaded chunks, world-border/build-height violations, claims, protected regions, overlapping placements, or an unreconciled Military save. It does not force-load chunks. Repeating the same command at the same origin reuses the saved receipt; a missing or inconsistent receipt is reported for reconciliation instead of silently rebuilding. The placement is registered as an RDUC airfield with no automatic troop or vehicle deployment from this manual-only mapping.
+
+The Snow Airbase is 448×38×256 blocks, so prepare and validate it in a fresh disposable world; a normal player view distance may not keep its entire footprint loaded. Do not run the builder in an existing player save.
+
 This example uses an illustrative ID and offsets. Set the offsets for the actual template before enabling the row. Coordinates are relative to the template's minimum corner. Military applies RC's saved rotation and mirror to positions and facings.
 
 ```json

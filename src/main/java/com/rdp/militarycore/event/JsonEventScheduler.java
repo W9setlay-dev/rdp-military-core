@@ -7,7 +7,6 @@ import com.google.gson.JsonParseException;
 import com.rdp.militarycore.config.StrictJson;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.FactionEventBus;
-import com.rdp.militarycore.events.ArtilleryStrikeEvent;
 import com.rdp.militarycore.events.CivilizationPhaseAdvanceEvent;
 import com.rdp.militarycore.events.FactionReconReportEvent;
 import com.rdp.militarycore.events.PhaseAdvanceEvent;
@@ -58,10 +57,17 @@ import java.util.UUID;
 public final class JsonEventScheduler {
     private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-events");
     private static final String[] DEFAULT_FILES = {
+            "wartech-chaos-artillery-recon.json",
+            "wartech-chaos-geran2-recon.json",
+            "wartech-chaos-geran2-player-response.json",
+            "wartech-chaos-geran5-recon.json",
+            "wartech-chaos-geran5-player-response.json",
             "early-artillery.json",
             "midgame-cruise-missile.json",
             "late-game-air-defense-network.json",
             "hbm-generic-missile.json",
+            "wartech-iskander-faction-recon.json",
+            "wartech-iskander-player-response.json",
             "wartech-grad-strike.json",
             "wartech-smerch-strike.json",
             "wartech-uragan-strike.json",
@@ -274,9 +280,14 @@ public final class JsonEventScheduler {
         if (definition == null) {
             return;
         }
-        Vec3d position = new Vec3d(incident.position.getX() + 0.5D,
-                incident.position.getY() + 0.5D, incident.position.getZ() + 0.5D);
-        scheduleEscalation(definition, incident.id, TargetSelector.Target.coordinates(position));
+        TargetSelector.Target target = selectConfiguredTarget(
+                new MinecraftTargetWorld(world), definition);
+        if (target == null) {
+            LOGGER.info("Event {} skipped incident {} because its configured target was unavailable.",
+                    definition.getId(), incident.id);
+            return;
+        }
+        scheduleEscalation(definition, incident.id, target);
     }
 
     static ScheduledEventDefinition selectPlayerIncidentResponse(
@@ -307,6 +318,11 @@ public final class JsonEventScheduler {
         }
         Collections.sort(strongest, (left, right) -> left.getId().compareTo(right.getId()));
         return strongest.get(Math.floorMod(incidentId.hashCode(), strongest.size()));
+    }
+
+    static TargetSelector.Target selectConfiguredTarget(TargetSelector.WorldView world,
+                                                         ScheduledEventDefinition definition) {
+        return TargetSelector.select(world, definition.getTargetQuery());
     }
 
     private synchronized void onReconReport(FactionReconReportEvent event) {
@@ -346,9 +362,6 @@ public final class JsonEventScheduler {
             UUID operation = UUID.nameUUIDFromBytes((event.getFactionId() + "/"
                     + event.getReporterId() + "/" + contactId + "/" + contact.getLastSeen())
                     .getBytes(StandardCharsets.UTF_8));
-            Vec3d position = new Vec3d(contact.getX() + 0.5D,
-                    contact.getY() > 0 ? contact.getY() + 0.5D : 64.0D,
-                    contact.getZ() + 0.5D);
             List<ScheduledEventDefinition> candidates = new ArrayList<ScheduledEventDefinition>();
             for (ScheduledEventDefinition definition : definitions.values()) {
                 ScheduledEventDefinition.EscalationTrigger trigger = definition.getEscalationTrigger();
@@ -364,8 +377,15 @@ public final class JsonEventScheduler {
             }
             if (!candidates.isEmpty()) {
                 int selected = Math.floorMod(operation.hashCode(), candidates.size());
-                scheduleEscalation(candidates.get(selected), operation,
-                        TargetSelector.Target.coordinates(position));
+                ScheduledEventDefinition definition = candidates.get(selected);
+                TargetSelector.Target target = selectConfiguredTarget(
+                        new MinecraftTargetWorld(world), definition);
+                if (target != null) {
+                    scheduleEscalation(definition, operation, target);
+                } else {
+                    LOGGER.info("Event {} skipped recon contact {} because its configured target was unavailable.",
+                            definition.getId(), contactId);
+                }
             }
         }
     }
@@ -521,9 +541,6 @@ public final class JsonEventScheduler {
                     throw new EventSpawnException("No active, lifecycle-managed assigned artillery platform "
                             + "is available for " + definition.getVariant() + ".");
                 }
-                core.getEventBus().post(new ArtilleryStrikeEvent(key.toUuid(),
-                        definition.getFactionId(), definition.getDimension(),
-                        new BlockPos(target.getPosition())));
                 markCompleted(key);
                 return;
             }
@@ -556,11 +573,6 @@ public final class JsonEventScheduler {
                             "Could not register the spawned faction network graph.", exception);
                 }
             }
-            if (definition.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
-                FactionCore.INSTANCE.getEventBus().post(new ArtilleryStrikeEvent(
-                        key.toUuid(), definition.getFactionId(), definition.getDimension(),
-                        new BlockPos(target.getPosition())));
-            }
             if (definition.getDurationTicks() > 0) {
                 running.remainingTicks = definition.getDurationTicks();
                 synchronized (this) {
@@ -592,7 +604,7 @@ public final class JsonEventScheduler {
         PlayerIncident incident = runtime == null || !runtime.isLoaded() ? null
                 : runtime.data().getPlayerIncident(key.operationId);
         if (incident == null || !definition.getFactionId().equals(incident.faction)
-                || definition.getSpawnType() != EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                || !supportsPlayerIncidentResponse(definition.getSpawnType())
                 || !runtime.registeredSites().permitsPlayerIncidentResponse(world, incident)) {
             LOGGER.info("Event {} ended because incident {} lost local authority.", definition.getId(), key.operationId);
             markCompleted(key);
@@ -604,13 +616,20 @@ public final class JsonEventScheduler {
             long now = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
             boolean issued = false;
             if (now < prepared.deadline && runtime.registeredSites().permitsPlayerIncidentResponse(world, incident)) {
-                try {
-                    Vec3d target = new Vec3d(incident.position.getX() + 0.5D,
-                            incident.position.getY() + 0.5D, incident.position.getZ() + 0.5D);
-                    issued = runtime.registeredSites().fireAssignedArtillery(
-                            world, definition.getFactionId(), definition.getVariant(), target);
-                } catch (ReflectiveOperationException | RuntimeException failure) {
-                    LOGGER.error("Provider request failed for incident {}", incident.id, failure);
+                TargetSelector.Target target = selectConfiguredTarget(
+                        new MinecraftTargetWorld(world), definition);
+                if (target != null) {
+                    try {
+                        if (definition.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT) {
+                            issued = runtime.registeredSites().fireAssignedArtillery(
+                                    world, definition.getFactionId(), definition.getVariant(),
+                                    target.getPosition());
+                        } else {
+                            issued = !spawner.spawn(world, definition, target).isEmpty();
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException | EventSpawnException failure) {
+                        LOGGER.error("Provider request failed for incident {}", incident.id, failure);
+                    }
                 }
             }
             boolean requested = issued;
@@ -620,11 +639,15 @@ public final class JsonEventScheduler {
             markCompleted(key);
             if (failure != null) {
                 LOGGER.error("Could not persist response for incident {}", incident.id, failure);
-            } else if (Boolean.TRUE.equals(issued)) {
-                FactionCore.INSTANCE.getEventBus().post(new ArtilleryStrikeEvent(key.toUuid(),
-                        definition.getFactionId(), definition.getDimension(), incident.position));
             }
         });
+    }
+
+    private static boolean supportsPlayerIncidentResponse(EventSpawnType spawnType) {
+        return spawnType == EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                || spawnType == EventSpawnType.WARTECH_ISKANDER_MISSILE
+                || spawnType == EventSpawnType.WARTECH_LOITERING_MUNITION
+                || spawnType == EventSpawnType.HBM_MISSILE;
     }
 
     private static ForgeChunkManager.Ticket forceStrikeChunks(WorldServer world, Vec3d target)
@@ -754,6 +777,10 @@ public final class JsonEventScheduler {
                 && variant != null && !("TOMAHAWK".equals(variant) || "KALIBR".equals(variant))) {
             throw new IllegalArgumentException("Cruise missile variant must be TOMAHAWK or KALIBR.");
         }
+        if (spawnType == EventSpawnType.WARTECH_ISKANDER_MISSILE
+                && variant != null && !"ISKANDER".equals(variant)) {
+            throw new IllegalArgumentException("Iskander missile variant must be ISKANDER.");
+        }
         if (spawnType == EventSpawnType.WARTECH_MLRS_DEPLOYMENT
                 && variant != null && !("GRAD".equals(variant) || "SMERCH".equals(variant)
                 || "URAGAN".equals(variant))) {
@@ -790,6 +817,9 @@ public final class JsonEventScheduler {
         }
         if (spawnType == EventSpawnType.WARTECH_CRUISE_MISSILE && variant == null) {
             variant = "TOMAHAWK";
+        }
+        if (spawnType == EventSpawnType.WARTECH_ISKANDER_MISSILE && variant == null) {
+            variant = "ISKANDER";
         }
         if (spawnType == EventSpawnType.WARTECH_MLRS_DEPLOYMENT && variant == null) {
             variant = "GRAD";

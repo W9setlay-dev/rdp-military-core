@@ -4,6 +4,8 @@ import com.rdp.militarycore.FactionEventBus;
 import com.rdp.militarycore.events.CivilizationPhaseAdvanceEvent;
 import com.rdp.militarycore.network.FactionNetworkLink;
 import com.rdp.militarycore.network.FactionNetworkNode;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.Vec3d;
 import org.junit.Test;
 import org.junit.Rule;
@@ -15,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
@@ -37,8 +40,12 @@ public class JsonEventSchedulerTest {
 
         assertEquals(Arrays.asList("early-artillery", "hbm-generic-missile",
                 "late-game-air-defense-network", "midgame-cruise-missile",
+                "wartech-chaos-artillery-recon",
+                "wartech-chaos-geran2-player-response", "wartech-chaos-geran2-recon",
+                "wartech-chaos-geran5-player-response", "wartech-chaos-geran5-recon",
                 "wartech-geran-loitering", "wartech-geran-multi-drone",
                 "wartech-geran5-loitering", "wartech-grad-strike",
+                "wartech-iskander-faction-recon", "wartech-iskander-player-response",
                 "wartech-mq9-multi-drone", "wartech-smerch-strike",
                 "wartech-uragan-strike"), ids);
         assertEquals(ids, scheduler.getDefinitionIds());
@@ -46,7 +53,8 @@ public class JsonEventSchedulerTest {
         assertEquals(3, network.getNetworkNodes().size());
         assertEquals(2, network.getNetworkLinks().size());
         for (String id : ids) {
-            assertTrue(id, scheduler.getDefinition(id).isEnabled());
+            assertEquals(id, !"wartech-chaos-artillery-recon".equals(id),
+                    scheduler.getDefinition(id).isEnabled());
             assertTrue(id, scheduler.getDefinition(id).getEscalationTrigger() != null);
         }
         assertEquals(ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE,
@@ -71,6 +79,56 @@ public class JsonEventSchedulerTest {
                 scheduler.getDefinition("wartech-smerch-strike").getEscalationTrigger().getMode());
         assertEquals(ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_FACTION_RECON,
                 scheduler.getDefinition("wartech-uragan-strike").getEscalationTrigger().getMode());
+        assertEquals("rdp:rduc",
+                scheduler.getDefinition("wartech-iskander-faction-recon").getFactionId());
+        assertEquals(EventSpawnType.WARTECH_ISKANDER_MISSILE,
+                scheduler.getDefinition("wartech-iskander-faction-recon").getSpawnType());
+        assertEquals("ISKANDER",
+                scheduler.getDefinition("wartech-iskander-faction-recon").getVariant());
+        assertEquals("rdp:chaos_insurgency",
+                scheduler.getDefinition("wartech-chaos-geran2-recon").getFactionId());
+        assertEquals("GERAN2",
+                scheduler.getDefinition("wartech-chaos-geran2-recon").getVariant());
+        assertEquals("GERAN5",
+                scheduler.getDefinition("wartech-chaos-geran5-recon").getVariant());
+        TargetSelector.WorldView emptyWorld = new TargetSelector.WorldView() {
+            @Override
+            public List<TargetSelector.EntityTarget> getEntities(AxisAlignedBB bounds) {
+                return Collections.emptyList();
+            }
+
+            @Override
+            public TargetSelector.EntityTarget getEntity(UUID entityId) {
+                return null;
+            }
+
+            @Override
+            public List<TargetSelector.BlockTarget> getBlocks(
+                    AxisAlignedBB bounds, Set<ResourceLocation> blockTypes) {
+                return Collections.emptyList();
+            }
+        };
+        assertEquals(new Vec3d(0.0D, 64.0D, 0.0D),
+                JsonEventScheduler.selectConfiguredTarget(emptyWorld,
+                        scheduler.getDefinition("wartech-iskander-faction-recon")).getPosition());
+        assertEquals(new Vec3d(0.0D, 64.0D, 128.0D),
+                JsonEventScheduler.selectConfiguredTarget(emptyWorld,
+                        scheduler.getDefinition("wartech-chaos-geran2-recon")).getPosition());
+        assertEquals(new Vec3d(0.0D, 64.0D, 256.0D),
+                JsonEventScheduler.selectConfiguredTarget(emptyWorld,
+                        scheduler.getDefinition("wartech-chaos-geran5-recon")).getPosition());
+        assertEquals("wartech-iskander-player-response",
+                JsonEventScheduler.selectPlayerIncidentResponse(ids.stream()
+                                .map(scheduler::getDefinition).collect(java.util.stream.Collectors.toList()),
+                        "rdp:rduc", 0, -95, UUID.randomUUID()).getId());
+        assertEquals("wartech-chaos-geran2-player-response",
+                JsonEventScheduler.selectPlayerIncidentResponse(ids.stream()
+                                .map(scheduler::getDefinition).collect(java.util.stream.Collectors.toList()),
+                        "rdp:chaos_insurgency", 0, -70, UUID.randomUUID()).getId());
+        assertEquals("wartech-chaos-geran5-player-response",
+                JsonEventScheduler.selectPlayerIncidentResponse(ids.stream()
+                                .map(scheduler::getDefinition).collect(java.util.stream.Collectors.toList()),
+                        "rdp:chaos_insurgency", 0, -90, UUID.randomUUID()).getId());
     }
 
     @Test
@@ -235,15 +293,22 @@ public class JsonEventSchedulerTest {
                 validEvent("geran", "phase_test",
                         ",\"spawnType\":\"WARTECH_LOITERING_MUNITION\",\"variant\":\"GERAN5\"")
                         .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        write(directory, "iskander.json",
+                validEvent("iskander", "phase_test",
+                        ",\"spawnType\":\"WARTECH_ISKANDER_MISSILE\",\"variant\":\"ISKANDER\"")
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
         write(directory, "swarm.json",
                 validEvent("swarm", "phase_test",
                         ",\"spawnType\":\"WARTECH_MULTI_DRONE_STRIKE\",\"variant\":\"MQ9\"")
                         .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
         JsonEventScheduler scheduler = new JsonEventScheduler(directory);
-        assertEquals(Arrays.asList("geran", "grad", "swarm"), scheduler.load());
+        assertEquals(Arrays.asList("geran", "grad", "iskander", "swarm"), scheduler.load());
         assertEquals(EventSpawnType.WARTECH_MLRS_DEPLOYMENT,
                 scheduler.getDefinition("grad").getSpawnType());
         assertEquals("GERAN5", scheduler.getDefinition("geran").getVariant());
+        assertEquals(EventSpawnType.WARTECH_ISKANDER_MISSILE,
+                scheduler.getDefinition("iskander").getSpawnType());
+        assertEquals("ISKANDER", scheduler.getDefinition("iskander").getVariant());
         assertEquals("MQ9", scheduler.getDefinition("swarm").getVariant());
 
         write(directory, "bad.json",
@@ -255,6 +320,18 @@ public class JsonEventSchedulerTest {
             fail("Expected unknown MLRS variant to be rejected");
         } catch (IOException expected) {
             assertTrue(expected.getMessage(), expected.getMessage().contains("MLRS variant"));
+        }
+
+        java.nio.file.Files.delete(new File(directory, "bad.json").toPath());
+        write(directory, "bad-iskander.json",
+                validEvent("bad-iskander", "phase_test",
+                        ",\"spawnType\":\"WARTECH_ISKANDER_MISSILE\",\"variant\":\"TOMAHAWK\"")
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        try {
+            scheduler.load();
+            fail("Expected an unsupported Iskander variant to be rejected");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("Iskander missile variant"));
         }
     }
 

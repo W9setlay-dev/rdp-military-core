@@ -111,7 +111,8 @@ final class NuclearEscalation {
                     }
                 }
                 if ("OBSERVED".equals(phase)) {
-                    if (setOrderState(order, "IN_FLIGHT", "NATIVE_MISSILE_PRESENT")) journal.markDirty();
+                    if (setOrderState(order, "IN_FLIGHT", "NATIVE_MISSILE_PRESENT"))
+                        journal.markDirty();
                 }
             }
         }
@@ -164,7 +165,8 @@ final class NuclearEscalation {
 
     String launch(WorldServer world, UUID source, UUID targetId, ICommandSender issuer) {
         if (observing != null || runtime.isWritePending() || runtime.data().requiresMigration()
-                || runtime.data().getReadError() != null) return "Military authority is busy or requires recovery.";
+                || runtime.data().getReadError() != null)
+            return "Military authority is busy or requires recovery.";
         Endpoint silo = endpoints.get(source);
         Endpoint target = endpoints.get(targetId);
         SimulationData.Site originSite = runtime.data().getSite(source);

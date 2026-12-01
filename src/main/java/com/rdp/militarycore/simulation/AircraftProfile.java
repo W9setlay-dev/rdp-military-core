@@ -6,7 +6,7 @@ import java.util.Objects;
 
 /** Definition evidence recorded on an enrolled vehicle. Service compatibility requires a native replay. */
 public final class AircraftProfile {
-    public enum Category { HELICOPTER, FIXED_WING }
+    public enum Category { HELICOPTER, FIXED_WING, NAVAL }
 
     public final Category category;
     public final String definition;

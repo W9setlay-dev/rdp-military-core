@@ -38,16 +38,17 @@ public final class OperationRecord {
     public final Phase phase;
     public final String reason;
     public final AviationRelocation aviation;
+    final ServiceRequest service;
 
     public OperationRecord(UUID sourceId, String sourceOwner, UUID site, String template, String revision,
                            int dimension, long createdAt, long deadline) {
         this(sourceId, sourceOwner, site, template, revision, dimension, createdAt, deadline,
-                createdAt, Phase.PROPOSED, "admitted", null);
+                createdAt, Phase.PROPOSED, "admitted", null, null);
     }
 
     private OperationRecord(UUID sourceId, String sourceOwner, UUID site, String template, String revision,
                             int dimension, long createdAt, long deadline, long changedAt, Phase phase,
-                            String reason, AviationRelocation aviation) {
+                            String reason, AviationRelocation aviation, ServiceRequest service) {
         this.sourceId = Objects.requireNonNull(sourceId, "sourceId");
         this.site = Objects.requireNonNull(site, "site");
         if (!sourceOwner.matches("[a-z][a-z0-9_.-]{0,63}") || !template.matches("[a-z][a-z0-9_]{0,63}")
@@ -71,12 +72,28 @@ public final class OperationRecord {
             throw new IllegalArgumentException("Operation and aviation relocation disagree");
         }
         this.aviation = aviation;
+        if ((service != null) != (ServiceRequest.SOURCE.equals(sourceOwner) && ServiceRequest.TEMPLATE.equals(template))) {
+            throw new IllegalArgumentException("Operation and facility service request disagree");
+        }
+        this.service = service;
     }
 
     static OperationRecord aviation(UUID request, UUID origin, String providerRevision, int dimension,
                                     long now, long deadline, AviationRelocation flight) {
         return new OperationRecord(request, AviationRelocation.SOURCE, origin, AviationRelocation.TEMPLATE,
-                providerRevision, dimension, now, deadline, now, Phase.RESERVED, "flight_reserved", flight);
+                providerRevision, dimension, now, deadline, now, Phase.RESERVED, "flight_reserved", flight, null);
+    }
+
+    static OperationRecord service(UUID request, UUID site, String revision, int dimension,
+                                   long now, long deadline, ServiceRequest payload) {
+        return new OperationRecord(request, ServiceRequest.SOURCE, site, ServiceRequest.TEMPLATE, revision,
+                dimension, now, deadline, now, Phase.VALIDATED, "service_waiting_for_provider", null, payload);
+    }
+
+    OperationRecord linkService(UUID provider, long now) {
+        ServiceRequest linked = new ServiceRequest(service.type, service.faction, service.objective, provider);
+        return new OperationRecord(sourceId, sourceOwner, site, template, revision, dimension, createdAt, deadline,
+                now, Phase.RESERVED, "service_provider_reserved", null, linked);
     }
 
     OperationRecord withFlightLeg(AviationRelocation.Leg stage, long now) {
@@ -85,7 +102,7 @@ public final class OperationRecord {
         }
         return new OperationRecord(sourceId, sourceOwner, site, template, revision, dimension, createdAt,
                 deadline, now, phase, "flight_" + stage.name().toLowerCase(java.util.Locale.ROOT),
-                aviation.withLeg(stage));
+                aviation.withLeg(stage), null);
     }
 
     static UUID identity(UUID sourceId, String sourceOwner, String template) {
@@ -98,7 +115,7 @@ public final class OperationRecord {
             throw new IllegalArgumentException("Invalid operation transition " + phase + " -> " + next);
         }
         return new OperationRecord(sourceId, sourceOwner, site, template, revision, dimension, createdAt,
-                deadline, now, next, reason, aviation);
+                deadline, now, next, reason, aviation, service);
     }
 
     NBTTagCompound write() {
@@ -116,6 +133,7 @@ public final class OperationRecord {
         tag.setString("Phase", phase.name());
         tag.setString("Reason", reason);
         if (aviation != null) tag.setTag("Aviation", aviation.write());
+        if (service != null) tag.setTag("Service", service.write());
         return tag;
     }
 
@@ -125,11 +143,13 @@ public final class OperationRecord {
             if (!tag.hasKey("Aviation", 10)) throw new IllegalArgumentException("Malformed aviation operation");
             aviation = AviationRelocation.read(tag.getCompoundTag("Aviation"));
         }
+        if (tag.hasKey("Service") && !tag.hasKey("Service", 10)) throw new IllegalArgumentException("Malformed service request");
+        ServiceRequest service = tag.hasKey("Service") ? ServiceRequest.read(tag.getCompoundTag("Service")) : null;
         OperationRecord record = new OperationRecord(SimulationData.requireUuid(tag, "Source"),
                 tag.getString("SourceOwner"), SimulationData.requireUuid(tag, "Site"), tag.getString("Template"),
                 tag.getString("Revision"), SimulationData.requireInt(tag, "Dimension"), requireTime(tag, "CreatedAt"),
                 requireTime(tag, "Deadline"), requireTime(tag, "ChangedAt"), Phase.valueOf(tag.getString("Phase")),
-                tag.getString("Reason"), aviation);
+                tag.getString("Reason"), aviation, service);
         if (!record.id.equals(SimulationData.requireUuid(tag, "Id"))) {
             throw new IllegalArgumentException("Operation identity disagrees with its source");
         }

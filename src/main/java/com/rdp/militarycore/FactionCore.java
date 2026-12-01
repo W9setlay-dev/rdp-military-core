@@ -7,7 +7,6 @@ import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.command.CampaignRegistryCommand;
 import com.rdp.militarycore.command.FactionCommand;
 import com.rdp.militarycore.campaign.ArchitecturalProbe;
-import com.rdp.militarycore.campaign.CampaignReceiptTask;
 import com.rdp.militarycore.campaign.FieldStation;
 import com.rdp.militarycore.campaign.LivingPerimeter;
 import com.rdp.militarycore.campaign.OldFactory;
@@ -39,9 +38,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.Loader;
-import net.minecraftforge.fml.common.ModContainer;
 import net.minecraftforge.fml.common.SidedProxy;
-import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerAboutToStartEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
@@ -60,7 +57,7 @@ import java.io.IOException;
         name = FactionCore.MOD_NAME,
         version = FactionCore.VERSION,
         acceptedMinecraftVersions = "[1.12.2]",
-        dependencies = "required-after:techguns;after:mcheli;required-after:gamestages;required-after:mixinbooter;after:rdpcore;after:betterquesting"
+        dependencies = "required-after:techguns;after:mcheli;required-after:gamestages;required-after:mixinbooter;after:rdpcore;after:ftbquests"
 )
 public final class FactionCore {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_core");
@@ -119,12 +116,6 @@ public final class FactionCore {
                     "Could not load RDP Military Core event definitions from " + eventDirectory,
                     exception);
         }
-    }
-
-    @Mod.EventHandler
-    public void initialize(FMLInitializationEvent event) {
-        ModContainer questing = Loader.instance().getIndexedModList().get("betterquesting");
-        if (questing != null && "4.3.2".equals(questing.getVersion())) CampaignReceiptTask.register();
     }
 
     @Mod.EventHandler

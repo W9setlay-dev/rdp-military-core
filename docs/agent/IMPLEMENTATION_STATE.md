@@ -1,5 +1,82 @@
 # Persistent faction confrontation implementation state
 
+## AFA native equipment observation continuation — 2026-12-01
+
+The active continuation is `D:\Forge Modding\RDP-Military-Core-AFA`, branch
+`codex/rdp-military-core-afa`. Its inherited working changes are preserved.
+`/faction native vehicle <dimension> <entity-uuid> [page]` is a permission-level-2,
+read-only observation of one loaded native vehicle. It reports fuel, destruction,
+inventory occupancy (at most 256 provider slots), and 12 equipment sets per page
+with native magazine, reserve, maximum ammunition and cooldowns. Inventory includes
+utility slots and is not a cargo manifest or organizational stock receipt.
+
+Observation accepts the existing control pin and the separately inspected Lab
+McHeliCE SHA-256 `EAA3BE682F1FD2961709EDF87CC239BBA05A031B04E55FFDB65139826EC91CAB`.
+The Lab movement and crew gate remains closed. A missing provider, unloaded
+dimension, absent entity or unavailable definition reports unavailable/unknown.
+No dimension or chunk is loaded on behalf of the command. This advances AFA-M1/M6
+inspection only; native firing, reloading, equipment service and custody remain open.
+
+The repeatable runtime scenario is `scripts/verify-native-vehicle.cjs`. Run it only
+against a disposable server; its `present` mode summons an AH-1Z with a fixed UUID,
+fuel and ammunition, and `reopen` checks the same saved native identity. The scenario
+also checks invalid UUID/page, an unloaded dimension, an absent entity and repeated
+observations without an ammunition change. Build and runtime results follow below.
+
+Java 8 full-pack `test reobfJar` passed all 208 tests with zero failures, errors or
+skips. The first offline build lacked legacy Minecraft dependencies; normal
+resolution succeeded and the final offline rebuild passed. Logs are
+`build/afa-evidence/observation-build.log`, `observation-build-online.log` and
+`observation-build-final.log`. Candidate SHA-256 is
+`DD7BD02D9341BC4F99DD16DAFD7CE633C3EC6F6A8D4E80DB231683BFF17C341E`.
+The candidate is copied only to the two new disposable equipment fixtures.
+
+The Forge 14.23.5.2864 fixture without McHeliCE returned provider-unavailable and
+exited with code 0. It retains the inherited CustomNPCs wrapper/shutdown
+diagnostics; this check does not certify those providers. See
+`build/afa-evidence/equipment-no-mcheli/observation-forge-current.log`.
+
+The current Lab McHeliCE archive passed the reduced Cleanroom live observation
+scenario: UUID `00000000-0000-0000-0000-000000000259`, AH-1Z, fuel 80/1200,
+equipment set 0 `m197`, magazine 10/900 and reserve 0. Repeated reads retained
+the same ammunition and fuel. Invalid page/UUID, missing entity and unloaded
+dimension checks passed; save and process exit returned successfully. See
+`build/afa-evidence/equipment-cleanroom/observation-lab-equipment-final.log`.
+The two earlier attempts exposed fixture setup mistakes (unloaded summon chunk,
+then an incorrect helicopter registry ID); the final script uses the existing
+observer probe and the verified `mcheli:mch.e.heli` ID.
+
+Cold reopening passed with the same loaded UUID, fuel 80/1200, magazine 10/900
+and reserve 0. The invalid-input and repeated-read checks passed again, followed
+by save and exit code 0. See
+`build/afa-evidence/equipment-cleanroom/observation-lab-equipment-cold.log`.
+These are reduced dedicated-server checks, not full-profile, real-client,
+multiplayer or native firing/reload acceptance.
+
+This continuation changed `.gitignore`, `README.md`, the three agent ledgers
+(`IMPLEMENTATION_STATE.md`, `REQUIREMENTS_MATRIX.md`, `INTEGRATION_REGISTRY.md`),
+`command/FactionCommand.java`, `integration/McHeliVehicleProvider.java`, the new
+`integration/McHeliVehicleObservation.java`, and
+`scripts/verify-native-vehicle.cjs`. No commit or production deployment was made.
+Next: qualify movement, crew ownership and lifecycle on the changed Lab archive
+before widening its control pin, then establish the cargo destination intake
+authority and durable custody receipt. Inspection alone cannot settle cargo.
+
+## GRD checkpoint
+
+- The ground worktree uses aviation commit `8801cba` and an exact copy of 14 working changes. The baseline initially stopped at `wpackage` in `AircraftProfile.java`. After the one-character correction, Java 8 `test reobfJar` passed 205 tests. The baseline JAR is `build/ground-evidence/baseline.jar`, SHA-256 `3A90FED53CBA1F7B79FD3A593B776BF6A29D93E0E5ECC4D7262CBC2D9744060F`. The offline build uses an untracked mirror of local compile-time JARs under `build/ground-evidence`.
+- GRD-M1/M3/M5 add `/faction site readiness <site-uuid>`, an evidence summary in `/faction ai capacity`, and bounded loaded-chunk HBM machine inspection. `RegisteredSites` uses the existing dimension index for its inherited garrison check. `SiteReadiness` uses the original site, actor and vehicle rows and reports configured services separately from loaded-world evidence.
+- GRD-M6/M8/M14 add `/faction service request <request-uuid> <site-uuid> <type> <objective>` and `status`, `link` and `cancel` actions. The command prints the durable operation UUID used by the other three actions. `SimulationData` journals pending requests and unique provider links. Only an existing funded repair or compatible native relocation can be linked. The linked operation owns execution and resources. The request waits, settles, or closes through the existing server-owned operation journal. The focused test closes a personnel request once, reopens it and rejects a second request using the same provider.
+- The candidate passed 207 Java 8 tests and reobfuscation. `build/libs/rdp-military-core-1.0.0.jar` has SHA-256 `5A576788A4F09CF2CB901889F60727EBD35E310947BD3AECEDDC611D81917DF1`. See `build/ground-evidence/ground-provider-isolation-build.log`. The added cases cover legacy facility resource labels and a persisted native repair completed in time and reconciled after the request deadline, with one stock debit. An unlinked request expires in the same replay.
+- A reduced Forge repair profile without McHeliCE failed while registering the inherited simulation listener. Forge method discovery tried to resolve the `WingmanEntry` superclass exposed in a runtime method signature. `AviationExecution` now keeps that provider type out of listener signatures while preserving the existing controller and flight state.
+- GRD-M12 shares the pinned native Call of the Hive observation between the aviation departure check and ground personnel readiness. In reduced Cleanroom the same enrolled Techguns engineer was initially operational and reported `SUSPENDED native Call of the Hive effect` when the actual SRP potion was applied. Provider transformation and dispatcher evidence remain open.
+- The first reduced runtime had only the earlier aviation fixture's templates. Copying the full RC mapping correctly rejected the missing template IDs. The reduced retry retains its verified prior templates and includes the Lab's oil template and oil mapping. It exposed bare facility resource labels that previously made the new readiness command fail. The command now reports those labels with `UNKNOWN no ledger ID configured` and continues. A subsequent replay reported the registered airfield, the CH-47, the new oil site with no native machine, and the live WarTech registries. The registry comparison is in the integration registry. Full-profile acceptance remains open.
+- Reduced Cleanroom placed a pumpjack controller and observed 0/200 native power, the garrison gate, and reopening of that gate after retirement of the registered guard. A fixture probe seeded 250/64,000 mB of physical oil. A separate run retained the 250 mB, placed an HBM oil deposit and supplied native machine power. Native ticks increased the tank to 1,000 mB and the site stock stayed at 0. The pumpjack produced the 750 mB increase in the disposable world. Throughput, reserve depletion and linked plumbing remain open. See `build/ground-evidence/cleanroom/ground-native-extraction.log`.
+- The final Cleanroom candidate linked transport request `e53f78fd-89f9-3d4d-95a4-1b8361892af5` to the native CH-47 operation `5831a38c-1b32-3db7-81ae-b71a314f813f`. The provider parked at (80, 65, 8) and the request completed after the observed parking. Cold restart and a replay of the same request returned the original completed IDs. The oil guard stayed retired and the native oil tank retained 250 mB. See `build/ground-evidence/cleanroom/ground-readiness-acceptance*.log`.
+- The final Forge candidate booted without McHeliCE. The Old Factory repair used one Rewriter dispatch, observed and settled its receipt after cold restart, and left one of two issued stock units. The linked recovery request settled from the same repair operation. Removing the repaired block suspended service. A second cold restart preserved the completed recovery, the physically missing block, the one-unit balance and the damage snapshot hash. See `build/ground-evidence/ground-forge-provider-isolation.log`.
+
+The remaining GRD requirements are in the [requirements matrix](REQUIREMENTS_MATRIX.md). For the next service extension, establish the destination intake authority and a persisted custody receipt for an identified native cargo manifest. Use the existing aviation restart cargo fixture to exercise withdrawal, parking and exactly-once settlement. Existing abstract supply accounts cannot be credited from physical inventory samples.
+
 ## AVI checkpoint
 
 The aviation worktree matched all 35 changed Overhaul files byte-for-byte before editing. Gradle 4.10.3 with Java 8 passed the 198-test suite and reobfuscation. Use the Overhaul cached Java 8 and Gradle distribution with the provider arguments from the V4 build. The build uses a 640 MiB daemon with Serial GC and two compiler threads. All flight trials use the copied Cleanroom profile and the installed McHeliCE 1.5.1 archive.

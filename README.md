@@ -2,6 +2,7 @@
 
 ## Master completion documents
 
+- [Current source and modpack integration audit](docs/agent/SOURCE_AND_MODPACK_INTEGRATION_AUDIT.md)
 - [Complete war/politics/military execution prompt](docs/COMPLETE_WAR_POLITICS_MILITARY_EXECUTION_PROMPT.md)
 - [Up-to-date repository baseline audit](docs/UP_TO_DATE_MILITARY_BASELINE_AUDIT.md)
 - [Mandatory RDP Military Core agent skill](.github/skills/rdp-military-core/SKILL.md)
@@ -74,8 +75,9 @@ The detailed architecture and event schema are documented in
 | --- | --- |
 | `/faction status` | Shows the player's faction, personal reputation, faction-wide reputation, GameStages, faction-unlocked stages, and the faction's block/entity claim totals in the player's current dimension. |
 | `/faction events` | Lists loaded event definition IDs and whether each has scheduled or active occurrences. |
+| `/faction native vehicle <dimension> <entity-uuid> [page]` | Operator-only read of a loaded McHeliCE vehicle's current fuel, bounded inventory occupancy, ammunition and cooldowns. Does not load a dimension or grant service/control authority. |
 
-Both subcommands are read-only. Status is player-only; event status can also be
+These subcommands are read-only. Status is player-only; event and native vehicle status can also be
 requested from the server console.
 
 ## Event definitions
@@ -127,33 +129,52 @@ documented in [RESEARCH.md](RESEARCH.md); no third-party mod JAR is bundled.
 MixinBooter 11.18 is declared as a required runtime dependency. The mod JAR
 registers its mixin configuration with the `MixinConfigs` manifest attribute.
 
+## Quest integration
+
+The current FTB Quests mirror uses the built-in `gamestage` task and has no
+rewards. Military Core and GameStages remain authoritative for mission receipts
+and stage grants; FTB Quests is only a progress view. The BetterQuesting 4.3.2
+task and its smoke fixtures are retained under `src/legacyBetterQuesting` for
+reference, but are excluded from both current build profiles and the shipped
+artifact.
+
 ## Build and tests
 
-Use the Gradle 4.10.3 wrapper and JDK 8. MixinBooter 11.18 resolves from the
-Cleanroom Maven repository. The build still requires local API JAR paths for
-Techguns, McHeliCE, GameStages, WarTech, and HBM. Supply them as Gradle
-properties; do not copy or commit those dependencies into the project.
-Example PowerShell invocation (adjust local paths as needed):
+Use the Gradle 4.10.3 wrapper and JDK 8. With no profile property, Gradle
+selects `coreOnly`: this compiles the faction, configuration, actor-record and
+simulation-model sources for IDE sync and runs their focused tests. It does
+not compile native mod adapters or produce a deployable JAR (`jar` is
+disabled). No local mod API JAR paths are needed:
 
 ```powershell
 $env:JAVA_HOME = 'C:\Path\To\JDK8'
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-.\gradlew.bat clean test build --no-daemon --max-workers=1 `
+.\gradlew.bat test build --no-daemon --max-workers=1 `
+  '-Dorg.gradle.jvmargs=-Xmx768m'
+```
+
+Use `fullPack` to compile and package the integrated mod. This profile fails
+during Gradle configuration unless every exact local API JAR is supplied; do
+not copy or commit those dependencies:
+
+```powershell
+.\gradlew.bat test build --no-daemon --max-workers=1 `
   '-Dorg.gradle.jvmargs=-Xmx768m' `
+  '-PrdpBuildProfile=fullPack' `
+  '-PrdpCoreJar=C:\mods\rdpcore-dev.jar' `
+  '-PcustomNpcsJar=C:\mods\CustomNPCs.jar' `
   '-PtechgunsJar=C:\mods\techguns.jar' `
   '-PmcheliJar=C:\mods\mcheli-ce.jar' `
+  '-PmcheliModularUiJar=C:\mods\modularui-3.1.6.jar' `
   '-PgameStagesJar=C:\mods\GameStages.jar' `
   '-PwartechJar=C:\mods\WarTech.jar' `
   '-PhbmJar=C:\mods\NTM-CE.jar'
 ```
 
 Forge, mappings, and MixinBooter versions are pinned in `gradle.properties`.
-On the v2 branch, also supply `-PcustomNpcsJar` for the Lab's CustomNPCs 4.431
-binary, `-PbetterQuestingJar` for the legacy Better Questing Unofficial 4.3.2
-compile-only API, and `-PrdpCoreJar` for the V3 Core development JAR containing
-`IncidentCompletedEvent` and `PhenomenonAPI`.
-The civilization-phase bridge prefers the replayable snapshot API and supports
-the older public campaign-state getters present in the Lab Core.
+`betterQuestingJar` is not used by the current profile. The optional
+civilization-phase bridge prefers the replayable snapshot API and supports the
+older public campaign-state getters present in the Lab Core.
 Forge 14.23.5.2847 is the configured development target. The expected output artifact is
 `build/libs/rdp-military-core-1.0.0.jar` after a successful build.
 

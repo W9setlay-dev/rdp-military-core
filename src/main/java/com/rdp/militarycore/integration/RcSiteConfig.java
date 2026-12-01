@@ -71,6 +71,9 @@ final class RcSiteConfig {
         final String campaign;
         final Set<Integer> dimensions = new LinkedHashSet<>();
         final boolean natural;
+        final boolean manual;
+        final boolean optionalTemplate;
+        final boolean nativeHbmOil;
         final Map<String, BlockPos> anchors = new LinkedHashMap<>();
         final List<Slot> slots = new ArrayList<>();
         final List<Squad> squads = new ArrayList<>();
@@ -83,18 +86,34 @@ final class RcSiteConfig {
         final String link;
 
         Site(JsonObject row) {
-            checkFields(row, "id", "faction", "facility", "campaign", "natural", "dimensions", "anchors",
+            checkFields(row, "id", "faction", "facility", "campaign", "natural", "manual", "dimensions", "anchors",
                     "techguns", "wartech", "squads", "launches", "defense", "reports", "nuclear",
-                    "abstractResources", "mcheli");
+                    "abstractResources", "mcheli", "nativeHbmOil", "optionalTemplate");
             id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
             faction = FactionIds.requireValid(string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}"));
             archetype = string(row, "facility", "[a-z][a-z0-9_]{0,47}");
             campaign = row.has("campaign") ? string(row, "campaign", "rdp\\.site\\.[a-z_]+") : "";
             natural = bool(row, "natural");
+            manual = bool(row, "manual");
+            optionalTemplate = bool(row, "optionalTemplate");
+            if (optionalTemplate && (!manual || natural || !campaign.isEmpty())) {
+                throw new IllegalArgumentException("Optional templates must be manual-only and outside the campaign");
+            }
+            nativeHbmOil = bool(row, "nativeHbmOil");
             for (JsonElement dimension : row.getAsJsonArray("dimensions")) {
                 if (!dimensions.add(integer(dimension))) throw new IllegalArgumentException("Duplicate dimension");
             }
-            if (dimensions.isEmpty() || dimensions.size() > 32 || (!natural && campaign.isEmpty())) {
+            if (dimensions.isEmpty() || dimensions.size() > 32) {
+                throw new IllegalArgumentException("Specify 1 to 32 dimensions");
+            }
+            if (manual && (natural || row.has("campaign") || row.has("anchors") || row.has("techguns")
+                    || row.has("wartech") || row.has("mcheli") || row.has("squads") || row.has("launches")
+                    || row.has("defense") || row.has("reports") || row.has("nuclear") || row.has("nativeHbmOil")
+                    || row.has("abstractResources"))) {
+                throw new IllegalArgumentException(
+                        "Manual-only mappings cannot enable natural generation, campaigns, or site assets");
+            }
+            if (!natural && campaign.isEmpty() && !manual) {
                 throw new IllegalArgumentException("Specify dimensions and at least one placement source");
             }
             if (row.has("anchors")) row.getAsJsonObject("anchors").entrySet().forEach(
@@ -150,6 +169,15 @@ final class RcSiteConfig {
                         throw new IllegalArgumentException("Duplicate abstract resource " + field.resource);
                     }
                     abstractResources.add(field);
+                }
+            }
+            if (nativeHbmOil) {
+                boolean hasTroop = slots.stream().anyMatch(slot -> !slot.vehicle);
+                boolean hasVehicle = slots.stream().anyMatch(slot -> slot.vehicle);
+                if (!natural || manual || !FactionIds.RDUC.equals(faction) || !abstractResources.isEmpty()
+                        || !hasTroop || !hasVehicle) {
+                    throw new IllegalArgumentException("Native HBM oil sites require a natural RDUC mapping, "
+                            + "no abstract oil account, and at least one troop and vehicle slot");
                 }
             }
             if (row.has("launches")) {

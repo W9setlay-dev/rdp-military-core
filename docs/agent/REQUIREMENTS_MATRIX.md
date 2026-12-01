@@ -1,5 +1,75 @@
 # Master contract requirements and evidence
 
+## AFA equipment observation — 2026-12-01
+
+| Requirement | Status | Evidence and remaining work |
+| --- | --- | --- |
+| AFA-M1/M6 loaded native equipment inspection | PARTIALLY_IMPLEMENTED | `/faction native vehicle <dimension> <entity-uuid> [page]` reads fuel, bounded inventory occupancy, magazine, reserve and cooldown state. Exact Lab McHeliCE AH-1Z replay preserved ten seeded rounds and 80 fuel across repeated observations. It rejected invalid pages/UUIDs, an absent entity and an unloaded dimension. See the current implementation checkpoint for logs and candidate hash. Native firing/reload/service and representative model coverage remain open. |
+| Optional provider absence | RUNTIME_VERIFIED for command isolation | Reduced Forge 2864 booted without McHeliCE and returned native-state unavailable. Inherited CustomNPCs diagnostics remain; this is not whole-profile acceptance. |
+
+## Build and quest acceptance
+
+| Requirement | Status | Evidence and remaining work |
+| --- | --- | --- |
+| IDE core profile without local mod APIs | TEST_VERIFIED | Default `coreOnly` Java 8 `build` and 76 selected tests pass (0 failures, errors or skips); `jar` is skipped. The profile intentionally excludes native adapters and cannot package a deployable JAR. |
+| Strict full-pack profile | TEST_VERIFIED | With the exact current Lab API JARs, Java 8 `test build` passes 207 tests (0 failures, errors or skips); candidate SHA-256 `122C1D029EA8ECF9C2A5280DEA64AF2C4B6EDC967BA54AB1620BBEF218EA9994`. A no-properties invocation also fails early on the missing required `rdpCoreJar`. Build evidence is not runtime acceptance. |
+| Current FTB Quests mirror | STATIC_VERIFIED | Installed FTB Quests 1202.9.0.15 archive and the source mirror were inspected. The mirror uses the built-in `gamestage` task with no rewards. Military Core/GameStages remain authoritative. No runtime quest acceptance is claimed here. |
+| Legacy BetterQuesting 4.3.2 | EXCLUDED | The custom task and smoke fixtures are isolated under `src/legacyBetterQuesting`; they are not in the current artifact or current quest path. |
+
+## Ground readiness milestones
+
+| Requirement | Responsibility | Status | Evidence and remaining work |
+| --- | --- | --- | --- |
+| GRD-M0 | Baseline and assessment | TEST_VERIFIED | All 14 aviation edits matched before the ground baseline compile correction. Inventory and prior runtime evidence reviewed. |
+| GRD-M1 | Territory and facility state | TEST_VERIFIED | Site readiness uses registered bounds, saved ownership and observed services. Native territory handover replay remains open. |
+| GRD-M2 | Ground personnel | IMPLEMENTED | Readiness shows enrolled, committed, retired, and COTH-impaired personnel. Ground assignment and ammunition replays remain open. |
+| GRD-M3 | Native equipment registry | IMPLEMENTED | Reports registered assets and verified loaded McHeli models. Further provider-backed functional readiness remains open. |
+| GRD-M4 | WarTech native capabilities | IN_PROGRESS | Exact archive pinned and live registries enumerated in reduced Cleanroom. Native results and state reconciliation remain open. |
+| GRD-M5 | HBM industry | IN_PROGRESS | Reduced Cleanroom observed native power, garrison gating and 750 mB of native extraction. Throughput, reserve depletion and wider industry remain open. |
+| GRD-M6 | Shared service requests | TEST_VERIFIED | Durable requests correlate with authorized repair or aviation operation receipts. Other service categories remain pending. |
+| GRD-M7 | Ground vehicles | IN_PROGRESS | Inherited McHeli ground controls and verification. Native parking, cargo and maintenance gates remain open. |
+| GRD-M8 | Ground and aviation | IN_PROGRESS | A Cleanroom transport request settled from observed native CH-47 parking. A personnel request with a manifest passed the persisted simulation test. Other provider and service workflows remain open. |
+| GRD-M9 | Cargo, personnel and transactions | IN_PROGRESS | Personnel settlement is inherited and linked to service requests. Ledger-backed cargo is open. |
+| GRD-M10 | Facility compatibility | IN_PROGRESS | Inherited native behavior retained and evidence audited. Expanded runtime coverage remains open. |
+| GRD-M11 | Confrontation outcomes | IN_PROGRESS | Existing checkpoint, incident and player-response ownership boundaries retained. Combined native outcome replay is open. |
+| GRD-M12 | SRP, SCP and Reality Defense | BUILD_VERIFIED | Site personnel observes the registered COTH effect. SRP transformation, dispatcher, SCP and Reality Defense gates remain open. |
+| GRD-M13 | Construction and recovery | IN_PROGRESS | Existing funded Old Factory and Field Station repairs can be linked. General funded construction remains open. |
+| GRD-M14 | Persistence and unloaded execution | TEST_VERIFIED | Linked request state and historical association restore from the same operation journal. Representative unload tests remain open. |
+| GRD-M15 | Full-system verification | IN_PROGRESS | Reduced Cleanroom replay prepared. Copied full Lab and client acceptance remain open. |
+| GRD-M16 | Performance and regression | IN_PROGRESS | 205-test baseline and 207-test candidate passed. No representative workload or tick budget result. |
+| GRD-M17 | Completion audit | IN_PROGRESS | Every requirement has a tracked evidence gate. |
+
+### Ground readiness acceptance
+
+| Requirement | Scenario | Status | Evidence and remaining work |
+| --- | --- | --- | --- |
+| GRD-A01 | Operational facility | IN_PROGRESS | Live airfield and HBM reports distinguish the facility record, native personnel, aircraft and storage. End-to-end facility operation and handover coverage remain open. |
+| GRD-A02 | Decorative equipment | RUNTIME_VERIFIED | In reduced Cleanroom, the pumpjack block without a native controller tile gave no machine. A real pumpjack controller gave live power and tank status. |
+| GRD-A03 | Persistent native ownership | IN_PROGRESS | Inherited proofs exist. Confirm against the ground candidate. |
+| GRD-A04 | Existing native facility behavior | IN_PROGRESS | Inherited ground gameplay remains on its provider. Reduced ground replay is open. |
+| GRD-A05 | Local incident and formal war | IN_PROGRESS | Existing separate ownership and scenario policies. Ground candidate replay is open. |
+| GRD-A06 | Industrial readiness | RUNTIME_VERIFIED | Reduced Cleanroom distinguished missing, unpowered and garrison-gated machinery, then observed actual oil extraction in the native tank. |
+| GRD-A07 | Duplicate production transactions | IN_PROGRESS | Existing abstract receipt coverage. Native output remains in HBM tanks. |
+| GRD-A08 | Persistent personnel assignment | TEST_VERIFIED | Same crew and passenger IDs settle carrier relocation and associated request. |
+| GRD-A09 | Native ammunition reload | NOT_STARTED | Requires live Techguns and McHeli provider tests. |
+| GRD-A10 | Ground vehicle ownership | IN_PROGRESS | Inherited native ground fixture evidence. Candidate replay remains open. |
+| GRD-A11 | Ground and aviation mission identity | RUNTIME_VERIFIED | Cleanroom settled a shared transport request using one linked native CH-47 operation after parking. |
+| GRD-A12 | Exactly-once cargo resource delivery | NOT_STARTED | Physical custody and ledger bridge remain open. |
+| GRD-A13 | Unavailable provider request | TEST_VERIFIED | An unlinked request expires across reopen without side effects. |
+| GRD-A14 | Duplicate service callback | TEST_VERIFIED | Repeated and competing links cannot reuse one provider operation. |
+| GRD-A15 | WarTech installed registries | RUNTIME_VERIFIED | The pinned provider registered ground vehicles, UAV, artillery, site equipment and fabricators in reduced Cleanroom. See the integration registry. |
+| GRD-A16 | Exactly-once WarTech outcome | NOT_STARTED | No verified Military Core result-receipt contract. |
+| GRD-A17 | Unsupported integration | TEST_VERIFIED | The service coordinator refuses incompatible provider operations. |
+| GRD-A18 | Player-operated equipment | NOT_STARTED | Real-client inspection of the ground candidate remains open. |
+| GRD-A19 | SRP personnel effect | RUNTIME_VERIFIED | Applying the pinned native Call of the Hive effect changed the same enrolled engineer from operational to suspended in reduced Cleanroom. |
+| GRD-A20 | SRP transformation identities | NOT_STARTED | Requires the installed native transformation and dispatcher fixture. |
+| GRD-A21 | SCP and RDP facility availability | NOT_STARTED | Needs facility-scoped provider observations and runtime replay. |
+| GRD-A22 | Independent factions | IN_PROGRESS | Existing authority checks. Concurrent ground fixture remains open. |
+| GRD-A23 | Funded recovery | RUNTIME_VERIFIED | Forge replayed interrupted Old Factory repair, linked recovery to its single native receipt and verified one stock debit. |
+| GRD-A24 | Unloaded identity | IN_PROGRESS | Inherited lifecycle and ground request restore coverage. Live chunk unload gate remains open. |
+| GRD-A25 | Permanent asset loss | RUNTIME_VERIFIED | The registered oil guard became retired after native entity death and stayed retired across the Cleanroom cold restart. Inherited CH-47 proof covers the retired-aircraft UUID. |
+| GRD-A26 | Representative server budget | NOT_STARTED | Requires measured baseline and candidate using matching world and workload. |
+
 ## Unified aviation milestones
 
 | ID | Current evidence and next gate |
@@ -19,6 +89,19 @@
 | AVI-M12 | NOT_STARTED for native Reality Defense and containment services. |
 | AVI-M13 | RUNTIME_VERIFIED for native Call of the Hive pilot admission with SRParasites 1.10.9. Transformation and dispatcher reconciliation remain open. |
 | AVI-M14 | BLOCKED pending a supported moving-multiblock provider. |
+
+## Strike and escalation acceptance
+
+| Requirement | Status | Evidence and remaining work |
+| --- | --- | --- |
+| STRK-01 RDUC Iskander | IN_PROGRESS | Event type, native entity construction, owner/target/armed API calls, and shared-coordinate configuration are implemented. Static provider evidence only; native movement, impact, resource use, durable receipt, and restart replay remain NOT_RUN. |
+| STRK-02 Chaos Geran-2/Geran-5 | IN_PROGRESS | Faction-owned recon/player-response defaults and configured target selection have focused unit coverage. Native launch and outcome remain NOT_RUN. |
+| STRK-03 Chaos artillery | BLOCKED | Bundled event is disabled because the inspected MobileArtillery path exposes no verified firing API or outcome receipt. |
+| STRK-04 Site-owner Grad/Smerch | IN_PROGRESS | Existing dispatch restricts to active registered assets owned by the event faction/site and checks variant/inventory. Provider acceptance is not a native volley or impact receipt; durable ammunition settlement remains open. |
+| STRK-05 AI escalation and player response | IN_PROGRESS | Faction recon and hostile-player incident selection are evidence-gated. Recon schedules are not durable across restart; autonomous native outcomes are unverified. |
+| STRK-06 Scoped-contract player cooperation | NOT_STARTED | No strike authorization path tied to a player mission/contract and exact site/faction permissions has been implemented. |
+| STRK-07 Exactly-once native strike operation | NOT_STARTED | No persistent autonomous strike journal/native receipt reconciliation for duplicate callbacks, save/reload, or chunk unload. |
+| STRK-08 Current modpack acceptance | PARTIAL | Rebuilt candidate and seven event defaults are installed in both the save-free staging clone and the explicitly authorized active modpack folder. The original 11 active event overrides remain preserved. Static validation passes; post-install startup/native behavior is NOT_RUN. Profile Forge metadata says 14.23.5.2859 but source build remains pinned to 14.23.5.2847; the 2859 userdev artifact was unavailable. Active site-map rejection and config drift remain unresolved. |
 | AVI-M15 | IMPLEMENTED in part for finite fuel admission, native fuel exhaustion handling and permanent asset loss. Abstract ledger migration preserves historical receipts. Ledger-backed aircraft replenishment and maintenance remain open. |
 | AVI-M16 | NOT_STARTED for combined multi-faction acceptance. |
 | AVI-M17 | IN_PROGRESS. Focused persistence tests pass. Native acceptance, load benchmarks and full-profile multiplayer remain open. |

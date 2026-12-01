@@ -74,6 +74,7 @@ public final class RegisteredSites {
     private Map<String, ConfigSnapshot.StructureBinding> structureBindings = java.util.Collections.emptyMap();
     private SiteSettings settings = SiteSettings.DEFAULTS;
     private RcSiteConfig config = new RcSiteConfig();
+    private Map<String, RcSiteConfig.Site> nativeOilSites = java.util.Collections.emptyMap();
     private RecurrentComplexProvider provider;
     private String status = "No Recurrent Complex mappings";
 
@@ -87,6 +88,33 @@ public final class RegisteredSites {
 
     public String status() {
         return deployment.status().isEmpty() ? status : status + "; " + deployment.status();
+    }
+
+    public boolean shouldPauseNativeHbmOil(WorldServer world, BlockPos pumpPosition) {
+        if (world == null || world.isRemote || pumpPosition == null || nativeOilSites.isEmpty()
+                || !runtime.isLoaded() || runtime.data().getReadError() != null
+                || runtime.data().requiresMigration()) {
+            return false;
+        }
+        int dimension = world.provider.getDimension();
+        SimulationData.Site site = runtime.data().findSite(dimension, pumpPosition);
+        if (site == null) return false;
+        RcSiteConfig.Site mapping = nativeOilSites.get(site.archetype);
+        if (mapping == null || !mapping.dimensions.contains(dimension)) return false;
+        for (RcSiteConfig.Slot slot : mapping.slots) {
+            SimulationData.Asset asset = runtime.data().getAsset(uuid("rc-slot:" + site.id + ":" + slot.id));
+            if (asset != null && site.id.equals(asset.siteId) && mapping.faction.equals(asset.owner)
+                    && HbmOilGarrisonControl.isPersistentlyDeployed(asset.status)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public List<String> nativeIndustrialReadiness(WorldServer world, SimulationData.Site site) {
+        if (!nativeOilSites.containsKey(site.archetype)) return java.util.Collections.emptyList();
+        if (world == null) return java.util.Collections.singletonList("HBM oil UNKNOWN dimension unloaded");
+        return HbmOilGarrisonControl.inspect(world, site, runtime.data().serviceAvailable(site.id));
     }
 
     public Vec3d resolveAirDefenseNetworkOrigin(WorldServer world, Vec3d target, String faction) {
@@ -337,8 +365,10 @@ public final class RegisteredSites {
             throw new IOException("Invalid Recurrent Complex site configuration", failure);
         }
         Map<String, int[]> accepted = new HashMap<>();
+        List<String> unavailableTemplates = new java.util.ArrayList<>();
         RecurrentComplexProvider rc = null;
         Map<String, RcSiteConfig.Site> enabled = new HashMap<>();
+        Map<String, RcSiteConfig.Site> nativeOilMappings = new HashMap<>();
         if (!candidate.sites.isEmpty()) {
             try {
                 rc = new RecurrentComplexProvider();
@@ -352,6 +382,17 @@ public final class RegisteredSites {
                 if (!factions.factions.containsKey(site.faction.substring(4))
                         || !factions.facilities.containsKey(site.archetype)) {
                     throw new IllegalArgumentException("Unknown faction or facility");
+                }
+                if (site.optionalTemplate && !rc.contains(site.id)) {
+                    unavailableTemplates.add(site.id);
+                    continue;
+                }
+                if (site.nativeHbmOil) {
+                    String providerProblem = HbmOilGarrisonControl.providerProblem();
+                    if (providerProblem != null) throw new IllegalArgumentException(providerProblem);
+                    if (nativeOilMappings.putIfAbsent(site.archetype, site) != null) {
+                        throw new IllegalArgumentException("Native HBM oil facility archetypes must be unique");
+                    }
                 }
                 if (site.nuclear != null) {
                     RcSiteConfig.Site target = candidate.sites.get(site.nuclear.targetTemplate);
@@ -403,6 +444,7 @@ public final class RegisteredSites {
             candidate.campaign.values().retainAll(enabled.values());
             this.settings = settings;
             config = candidate;
+            nativeOilSites = java.util.Collections.unmodifiableMap(nativeOilMappings);
             Map<String, ConfigSnapshot.StructureBinding> nativeStructures = new HashMap<>();
             for (ConfigSnapshot.StructureBinding binding : factions.structures.values()) {
                 nativeStructures.put(binding.templateId, binding);
@@ -420,7 +462,10 @@ public final class RegisteredSites {
             resourceConfigurationFailures.clear();
             registeredResourceAccounts.clear();
             status = "RC site mappings " + accepted.size() + ", Techguns ownership mappings "
-                    + structureBindings.size() + ", diagnostics " + candidate.errors.size();
+                    + structureBindings.size() + ", optional templates unavailable " + unavailableTemplates.size();
+            for (String id : unavailableTemplates) {
+                LOG.warn("Optional Recurrent Complex template {} is unavailable; its site mapping is disabled", id);
+            }
         }
     }
 
@@ -504,6 +549,87 @@ public final class RegisteredSites {
         journal.markDirty();
         journal.flush(world);
         admit(world, placement, mapping.faction, mapping.archetype, facility);
+    }
+
+    public String buildManual(WorldServer world, String template, BlockPos origin)
+            throws ReflectiveOperationException {
+        if (world == null || world.isRemote || !runtime.belongsToServer(world)) {
+            throw new IllegalArgumentException("Manual RC building requires this server's world");
+        }
+        RcSiteConfig.Site mapping = config.sites.get(template);
+        if (mapping == null || !mapping.manual || mapping.natural) {
+            throw new IllegalArgumentException("Template is not configured as manual-only");
+        }
+        if (!mapping.dimensions.contains(world.provider.getDimension())) {
+            throw new IllegalArgumentException("Manual template is not enabled in this dimension");
+        }
+        if (provider == null || !sizes.containsKey(template)) {
+            throw new IllegalStateException("Recurrent Complex manual builder is unavailable");
+        }
+        if (!runtime.isLoaded() || runtime.isWritePending() || runtime.data().requiresMigration()
+                || runtime.data().getReadError() != null) {
+            throw new IllegalStateException("Military simulation is busy or requires recovery");
+        }
+
+        int[] size = sizes.get(template);
+        SiteBounds bounds = new SiteBounds(world.provider.getDimension(), origin,
+                origin.add(size[0] - 1, size[1] - 1, size[2] - 1));
+        if (bounds.min.getY() < 0 || bounds.max.getY() >= world.getHeight()
+                || !world.getWorldBorder().contains(bounds.min) || !world.getWorldBorder().contains(bounds.max)) {
+            throw new IllegalArgumentException("Manual RC footprint is outside the world border or build height");
+        }
+
+        Journal journal = Journal.get(world);
+        String key = "manual/" + template + "/" + world.provider.getDimension() + "/" + origin.toLong();
+        NBTTagCompound saved = journal.binding(key);
+        if (!saved.isEmpty()) {
+            if (!saved.getBoolean("Manual") || saved.getInteger("Dimension") != world.provider.getDimension()
+                    || saved.getLong("Origin") != origin.toLong() || !template.equals(saved.getString("Template"))) {
+                throw new IllegalStateException("Manual RC binding conflicts with the requested placement");
+            }
+            Placement existing = provider.lookup(world, saved.getUniqueId("Placement"));
+            if (existing == null || !existing.complete || !template.equals(existing.template)
+                    || existing.bounds.dimension != bounds.dimension
+                    || !bounds.min.equals(existing.bounds.min) || !bounds.max.equals(existing.bounds.max)
+                    || !provider.matchesManual(world, existing.id, template)) {
+                throw new IllegalStateException("RECONCILE_NEEDED: saved manual RC receipt is missing or invalid");
+            }
+            admit(world, existing, mapping.faction, mapping.archetype, saved.getUniqueId("Facility"));
+            return "Existing manual RC placement " + existing.id + " at " + bounds.min
+                    + "; faction admission is being reconciled.";
+        }
+
+        if (!loaded(world, bounds) || conflict(world, bounds) || protectedFootprint(world, bounds)) {
+            throw new IllegalArgumentException(
+                    "Manual RC footprint must be loaded and clear of claims and protected regions");
+        }
+
+        long seed = uuid("manual-rc/" + template + "/" + world.provider.getDimension() + "/" + origin.toLong())
+                .getMostSignificantBits();
+        Placement placement = provider.generate(world, template, origin, seed);
+        if (!placement.complete || !template.equals(placement.template)
+                || placement.bounds.dimension != bounds.dimension
+                || !bounds.min.equals(placement.bounds.min) || !bounds.max.equals(placement.bounds.max)
+                || !provider.matchesManual(world, placement.id, template)) {
+            throw new IllegalStateException("RC did not produce the expected completed manual-only receipt");
+        }
+
+        UUID facility = uuid("rc:" + world.provider.getDimension() + ":" + placement.id);
+        NBTTagCompound binding = new NBTTagCompound();
+        binding.setBoolean("Manual", true);
+        binding.setInteger("Dimension", world.provider.getDimension());
+        binding.setLong("Origin", origin.toLong());
+        binding.setUniqueId("Facility", facility);
+        binding.setString("Template", template);
+        binding.setString("Faction", mapping.faction);
+        binding.setString("Archetype", mapping.archetype);
+        binding.setLong("Max", bounds.max.toLong());
+        binding.setUniqueId("Placement", placement.id);
+        journal.put(key, binding);
+        journal.flush(world);
+        admit(world, placement, mapping.faction, mapping.archetype, facility);
+        return "Committed manual RC placement " + placement.id + " at " + bounds.min
+                + "; faction admission is being reconciled.";
     }
 
     public static NBTTagCompound binding(WorldServer world, String stage, UUID facility) {
@@ -645,7 +771,7 @@ public final class RegisteredSites {
                 process(world, placement, config.sites.get(placement.template), id);
                 if (runtime.isWritePending()) return;
             }
-            if (config.sites.values().stream().noneMatch(site -> site.natural)) return;
+            if (config.sites.values().stream().noneMatch(site -> site.natural || site.manual)) return;
             LinkedHashMap<UUID, Placement> known = naturalSites.computeIfAbsent(world,
                     ignored -> new LinkedHashMap<>());
             int budget = Math.min(settings.naturalSitesPerTick, known.size());
@@ -681,11 +807,18 @@ public final class RegisteredSites {
                 while (rows.hasNext()) {
                     Object row = rows.next();
                     for (RcSiteConfig.Site mapping : config.sites.values()) {
-                        if (!mapping.natural || !mapping.dimensions.contains(world.provider.getDimension())
-                                || !provider.matchesNatural(row, mapping.id)) continue;
+                        if (!mapping.dimensions.contains(world.provider.getDimension())
+                                || !(mapping.natural ? provider.matchesNatural(row, mapping.id)
+                                : mapping.manual && provider.matchesManual(row, mapping.id))) continue;
                         Placement placement = provider.read(world, row);
                         if (!placement.complete || journal.uses(placement.id)) break;
                         UUID id = uuid("rc:" + placement.bounds.dimension + ":" + placement.id);
+                        if (mapping.manual) {
+                            if (runtime.data().getSite(id) == null) {
+                                admit(world, placement, mapping.faction, mapping.archetype, id);
+                            }
+                            break;
+                        }
                         if (runtime.data().getSite(id) == null && loaded(world, placement.bounds)) {
                             admit(world, placement, mapping.faction, mapping.archetype, id);
                         }

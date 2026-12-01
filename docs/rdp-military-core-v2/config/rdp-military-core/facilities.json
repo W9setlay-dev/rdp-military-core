@@ -69,6 +69,18 @@
       "supportsCapture": true
     },
     {
+      "id": "rduc_oil_extraction",
+      "faction": "rduc",
+      "category": "industrial",
+      "services": [
+        "storage"
+      ],
+      "personnelSlots": 0,
+      "assetSlots": 0,
+      "requiredResources": [],
+      "supportsCapture": false
+    },
+    {
       "id": "rpuc_logistics_hub",
       "faction": "rduc",
       "category": "logistics",

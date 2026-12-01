@@ -22,8 +22,17 @@ public final class LivingPerimeterData extends WorldSavedData {
     static final String MONITOR = "monitor:rdp:native_srp_colony_source";
     static final String EVACUATE = "evacuate:rdp:nearby_farmstead";
     static final String SITE = "rdp.site.nearby_farmstead";
-    private static final Set<String> COLONIES = new HashSet<>(Arrays.asList(
-            "srparasites:beckon_si", "srparasites:beckon_sii", "srparasites:beckon_siii", "srparasites:beckon_siv"));
+    private static final Set<String> SRPSOURCE =
+            new HashSet<>(Arrays.asList(
+            "srparasites:beckon_si",
+            "srparasites:beckon_sii",
+            "srparasites:beckon_siii",
+            "srparasites:beckon_siv",
+            "srparasites:dispatcher_si",
+            "srparasites:dispatcher_sii",
+            "srparasites:dispatcher_siii",
+            "srparasites:dispatcher_siv")
+    );
 
     private NBTTagCompound unreadable;
     private NBTTagCompound farm = new NBTTagCompound();
@@ -43,7 +52,7 @@ public final class LivingPerimeterData extends WorldSavedData {
         return data;
     }
 
-    static boolean colony(String id) { return COLONIES.contains(id); }
+    static boolean colony(String id) { return SRPSOURCE.contains(id); }
     static UUID facilityId(long seed, int dimension, BlockPos origin) {
         return UUID.nameUUIDFromBytes((SITE + ":" + seed + ":" + dimension + ":" + origin.toLong())
                 .getBytes(StandardCharsets.UTF_8));

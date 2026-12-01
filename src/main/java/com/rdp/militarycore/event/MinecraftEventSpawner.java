@@ -29,6 +29,8 @@ public final class MinecraftEventSpawner {
                 return spawnWarTechMlrs(world, event, target);
             case WARTECH_CRUISE_MISSILE:
                 return spawnWarTechMissile(world, event, target);
+            case WARTECH_ISKANDER_MISSILE:
+                return spawnWarTechIskander(world, event, target);
             case WARTECH_LOITERING_MUNITION:
                 return spawnWarTechLoiteringMunition(world, event, target);
             case WARTECH_MULTI_DRONE_STRIKE:
@@ -172,6 +174,21 @@ public final class MinecraftEventSpawner {
         return spawnEntities(world, missile);
     }
 
+    private List<Entity> spawnWarTechIskander(WorldServer world, ScheduledEventDefinition event,
+                                               TargetSelector.Target target)
+            throws EventSpawnException {
+        Entity missile = createWarTechEntity(
+                "com.wartec.wartecmod.port.entity.LegacyEntityTypes$IskanderMissile", world);
+        setPosition(missile, event.getSpawnOrigin());
+        setOwnerTeam(missile, event.getFactionId());
+        invokeRequired(missile, "setGuidanceTarget",
+                new Class<?>[]{double.class, double.class, double.class},
+                new Object[]{target.getPosition().x, target.getPosition().y,
+                        target.getPosition().z});
+        invokeRequired(missile, "setArmed", new Class<?>[]{boolean.class}, new Object[]{true});
+        return spawnEntities(world, missile);
+    }
+
     private List<Entity> spawnWarTechUav(WorldServer world, ScheduledEventDefinition event,
                                           TargetSelector.Target target)
             throws EventSpawnException {
@@ -281,9 +298,8 @@ public final class MinecraftEventSpawner {
     private static Entity createWarTechEntity(String className, WorldServer world)
             throws EventSpawnException {
         // Verified against WarTech Reforged 2.0.0 optimized:
-        // MobileArtillery, TomahawkMissile, KalibrMissile, Mq9Drone and MobileAirDefense
-        // each expose a public (World) constructor; their shared base exposes setOwnerTeam
-        // and setGuidanceTarget. No WarTech JSON scheduler API is used.
+        // WarTech 2.0.0 registers these legacy entity classes and exposes public
+        // (World) constructors plus the shared ownership and guidance methods.
         try {
             Class<?> entityClass = Class.forName(className);
             Constructor<?> constructor = entityClass.getConstructor(World.class);

@@ -54,6 +54,21 @@ public class SimulationDataTest {
     private final UUID contract = new UUID(0, 4);
 
     @Test
+    public void readinessReportsLegacyResourceLabelsWithoutQueryingTheLedger() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerSite(factory);
+        ConfigSnapshot config = new V2ConfigLoader(world.newFolder("readiness-config").toPath()).reload();
+        ConfigSnapshot.Facility facility = config.facilities.get("rpuc_airfield");
+
+        assertTrue(SiteReadiness.inspect(data, factory, facility, 0, id -> false, id -> false,
+                id -> "UNKNOWN", resource -> {
+                    fail("A legacy label has no strategic ledger identity");
+                    return null;
+                }).contains("Strategic stock fuel UNKNOWN no ledger ID configured"));
+    }
+
+    @Test
     public void reconcilesAuthoredClaimsWithoutResettingAuthorityOrOperatorZones() throws Exception {
         SimulationData data = open();
         SimulationData.Site existing = site(site, 5);
@@ -194,6 +209,32 @@ public class SimulationDataTest {
                 OperationRecord.Phase.CANCELLED, 3, "external_cancel"));
         assertTrue(data.releasePreparedSiteRepair(site, 4));
         assertEquals(factory.stock, open().getSite(site).stock);
+    }
+
+    @Test
+    public void serviceReopenSettlesTimelyRepairAndExpiresUnlinkedRequest() throws Exception {
+        SimulationData data = open();
+        SimulationData.Site factory = site(site, 0);
+        data.registerAuthoredSite(factory, "rdp.site.old_factory", SimulationData.ZoneKind.STAFF, factory.bounds.min);
+        data.applySiteIncident(contract, site, SimulationData.SiteCondition.DAMAGED, 0, 1);
+        String revision = String.format("%064d", 7);
+        OperationRecord recovery = data.requestService(new UUID(0, 38), site,
+                ServiceRequest.Type.RECOVERY, "restore_factory", revision, 2);
+        OperationRecord supplies = data.requestService(new UUID(0, 39), site,
+                ServiceRequest.Type.SUPPLIES, "replenish_factory", revision, 2);
+        assertEquals(SiteRepair.Status.RESERVED, data.reserveFactoryRepair(site, player, 3));
+        UUID repair = data.getSiteRepair(site).operation;
+        assertTrue(data.linkService(recovery.id, repair, 4));
+        assertTrue(data.markFactoryRepairSubmitted(site, 5));
+        assertTrue(data.observeSiteRepair(site, revision));
+        assertTrue(data.settleObservedSiteRepair(site, 6));
+
+        SimulationData reopened = open();
+        assertEquals(2, reopened.reconcileServices(recovery.deadline + 1));
+        assertEquals(OperationRecord.Phase.COMPLETED, reopened.requireService(recovery.id).phase);
+        assertEquals(OperationRecord.Phase.EXPIRED, reopened.requireService(supplies.id).phase);
+        assertEquals(factory.stock - 1, reopened.getSite(site).stock);
+        assertEquals(0, open().reconcileServices(recovery.deadline + 2));
     }
 
     @Test
@@ -553,6 +594,39 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void navalAssetSurvivesReloadAndCannotReserveAnAviationOrder() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        String provider = "com.norwood.mcheli.aircraft.MCH_EntityAircraft";
+        String hash = "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
+        AircraftProfile ship = new AircraftProfile(AircraftProfile.Category.NAVAL,
+                "test_ship", 4, 0, 12, 120, false);
+        assertTrue(data.bindVehicleAsset(asset, site, 0, "mcheli:ship", "transport", player, provider, hash, ship));
+        UUID crew = new UUID(0, 88);
+        data.enrollActor(crew, site, 0, "mcheli:gunner", "rdp:rpuc", "pilot",
+                provenance(new UUID(0, 89), "com.norwood.mcheli.mob.MCH_EntityGunner"), null);
+
+        data.observeAsset(asset, 0, SimulationData.AssetState.UNLOADED);
+        data = open();
+        assertEquals(SimulationData.AssetState.UNLOADED, data.getAsset(asset).status);
+        assertEquals(AircraftProfile.Category.NAVAL, data.getVehicleOrder(asset).aircraft.category);
+        assertEquals("test_ship", data.getVehicleOrder(asset).aircraft.definition);
+        data.observeAsset(asset, 0, SimulationData.AssetState.ACTIVE);
+
+        AviationRelocation flight = new AviationRelocation(asset, crew, new UUID(0, 90), 95,
+                new AviationRelocation.Endpoint("origin", "origin_pad", new BlockPos(-8, 65, -8), ""),
+                new AviationRelocation.Endpoint("arrival", "arrival_pad", new BlockPos(40, 65, 40), ""));
+        try {
+            data.reserveAviationRelocation(contract, flight, 10, 100);
+            fail("A ship must not enter the helicopter activity path");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Naval assets cannot use aviation relocation", expected.getMessage());
+        }
+        assertNull(data.aviationRelocationForRequest(contract));
+        assertFalse(data.aviationCrewAssigned(crew));
+    }
+
+    @Test
     public void aircraftRelocationReservesCrewAndSettlesOnlyAfterObservedParking() throws Exception {
         ConfigSnapshot config = new V2ConfigLoader(world.newFolder("aviation-profile").toPath()).reload();
         SimulationData data = new SimulationData(file(), () -> config);
@@ -588,7 +662,21 @@ public class SimulationDataTest {
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage().contains("disembark"));
         }
+        UUID personnelRequest = new UUID(0, 64);
+        OperationRecord service = data.requestService(personnelRequest, destination,
+                ServiceRequest.Type.PERSONNEL, "relocate_engineer", fingerprint, 9);
+        OperationRecord extra = data.requestService(new UUID(0, 65), destination,
+                ServiceRequest.Type.PERSONNEL, "relocate_engineer", fingerprint, 9);
         OperationRecord mission = data.reserveAviationRelocation(contract, flight, 10, 100);
+        assertTrue(data.linkService(service.id, mission.id, 10));
+        assertFalse(data.linkService(service.id, mission.id, 11));
+        try {
+            data.linkService(extra.id, mission.id, 11);
+            fail("One provider operation must not fulfill two service requests");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("cannot fulfill"));
+        }
+        assertTrue(data.cancelService(extra.id, 11));
         assertEquals(OperationRecord.Phase.RESERVED, mission.phase);
         assertEquals(SimulationData.VehicleOrderState.RESERVED, data.getVehicleOrder(asset).state);
         assertEquals(mission.id, data.reserveAviationRelocation(contract, flight, 11, 101).id);
@@ -622,7 +710,14 @@ public class SimulationDataTest {
         assertEquals(AviationRelocation.Leg.PARKED, data.getOperation(mission.id).aviation.leg);
         assertTrue(data.aviationCrewAssigned(passenger));
         assertTrue(data.finishAviationRelocation(mission.id, true, tick, "ignored"));
+        assertEquals(1, data.reconcileServices(tick + 1));
+        assertEquals(0, data.reconcileServices(tick + 1));
         data = new SimulationData(file(), () -> config);
+        assertEquals(OperationRecord.Phase.COMPLETED, data.requireService(service.id).phase);
+        assertEquals(mission.id, data.requireService(service.id).service.providerOperation);
+        assertEquals(service.id, data.requestService(personnelRequest, destination,
+                ServiceRequest.Type.PERSONNEL, "relocate_engineer", fingerprint, tick + 1).id);
+        assertFalse(data.hasActiveServices());
         assertEquals(OperationRecord.Phase.COMPLETED, data.getOperation(mission.id).phase);
         assertEquals(destination, data.getAsset(passenger).siteId);
         assertFalse(data.aviationCrewAssigned(passenger));

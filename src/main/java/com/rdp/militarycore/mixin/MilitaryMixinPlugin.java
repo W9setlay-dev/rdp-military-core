@@ -77,6 +77,9 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
                     && hasNativeMethod("techguns.world.structures.MilitaryCamp", "setBlocks",
                     "(Lnet/minecraft/world/World;Ljava/util/Random;)V");
         }
+        if (mixinClassName.endsWith(".MixinHbmOilGarrison")) {
+            return hasNativeMethod(targetClassName, "canPump", "()Z");
+        }
         return true;
     }
 

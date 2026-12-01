@@ -1,5 +1,12 @@
 # Overhaul decisions
 
+## GRD decisions
+
+- Use the copied aviation working snapshot. The copied aircraft profile's package declaration required one compiler fix.
+- Keep HBM oil in native tanks. An oil-site report distinguishes current machine prerequisites, physical stock and observed extraction. The faction resource ledger receives no credit from a stock sample.
+- Use existing operation IDs as service provider links. A service request authorizes no native action on its own. Each provider operation can satisfy one request, and the existing provider remains responsible for dispatch, resource reservation and settlement.
+- Use the existing dimension site index for the HBM pumping hook. The administrative report inspects only chunks already loaded inside the registered site.
+
 ## AVI decisions
 
 - Keep aircraft definition evidence on the existing vehicle order and use the original organizational UUID throughout relocation. In-flight orders own their own durable operation and revision.

@@ -28,6 +28,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.lang.reflect.Method;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Provisioning and authoritative block interactions for One Floor Too Many. */
@@ -228,7 +229,7 @@ public final class OldFactory extends CommandBase {
 
     private void reconcileRepair(WorldServer world, OldFactoryData data) {
         SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
-        if (!fundedRepair.available(runtime) || runtime.isWritePending()) return;
+        if (!fundedRepair.available(runtime) || Objects.requireNonNull(runtime).isWritePending()) return;
         UUID facility = data.facility();
         SiteRepair repair = runtime.data().getSiteRepair(facility);
         if (repair == null) return;

@@ -35,6 +35,34 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void manualOnlyAirfieldMappingDoesNotRequireCampaignOrEnableNaturalGeneration() throws Exception {
+        RcSiteConfig config = read(manualSite("RDP_Snow_Airbase", false, ",\"optionalTemplate\":true"));
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("RDP_Snow_Airbase");
+        assertNotNull(site);
+        assertTrue(site.optionalTemplate);
+        assertEquals("rdp:rduc", site.faction);
+        assertEquals("rpuc_airfield", site.archetype);
+        assertFalse(site.natural);
+        assertTrue(site.manual);
+        assertTrue(site.campaign.isEmpty());
+        assertEquals(java.util.Collections.singleton(0), site.dimensions);
+        assertTrue(site.slots.isEmpty());
+        assertTrue(site.anchors.isEmpty());
+    }
+
+    @Test
+    public void manualOnlyMappingsRejectNaturalCampaignAndNativeAssetConfiguration() throws Exception {
+        RcSiteConfig config = read(manualSite("Natural", true, "") + ","
+                + manualSite("Campaign", false, ",\"campaign\":\"" + RcSiteConfig.STATION + "\"") + ","
+                + manualSite("Assets", false, ",\"techguns\":[]"));
+
+        assertTrue(config.sites.isEmpty());
+        assertEquals(3, config.errors.size());
+    }
+
+    @Test
     public void parsesBoundedFiniteAbstractResourceAccountsWithoutInventingNativeUnits() throws Exception {
         RcSiteConfig config = read(site("OilField",
                 ",\"abstractResources\":[{\"resource\":\"rdp:crude_oil\",\"initialReserve\":1200,"
@@ -50,6 +78,36 @@ public class RcSiteConfigTest {
         assertEquals(5, site.abstractResources.get(0).unitsPerInterval);
         assertEquals(200, site.abstractResources.get(0).intervalTicks);
         assertEquals(0, site.abstractResources.get(1).initialReserve);
+    }
+
+    @Test
+    public void nativeHbmOilRequiresTroopAndVehicleSlotsAndRejectsAbstractOil() throws Exception {
+        String troop = ",\"techguns\":[{\"id\":\"guard\",\"type\":\"techguns:armysoldier\","
+                + "\"role\":\"guard\",\"offset\":[14,3,3],\"facing\":\"north\"}]";
+        String vehicle = ",\"mcheli\":[{\"id\":\"tank\",\"type\":\"mcheli:m1a2\","
+                + "\"duty\":\"PARKED\",\"offset\":[24,3,3],\"facing\":\"south\"}]";
+        RcSiteConfig accepted = read(site("NativeOil", ",\"nativeHbmOil\":true" + troop + vehicle));
+        assertTrue(accepted.errors.toString(), accepted.errors.isEmpty());
+        assertTrue(accepted.sites.get("NativeOil").nativeHbmOil);
+        assertTrue(accepted.sites.get("NativeOil").abstractResources.isEmpty());
+        assertEquals(2, accepted.sites.get("NativeOil").slots.size());
+
+        RcSiteConfig invalid = read(site("NoVehicle", ",\"nativeHbmOil\":true" + troop) + ","
+                + site("DuplicateOilLedger", ",\"nativeHbmOil\":true" + troop + vehicle
+                        + ",\"abstractResources\":[{\"resource\":\"rdp:crude_oil\","
+                        + "\"initialReserve\":1,\"capacity\":1,\"unitsPerInterval\":1,\"intervalTicks\":20}]"));
+        assertTrue(invalid.sites.isEmpty());
+        assertEquals(2, invalid.errors.size());
+    }
+
+    @Test
+    public void unloadedGarrisonAssetsRemainDeployedForNativeOilPause() {
+        assertTrue(HbmOilGarrisonControl.isPersistentlyDeployed(SimulationData.AssetState.ACTIVE));
+        assertTrue(HbmOilGarrisonControl.isPersistentlyDeployed(SimulationData.AssetState.UNLOADED));
+        assertFalse(HbmOilGarrisonControl.isPersistentlyDeployed(SimulationData.AssetState.RETIRED));
+        assertFalse(HbmOilGarrisonControl.isPersistentlyDeployed(SimulationData.AssetState.PREPARED));
+        assertFalse(HbmOilGarrisonControl.isPersistentlyDeployed(SimulationData.AssetState.SUBMITTED));
+        assertFalse(HbmOilGarrisonControl.isPersistentlyDeployed(SimulationData.AssetState.RECONCILE_NEEDED));
     }
 
     @Test
@@ -117,6 +175,42 @@ public class RcSiteConfigTest {
         assertEquals(new BlockPos(1, 1, 1), site.anchors.get("archive"));
         assertEquals(new BlockPos(2, 1, 1), site.anchors.get("actor"));
         assertTrue(site.slots.isEmpty());
+    }
+
+    @Test
+    public void packagedSnowAirbaseIsManualOnlyRducAirfield() throws Exception {
+        Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
+        RcSiteConfig config = RcSiteConfig.load(configPath);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("RDP_Snow_Airbase");
+        assertNotNull(site);
+        assertEquals("rdp:rduc", site.faction);
+        assertEquals("rpuc_airfield", site.archetype);
+        assertFalse(site.natural);
+        assertTrue(site.manual);
+        assertTrue(site.campaign.isEmpty());
+        assertTrue(site.slots.isEmpty());
+        assertTrue(site.anchors.isEmpty());
+    }
+
+    @Test
+    public void packagedOilSiteUsesNativeHbmOilAndPersistentRducGarrison() throws Exception {
+        Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
+        RcSiteConfig config = RcSiteConfig.load(configPath);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("oil");
+        assertNotNull(site);
+        assertEquals("rdp:rduc", site.faction);
+        assertEquals("rduc_oil_extraction", site.archetype);
+        assertTrue(site.nativeHbmOil);
+        assertTrue(site.abstractResources.isEmpty());
+        assertEquals(2, site.slots.size());
+        assertEquals("techguns:armysoldier", site.slots.get(0).type);
+        assertEquals(new BlockPos(14, 3, 3), site.slots.get(0).offset);
+        assertEquals(new BlockPos(24, 3, 3), site.slots.get(1).offset);
+        assertTrue(site.slots.get(1).vehicle);
     }
 
     @Test
@@ -338,5 +432,10 @@ public class RcSiteConfigTest {
     private static String site(String id, String extra) {
         return "{\"id\":\"" + id + "\",\"faction\":\"rdp:rpuc\",\"facility\":\"rpuc_manufacturing\","
                 + "\"natural\":true,\"dimensions\":[0]" + extra + "}";
+    }
+
+    private static String manualSite(String id, boolean natural, String extra) {
+        return "{\"id\":\"" + id + "\",\"faction\":\"rdp:rduc\",\"facility\":\"rpuc_airfield\","
+                + "\"natural\":" + natural + ",\"manual\":true,\"dimensions\":[0]" + extra + "}";
     }
 }

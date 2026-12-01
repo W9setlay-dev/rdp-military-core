@@ -271,6 +271,47 @@
       "anchors": {
         "nuclear_target": [8, 1, 8]
       }
+    },
+    {
+      "id": "oil",
+      "faction": "rdp:rduc",
+      "facility": "rduc_oil_extraction",
+      "natural": true,
+      "dimensions": [0],
+      "nativeHbmOil": true,
+      "techguns": [
+        {
+          "id": "rduc_oil_guard",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [14, 3, 3],
+          "facing": "north",
+          "routine": {
+            "duty": [14, 3, 3],
+            "rest": [12, 3, 3]
+          }
+        }
+      ],
+      "mcheli": [
+        {
+          "id": "rduc_oil_vehicle",
+          "type": "mcheli:m1a2",
+          "duty": "PARKED",
+          "offset": [24, 3, 3],
+          "facing": "south",
+          "texture": "m1a2_1",
+          "fuel": 240
+        }
+      ]
+    },
+    {
+      "id": "RDP_Snow_Airbase",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_airfield",
+      "natural": false,
+      "manual": true,
+      "optionalTemplate": true,
+      "dimensions": [0]
     }
   ]
 }

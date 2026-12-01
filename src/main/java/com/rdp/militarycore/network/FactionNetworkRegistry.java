@@ -154,7 +154,7 @@ public final class FactionNetworkRegistry extends WorldSavedData {
         compound.setInteger(VERSION_KEY, SCHEMA_VERSION);
         NBTTagList list = new NBTTagList();
         List<NetworkRecord> sortedNetworks = new ArrayList<NetworkRecord>(networks.values());
-        Collections.sort(sortedNetworks, Comparator.comparing(network -> network.id.toString()));
+        sortedNetworks.sort(Comparator.comparing(network -> network.id.toString()));
         for (NetworkRecord network : sortedNetworks) {
             NBTTagCompound entry = new NBTTagCompound();
             entry.setLong("IdMost", network.id.getMostSignificantBits());
@@ -164,7 +164,7 @@ public final class FactionNetworkRegistry extends WorldSavedData {
 
             NBTTagList nodes = new NBTTagList();
             List<NodeRecord> sortedNodes = new ArrayList<NodeRecord>(network.nodes.values());
-            Collections.sort(sortedNodes, Comparator.comparing(node -> node.id));
+            sortedNodes.sort(Comparator.comparing(node -> node.id));
             for (NodeRecord node : sortedNodes) {
                 NBTTagCompound nodeTag = new NBTTagCompound();
                 nodeTag.setString("Id", node.id);
@@ -177,7 +177,7 @@ public final class FactionNetworkRegistry extends WorldSavedData {
 
             NBTTagList links = new NBTTagList();
             List<EdgeRecord> sortedEdges = new ArrayList<EdgeRecord>(network.edges);
-            Collections.sort(sortedEdges, Comparator.comparing((EdgeRecord edge) -> edge.from)
+            sortedEdges.sort(Comparator.comparing((EdgeRecord edge) -> edge.from)
                     .thenComparing(edge -> edge.to));
             for (EdgeRecord edge : sortedEdges) {
                 NBTTagCompound linkTag = new NBTTagCompound();
@@ -382,13 +382,13 @@ public final class FactionNetworkRegistry extends WorldSavedData {
             for (NodeRecord node : record.nodes.values()) {
                 nodeSnapshots.add(new NodeSnapshot(node.id, node.role, node.entityId));
             }
-            Collections.sort(nodeSnapshots, Comparator.comparing(NodeSnapshot::getId));
+            nodeSnapshots.sort(Comparator.comparing(NodeSnapshot::getId));
             this.nodes = Collections.unmodifiableList(nodeSnapshots);
             List<LinkSnapshot> linkSnapshots = new ArrayList<LinkSnapshot>();
             for (EdgeRecord edge : record.edges) {
                 linkSnapshots.add(new LinkSnapshot(edge.from, edge.to));
             }
-            Collections.sort(linkSnapshots, Comparator.comparing(LinkSnapshot::getFrom)
+            linkSnapshots.sort(Comparator.comparing(LinkSnapshot::getFrom)
                     .thenComparing(LinkSnapshot::getTo));
             this.links = Collections.unmodifiableList(linkSnapshots);
         }

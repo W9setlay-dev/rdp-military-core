@@ -16,15 +16,11 @@ import com.rdp.militarycore.simulation.AircraftProfile;
 import com.rdp.militarycore.simulation.AviationRelocation;
 import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.potion.Potion;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
-import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -33,8 +29,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** Adapter for the installed McHeliCE Wingman ferry path. It only owns the exact order it submitted. */
-public final class McHeliRelocation extends WingmanEntry {
-    private static final ResourceLocation CALL_OF_THE_HIVE = new ResourceLocation("srparasites", "coth");
+public final class McHeliRelocation extends WingmanEntry implements AviationExecution {
     private static final int PARKING_SETTLE_TICKS = 40;
     private static final EnumSet<AutonomousState> ARRIVAL_PHASES = EnumSet.of(AutonomousState.VTOL_LAND,
             AutonomousState.DESCEND, AutonomousState.CIRCUIT_DOWNWIND, AutonomousState.CIRCUIT_BASE,
@@ -171,7 +166,8 @@ public final class McHeliRelocation extends WingmanEntry {
         if (world.playerEntities.isEmpty() && world.getPersistentChunks().isEmpty()) {
             throw new IllegalArgumentException("Relocation requires a world with active entity ticking");
         }
-        if (profile == null || profile.uav || aircraft.isDestroyed() || pilot == null || pilot.isDead
+        if (profile == null || profile.category == AircraftProfile.Category.NAVAL || profile.uav
+                || aircraft.isDestroyed() || pilot == null || pilot.isDead
                 || pilot instanceof EntityPlayer || !flight.pilot.equals(pilot.getUniqueID())
                 || aircraft.getMaxFuel() <= 0 || aircraft.isInfinityFuel(pilot, true)
                 || aircraft.getFuel() < Math.max(1, (aircraft.getMaxFuel() + 4L) / 5L)
@@ -181,7 +177,7 @@ public final class McHeliRelocation extends WingmanEntry {
         if (!passengersMounted(aircraft, flight)) {
             throw new IllegalArgumentException("Each enrolled passenger must occupy the matching native seat");
         }
-        if (pilotHasCallOfTheHive(pilot)) {
+        if (com.rdp.militarycore.ai.adapters.NativeActorProviders.hasCallOfTheHive(pilot)) {
             throw new IllegalArgumentException("The enrolled pilot has the active Call of the Hive effect");
         }
         if (flight.cruiseY >= world.getActualHeight() - 4) {
@@ -197,12 +193,6 @@ public final class McHeliRelocation extends WingmanEntry {
         }
     }
 
-    private static boolean pilotHasCallOfTheHive(Entity pilot) {
-        Potion effect = ForgeRegistries.POTIONS.getValue(CALL_OF_THE_HIVE);
-        return effect != null && pilot instanceof EntityLivingBase
-                && "com.dhanantry.scapeandrunparasites.potion.PotionCOTH".equals(effect.getClass().getName())
-                && ((EntityLivingBase) pilot).isPotionActive(effect);
-    }
 
     private static boolean passengersMounted(MCH_EntityAircraft aircraft, AviationRelocation flight) {
         for (Map.Entry<Integer, UUID> seat : flight.passengers.entrySet()) {
@@ -241,7 +231,7 @@ public final class McHeliRelocation extends WingmanEntry {
                 && !aircraft.isMountedEntity(passenger) && destination.bounds.contains(passenger.getPosition()));
     }
 
-    public static McHeliRelocation start(Entity entity, AviationRelocation flight, long now) {
+    public static AviationExecution start(Entity entity, AviationRelocation flight, long now) {
         UUID id = entity.getUniqueID();
         synchronized (WingmanRegistry.class) {
             if (WingmanRegistry.get(id) != null) return null;
@@ -251,6 +241,7 @@ public final class McHeliRelocation extends WingmanEntry {
         }
     }
 
+    @Override
     public String observe(Entity current, long now, SimulationData.Site destination) {
         if (failureReason != null) return failureReason;
         if (current != aircraft || aircraft.isDead || aircraft.isDestroyed()) return "aircraft_unavailable";
@@ -364,14 +355,17 @@ public final class McHeliRelocation extends WingmanEntry {
         return true;
     }
 
+    @Override
     public void relinquishToPlayer(Entity mount) {
         if (mount == aircraft) stop("pilot_control_changed");
     }
 
+    @Override
     public AviationRelocation.Leg observed() {
         return observed;
     }
 
+    @Override
     public String flightState() {
         return autoState + " position=" + aircraft.getPositionVector() + " throttle=" + aircraft.getCurrentThrottle()
                 + " syncedThrottle=" + aircraft.getThrottle() + " hovering=" + aircraft.isHovering()
@@ -380,11 +374,13 @@ public final class McHeliRelocation extends WingmanEntry {
                 + " entityTicks=" + aircraft.ticksExisted;
     }
 
+    @Override
     public void stop(String reason) {
         if (failureReason == null) failureReason = reason;
         release();
     }
 
+    @Override
     public void release() {
         UUID id = aircraft.getUniqueID();
         synchronized (WingmanRegistry.class) {

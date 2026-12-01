@@ -47,6 +47,7 @@ public final class SimulationData {
     private static final String PLAYER_RESPONSE_SOURCE = "site_incident";
     private static final String PLAYER_RESPONSE_TEMPLATE = "player_site_response";
     static final int MAX_ACTIVE_RELOCATIONS = 16;
+    private static final int MAX_ACTIVE_SERVICES = 64;
 
     public enum AssetState { RESERVED, ACTIVE, UNLOADED, RETIRED, PREPARED, SUBMITTED, RECONCILE_NEEDED }
     public enum Registration { CREATED, REPLAYED, CONFLICT }
@@ -1780,7 +1781,8 @@ public final class SimulationData {
         }
         Site site = requireSite(proposed.site);
         if (SiteRepair.ownsOperation(proposed.sourceOwner) || proposed.phase != OperationRecord.Phase.PROPOSED
-                || proposed.aviation != null || site.bounds.dimension != proposed.dimension || !canOperate(site)) {
+                || proposed.aviation != null || proposed.service != null
+                || site.bounds.dimension != proposed.dimension || !canOperate(site)) {
             throw new IllegalArgumentException("Invalid operation admission");
         }
         State next = new State(state);
@@ -1795,7 +1797,7 @@ public final class SimulationData {
                                     OperationRecord.Phase phase, long now, String reason) throws IOException {
         requireWritable();
         OperationRecord operation = getOperation(operationId);
-        if (operation == null || operation.phase != expected || operation.aviation != null
+        if (operation == null || operation.phase != expected || operation.aviation != null || operation.service != null
                 || SiteRepair.ownsOperation(operation.sourceOwner)) {
             return false;
         }
@@ -1810,6 +1812,137 @@ public final class SimulationData {
         LOGGER.info("Operation {} in dimension {} moved from {} to {} ({})", operationId,
                 operation.dimension, expected, phase, reason);
         return true;
+    }
+
+    OperationRecord requestService(UUID requestId, UUID siteId, ServiceRequest.Type type, String objective,
+                                   String revision, long now) throws IOException {
+        requireWritable();
+        Site site = requireSite(siteId);
+        ServiceRequest request = new ServiceRequest(type, site.owner, objective, null);
+        OperationRecord prior = getOperation(OperationRecord.identity(requestId, ServiceRequest.SOURCE, ServiceRequest.TEMPLATE));
+        if (prior != null) {
+            if (!siteId.equals(prior.site) || type != prior.service.type || !objective.equals(prior.service.objective)) {
+                throw new IllegalArgumentException("Service request UUID already belongs to another request");
+            }
+            return prior;
+        }
+        if (state.activeServices.size() >= MAX_ACTIVE_SERVICES || state.operations.size() >= MAX_RECORDS
+                || getFactionStatus(site.owner) == FactionStatus.EXTINCT) {
+            throw new IllegalArgumentException("Service request admission is unavailable");
+        }
+        OperationRecord operation = OperationRecord.service(requestId, siteId, revision, site.bounds.dimension,
+                now, now + 24000, request);
+        State next = new State(state);
+        next.operations.put(operation.id, operation);
+        next.activeServices.add(operation.id);
+        commit(next, false);
+        return operation;
+    }
+
+    boolean linkService(UUID id, UUID providerId, long now) throws IOException {
+        requireWritable();
+        OperationRecord request = requireService(id);
+        if (providerId.equals(request.service.providerOperation)) return false;
+        OperationRecord provider = getOperation(providerId);
+        if (request.phase != OperationRecord.Phase.VALIDATED || now >= request.deadline
+                || !serviceAuthority(request) || provider == null || provider.createdAt < request.createdAt
+                || provider.dimension != request.dimension || !request.service.supports(request.site, provider)
+                || !requireSite(provider.site).owner.equals(request.service.faction)
+                || state.serviceProviderLinks.containsKey(providerId)
+                || (provider.phase.isTerminal() && provider.phase != OperationRecord.Phase.COMPLETED)) {
+            throw new IllegalArgumentException("Operation cannot fulfill this request");
+        }
+        State next = new State(state);
+        next.operations.put(id, request.linkService(providerId, now));
+        next.serviceProviderLinks.put(providerId, id);
+        commit(next, false);
+        return true;
+    }
+
+    boolean cancelService(UUID id, long now) throws IOException {
+        requireWritable();
+        OperationRecord request = requireService(id);
+        if (request.phase.isTerminal()) return false;
+        if (request.service.providerOperation != null) {
+            throw new IllegalArgumentException("Cancel the linked provider operation through its own command");
+        }
+        State next = new State(state);
+        next.operations.put(id, now >= request.deadline
+                ? request.advance(OperationRecord.Phase.EXPIRED, now, "service_deadline")
+                : request.advance(OperationRecord.Phase.CANCELLED, now, "service_cancelled"));
+        next.activeServices.remove(id);
+        commit(next, false);
+        return true;
+    }
+
+    OperationRecord requireService(UUID id) {
+        OperationRecord request = getOperation(id);
+        if (request == null || request.service == null) throw new IllegalArgumentException("Unknown service operation");
+        return request;
+    }
+
+    boolean hasActiveServices() {
+        return !state.activeServices.isEmpty();
+    }
+
+    int reconcileServices(long now) throws IOException {
+        requireWritable();
+        State next = null;
+        int changed = 0;
+        for (UUID id : state.activeServices) {
+            OperationRecord request = state.operations.get(id);
+            OperationRecord result = observeService(request, now);
+            if (result == request) continue;
+            if (next == null) next = new State(state);
+            next.operations.put(id, result);
+            if (result.phase.isTerminal()) next.activeServices.remove(id);
+            changed++;
+        }
+        if (next != null) commit(next, false);
+        return changed;
+    }
+
+    private boolean serviceAuthority(OperationRecord request) {
+        return requireSite(request.site).owner.equals(request.service.faction)
+                && getFactionStatus(request.service.faction) != FactionStatus.EXTINCT;
+    }
+
+    private OperationRecord observeService(OperationRecord request, long now) {
+        if (now < request.changedAt) return request;
+        UUID linked = request.service.providerOperation;
+        OperationRecord provider = linked == null ? null : getOperation(linked);
+        boolean completedInTime = provider != null && provider.phase == OperationRecord.Phase.COMPLETED
+                && provider.changedAt <= now && provider.changedAt < request.deadline;
+        if (now >= request.deadline && !completedInTime) {
+            return request.advance(OperationRecord.Phase.EXPIRED, now, "service_deadline");
+        }
+        if (!serviceAuthority(request)) return closeServiceForAuthority(request, now, "service_authority_changed");
+        if (provider == null) return request;
+        if (!requireSite(provider.site).owner.equals(request.service.faction)) {
+            return closeServiceForAuthority(request, now, "service_provider_authority_changed");
+        }
+        if (provider.phase.isTerminal() && provider.phase != OperationRecord.Phase.COMPLETED) {
+            return request.advance(provider.phase == OperationRecord.Phase.CANCELLED ? OperationRecord.Phase.CANCELLED
+                    : OperationRecord.Phase.FAILED, now, "service_provider_closed");
+        }
+        if (provider.phase.ordinal() < OperationRecord.Phase.MATERIALIZING.ordinal()) return request;
+        long observedAt = completedInTime ? Math.max(request.changedAt, provider.changedAt) : now;
+        if (request.phase == OperationRecord.Phase.RESERVED) {
+            request = request.advance(OperationRecord.Phase.MATERIALIZING, observedAt, "service_provider_dispatched");
+        }
+        if (request.phase == OperationRecord.Phase.MATERIALIZING
+                && provider.phase.ordinal() >= OperationRecord.Phase.ACTIVE.ordinal()) {
+            request = request.advance(OperationRecord.Phase.ACTIVE, observedAt, "service_provider_active");
+        }
+        return provider.phase == OperationRecord.Phase.COMPLETED
+                ? request.advance(OperationRecord.Phase.RESOLVING, observedAt, "service_outcome_observed")
+                    .advance(OperationRecord.Phase.COMPLETED, observedAt, "service_fulfilled")
+                : request;
+    }
+
+    private static OperationRecord closeServiceForAuthority(OperationRecord request, long now, String reason) {
+        return request.advance(now >= request.deadline ? OperationRecord.Phase.EXPIRED : OperationRecord.Phase.FAILED,
+                now, reason);
     }
 
     public OperationRecord reserveAviationRelocation(UUID requestId, AviationRelocation flight, long now,
@@ -1836,6 +1969,9 @@ public final class SimulationData {
                 || !vehicle.availableForRelocation() || aviationCrewAssigned(flight.pilot)
                 || state.operations.size() >= MAX_RECORDS || state.aviationPilots.size() >= MAX_ACTIVE_RELOCATIONS) {
             throw new IllegalArgumentException("Aircraft or registered pilot is unavailable for relocation");
+        }
+        if (vehicle.aircraft.category == AircraftProfile.Category.NAVAL) {
+            throw new IllegalArgumentException("Naval assets cannot use aviation relocation");
         }
         if ((vehicle.aircraft.category == AircraftProfile.Category.FIXED_WING) == flight.takeoff.route.isEmpty()) {
             throw new IllegalArgumentException("Native aviation route is incompatible with the aircraft category");
@@ -2925,6 +3061,8 @@ public final class SimulationData {
         final Map<UUID, SiteRepair> siteRepairs = new TreeMap<>();
         final Map<UUID, FactionExperienceLedger> experience = new TreeMap<>();
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
+        final java.util.Set<UUID> activeServices = new java.util.TreeSet<>();
+        final Map<UUID, UUID> serviceProviderLinks = new TreeMap<>();
         final java.util.Set<UUID> activePlayerResponses = new java.util.TreeSet<>();
         final Map<UUID, UUID> aviationPilots = new TreeMap<>();
         final Map<UUID, UUID> aviationPassengers = new HashMap<>();
@@ -2962,6 +3100,8 @@ public final class SimulationData {
             experience.putAll(old.experience);
             operations.putAll(old.operations);
             activePlayerResponses.addAll(old.activePlayerResponses);
+            activeServices.addAll(old.activeServices);
+            serviceProviderLinks.putAll(old.serviceProviderLinks);
             aviationPilots.putAll(old.aviationPilots);
             aviationPassengers.putAll(old.aviationPassengers);
             resourceLedger = old.resourceLedger;
@@ -3369,6 +3509,31 @@ public final class SimulationData {
                 if (PLAYER_RESPONSE_SOURCE.equals(operation.sourceOwner)
                         && PLAYER_RESPONSE_TEMPLATE.equals(operation.template) && !operation.phase.isTerminal()) {
                     loaded.activePlayerResponses.add(operation.id);
+                }
+            }
+            for (OperationRecord request : loaded.operations.values()) {
+                if (request.service == null) continue;
+                UUID linked = request.service.providerOperation;
+                if (!request.phase.isTerminal()) {
+                    boolean waiting = request.phase == OperationRecord.Phase.VALIDATED && linked == null;
+                    boolean bound = linked != null && (request.phase == OperationRecord.Phase.RESERVED
+                            || request.phase == OperationRecord.Phase.MATERIALIZING
+                            || request.phase == OperationRecord.Phase.ACTIVE);
+                    if ((!waiting && !bound) || loaded.activeServices.size() >= MAX_ACTIVE_SERVICES) {
+                        throw new IllegalArgumentException("Invalid active service request");
+                    }
+                    loaded.activeServices.add(request.id);
+                }
+                if (linked != null) {
+                    OperationRecord provider = loaded.operations.get(linked);
+                    if (provider == null || provider.dimension != request.dimension
+                            || provider.createdAt < request.createdAt || !request.service.supports(request.site, provider)
+                            || (request.phase == OperationRecord.Phase.COMPLETED && provider.phase != OperationRecord.Phase.COMPLETED)
+                            || loaded.serviceProviderLinks.putIfAbsent(linked, request.id) != null) {
+                        throw new IllegalArgumentException("Invalid service provider link");
+                    }
+                } else if (request.phase == OperationRecord.Phase.COMPLETED) {
+                    throw new IllegalArgumentException("Completed service request has no provider");
                 }
             }
             if (root.hasKey("NoticeActors")) {

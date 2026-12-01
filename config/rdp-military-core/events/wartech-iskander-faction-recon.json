@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "wartech-iskander-faction-recon",
+  "enabled": true,
+  "triggerPhase": "military:escalation-only",
+  "dimension": 0,
+  "delayTicks": 300,
+  "durationTicks": 0,
+  "spawnType": "WARTECH_ISKANDER_MISSILE",
+  "variant": "ISKANDER",
+  "spawnOrigin": { "x": 0.0, "y": 96.0, "z": 0.0 },
+  "faction": "rdp:rduc",
+  "target": {
+    "mode": "SHARED_COORDINATES",
+    "coordinates": { "x": 0.0, "y": 64.0, "z": 0.0 }
+  },
+  "escalationTrigger": {
+    "mode": "HOSTILE_FACTION_RECON",
+    "sourceFaction": "rdp:rduc",
+    "maxContactAgeTicks": 6000
+  }
+}

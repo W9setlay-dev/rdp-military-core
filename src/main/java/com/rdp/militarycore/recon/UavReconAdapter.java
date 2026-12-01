@@ -54,7 +54,7 @@ public final class UavReconAdapter {
             return;
         }
 
-        List<FactionReconReport.Cell> cells = new ArrayList<FactionReconReport.Cell>();
+        List<FactionReconReport.Cell> cells = new ArrayList<>();
         for (UavReconReport.SurveyCell cell : source.getCells()) {
             if (cells.size() >= FactionReconReport.MAX_CELLS) {
                 break;
@@ -89,6 +89,7 @@ public final class UavReconAdapter {
 
         FactionReconReport report = new FactionReconReport(source.getDimension(), source.getUpdatedAt(), cells,
                 contacts, entityData.getBoolean("RdpReconTargeting"));
+        assert ((WorldServer) uav.world).getMinecraftServer() != null;
         long createdAt = ((WorldServer) uav.world).getMinecraftServer().getWorld(0).getTotalWorldTime();
         FactionCore core = FactionCore.INSTANCE;
         if (core == null) {

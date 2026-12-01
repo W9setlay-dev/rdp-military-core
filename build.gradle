@@ -17,10 +17,44 @@ archivesBaseName = 'rdp-military-core'
 
 sourceCompatibility = targetCompatibility = '1.8'
 
+def rdpBuildProfile = findProperty('rdpBuildProfile') ?: 'coreOnly'
+if (!(rdpBuildProfile in ['coreOnly', 'fullPack'])) {
+    throw new GradleException("Unknown rdpBuildProfile '${rdpBuildProfile}'. Use coreOnly or fullPack.")
+}
+def fullPackBuild = rdpBuildProfile == 'fullPack'
+if (!fullPackBuild) {
+    logger.lifecycle('RDP build profile: coreOnly (IDE/model checks only; no deployable JAR will be produced).')
+}
+
 minecraft {
     version = findProperty('forgeVersion')
     runDir = 'run'
     mappings = findProperty('mappingsVersion')
+}
+
+if (!fullPackBuild) {
+    sourceSets.main.java {
+        include 'com/rdp/militarycore/ai/actor/**'
+        include 'com/rdp/militarycore/ai/adapters/NativeActorProviders.java'
+        include 'com/rdp/militarycore/ai/adapters/ProviderArchive.java'
+        include 'com/rdp/militarycore/ai/config/**'
+        include 'com/rdp/militarycore/ai/learning/**'
+        include 'com/rdp/militarycore/ai/squad/**'
+        include 'com/rdp/militarycore/claims/SiteAction.java'
+        include 'com/rdp/militarycore/config/**'
+        include 'com/rdp/militarycore/faction/**'
+        include 'com/rdp/militarycore/simulation/**'
+        exclude 'com/rdp/militarycore/simulation/DecisionDirector.java'
+        exclude 'com/rdp/militarycore/simulation/SimulationRuntime.java'
+    }
+    sourceSets.test.java {
+        include 'com/rdp/militarycore/ai/adapters/NativeActorProvidersTest.java'
+        include 'com/rdp/militarycore/config/AiDirectorConfigTest.java'
+        include 'com/rdp/militarycore/faction/FactionRelationMatrixTest.java'
+        include 'com/rdp/militarycore/simulation/CheckpointTest.java'
+        include 'com/rdp/militarycore/simulation/MilitaryResourceDataTest.java'
+        include 'com/rdp/militarycore/simulation/SimulationDataTest.java'
+    }
 }
 
 repositories {
@@ -29,19 +63,18 @@ repositories {
     mavenCentral()
 }
 
+def requireApiJar = { property ->
+    def path = findProperty(property)
+    def jarFile = path == null ? null : file(path)
+    if (jarFile == null || !jarFile.isFile()) {
+        throw new GradleException("Full-pack profile requires -P${property}=<verified API JAR path>.")
+    }
+    jarFile
+}
+
 dependencies {
     testCompile 'junit:junit:4.13.2'
     compileOnly 'io.github.llamalad7:mixinextras-common:0.5.5'
-
-    // Campaign compatibility sources use the V3 owner API and legacy UI adapters.
-    ['rdpCoreJar', 'customNpcsJar', 'betterQuestingJar'].each { property ->
-        def path = findProperty(property)
-        if (path == null || !file(path).isFile()) {
-            throw new GradleException("Set -P${property}=<verified campaign API JAR>.")
-        }
-        compileOnly files(path)
-    }
-    testCompile files(findProperty('rdpCoreJar'))
 
     def mixinbooter = "zone.rong:mixinbooter:${findProperty('mixinbooterVersion')}"
     implementation(mixinbooter) {
@@ -49,45 +82,24 @@ dependencies {
     }
     annotationProcessor mixinbooter
 
-    def techgunsJar = findProperty('techgunsJar')
-    if (techgunsJar != null) {
-        compileOnly files(techgunsJar)
-    } else {
-        throw new GradleException('Set -PtechgunsJar=<path to the installed Techguns JAR> to compile the helicopter integration.')
-    }
-
-    def mcheliJar = findProperty('mcheliJar')
-    if (mcheliJar != null && file(mcheliJar).isFile()) {
+    if (fullPackBuild) {
+        def coreJar = requireApiJar('rdpCoreJar')
+        def customNpcsJar = requireApiJar('customNpcsJar')
+        def techgunsJar = requireApiJar('techgunsJar')
+        def mcheliJar = requireApiJar('mcheliJar')
+        def gameStagesJar = requireApiJar('gameStagesJar')
+        def wartechJar = requireApiJar('wartechJar')
+        def hbmJar = requireApiJar('hbmJar')
         def modularUiPath = findProperty('mcheliModularUiJar')
         def modularUiJar = modularUiPath == null
-                ? new File(file(mcheliJar).parentFile, 'modularui-3.1.6.jar') : file(modularUiPath)
+                ? new File(mcheliJar.parentFile, 'modularui-3.1.6.jar') : file(modularUiPath)
         if (!modularUiJar.isFile()) {
-            throw new GradleException('Set -PmcheliModularUiJar=<path to the ModularUI JAR used by McHeliCE>.')
+            throw new GradleException('Full-pack profile requires the McHeliCE ModularUI JAR; set -PmcheliModularUiJar=<verified JAR path>.')
         }
-        compileOnly files(mcheliJar, modularUiJar)
-    } else {
-        throw new GradleException('Set -PmcheliJar=<path to the installed McHeliCE JAR> to compile the countermeasure projectile integration.')
-    }
 
-    def gameStagesJar = findProperty('gameStagesJar')
-    if (gameStagesJar != null) {
-        compileOnly files(gameStagesJar)
-    } else {
-        throw new GradleException('Set -PgameStagesJar=<path to the installed GameStages JAR> to compile vehicle access checks.')
-    }
-
-    def wartechJar = findProperty('wartechJar')
-    if (wartechJar != null) {
-        compileOnly files(wartechJar)
-    } else {
-        throw new GradleException('Set -PwartechJar=<path to the installed WarTech JAR> to compile UAV recon integration.')
-    }
-
-    def hbmJar = findProperty('hbmJar')
-    if (hbmJar != null) {
-        compileOnly files(hbmJar)
-    } else {
-        throw new GradleException('Set -PhbmJar=<path to the installed HBM CE JAR> for WarTech API dependencies.')
+        compileOnly files(coreJar, customNpcsJar, techgunsJar, mcheliJar,
+                modularUiJar, gameStagesJar, wartechJar, hbmJar)
+        testCompile files(coreJar)
     }
 }
 
@@ -111,10 +123,18 @@ processResources {
 }
 
 jar {
+    enabled = fullPackBuild
     manifest {
         attributes(
                 'MixinConfigs': 'mixins.rdp.militarycore.json'
         )
+    }
+}
+
+if (!fullPackBuild) {
+    ['reobfJar', 'sourceJar', 'extractAnnotationsJar'].each { taskName ->
+        def task = tasks.findByName(taskName)
+        if (task != null) task.enabled = false
     }
 }
 

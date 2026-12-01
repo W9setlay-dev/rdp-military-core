@@ -1,7 +1,11 @@
 package com.rdp.militarycore.ai.adapters;
 
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.potion.Potion;
+import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import java.nio.file.Path;
 import java.util.Collections;
@@ -16,6 +20,9 @@ import java.util.concurrent.Executor;
 public final class NativeActorProviders {
     private static final String CUSTOM_NPC_CLASS = "noppes.npcs.entity.EntityCustomNpc";
     public static final String MCHELI_CREW_CLASS = "com.norwood.mcheli.mob.MCH_EntityGunner";
+    public static final String MCHELI_PROVIDER_SHA256 =
+            "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
+    private static final ResourceLocation CALL_OF_THE_HIVE = new ResourceLocation("srparasites", "coth");
     private static final int CUSTOM_NPC_FLYING_NAVIGATION = 1;
     private static final String JETPACK_FLIGHT_TAG = "RdpMilitaryJetpackFlight";
     private static final String PRIOR_NAVIGATION_TAG = "RdpMilitaryPriorNavigation";
@@ -29,8 +36,7 @@ public final class NativeActorProviders {
         for (String soldier : new String[]{"ArmySoldier", "Bandit", "Commando", "StormTrooper"}) {
             pins.put("techguns.entities.npcs." + soldier, techguns);
         }
-        pins.put(MCHELI_CREW_CLASS, new Pin("mcheli",
-                com.rdp.militarycore.integration.McHeliVehicleProvider.PROVIDER_SHA256));
+        pins.put(MCHELI_CREW_CLASS, new Pin("mcheli", MCHELI_PROVIDER_SHA256));
         pins.put(CUSTOM_NPC_CLASS, new Pin("customnpcs",
                 "3cca966c65b6b6f84593813864176a518cfa47de7f5355ec4897adead5416df9"));
         PINS = Collections.unmodifiableMap(pins);
@@ -49,6 +55,13 @@ public final class NativeActorProviders {
 
     public boolean isReady() {
         return verified.isDone();
+    }
+
+    public static boolean hasCallOfTheHive(Entity entity) {
+        if (!(entity instanceof EntityLivingBase)) return false;
+        Potion effect = ForgeRegistries.POTIONS.getValue(CALL_OF_THE_HIVE);
+        return effect != null && "com.dhanantry.scapeandrunparasites.potion.PotionCOTH".equals(effect.getClass().getName())
+                && ((EntityLivingBase) entity).isPotionActive(effect);
     }
 
     public String verifiedHash(Entity entity) {
