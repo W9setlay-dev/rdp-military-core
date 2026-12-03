@@ -69,6 +69,7 @@ public final class V3Profile {
         public final int escalationHostileReputation;
         public final int escalationWarReputation;
         public final int warWarningTicks;
+        public final int warOperatingRadiusBlocks;
         private final Set<String> formalWarFactions;
 
         private SiteSettings(JsonObject settings) throws IOException {
@@ -79,7 +80,8 @@ public final class V3Profile {
                         "cross_site_reports", "manual_launches", "native_defense", "nuclear_escalation",
                         "player_access_incidents", "access_incident_reputation_penalty",
                         "escalation_watch_reputation", "escalation_hostile_reputation",
-                        "escalation_war_reputation", "war_warning_ticks", "formal_war_factions").contains(key)) {
+                        "escalation_war_reputation", "war_warning_ticks", "formal_war_factions",
+                        "war_operating_radius_blocks").contains(key)) {
                     throw new IOException("Unknown V3 sites setting " + key);
                 }
             }
@@ -98,6 +100,7 @@ public final class V3Profile {
             escalationHostileReputation = setting(settings, "escalation_hostile_reputation", -50, -100, -1);
             escalationWarReputation = setting(settings, "escalation_war_reputation", -80, -100, -1);
             warWarningTicks = setting(settings, "war_warning_ticks", 1200, 200, 72000);
+            warOperatingRadiusBlocks = setting(settings, "war_operating_radius_blocks", 0, 0, 128);
             formalWarFactions = new java.util.HashSet<>();
             JsonElement configuredFactions = settings.get("formal_war_factions");
             if (configuredFactions == null) {

@@ -213,7 +213,7 @@ public final class McHeliFpvCombat {
                 site.owner, target) || !outsideSiteBuffer(site, target.getPosition())
                 || !collateralAreaClear(world, site, target)) return false;
         if (target instanceof EntityPlayer) {
-            return true;
+            return SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, world, site, target);
         }
         return runtime.checkpointChallenger(world, site.id, target);
     }

@@ -339,8 +339,12 @@ public final class McHeliGround {
         }
         SimulationData.Site site = site(vehicle);
         String duty = vehicle.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty");
-        return site != null && (!McHeliAir.assigned(vehicle) || McHeliAir.onMission(vehicle))
-                && site.bounds.contains(target.getPosition())
+        if (site == null || !(vehicle.world instanceof WorldServer)
+                || McHeliAir.assigned(vehicle) && !McHeliAir.onMission(vehicle)) return false;
+        if (target instanceof net.minecraft.entity.player.EntityPlayer) {
+            return SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, (WorldServer) vehicle.world, site, target);
+        }
+        return site.bounds.contains(target.getPosition())
                 && SiteCombat.hostile(FactionCore.INSTANCE, runtime(vehicle).data(), site.owner, target)
                 && (Duty.TURRET.name().equals(duty) || SiteCombat.frontlineTarget(
                         FactionCore.INSTANCE, (WorldServer) vehicle.world, site, target));

@@ -54,6 +54,77 @@ public class SimulationDataTest {
     private final UUID contract = new UUID(0, 4);
 
     @Test
+    public void linkedEventDispatchAndLearningSurviveRestartWithoutReplayingReceipts() throws Exception {
+        SimulationData data = open();
+        String faction = "rdp:rduc";
+        String template = "linked-response";
+        data.registerSite(new SimulationData.Site(site,
+                new SiteBounds(0, new BlockPos(0, 60, 0), new BlockPos(10, 70, 10)), "rpuc_forward_base", faction, 10));
+        String revision = String.format("%064d", 1);
+        long now = 100;
+        for (int run = 0; run < 3; run++) {
+            EventExecution event = new EventExecution(new UUID(5, run), template, revision, faction, 0,
+                    new BlockPos(1, 64, 1), null, 0, now, now + 200, now, "first");
+            assertTrue(data.scheduleEvent(event));
+            assertFalse(data.scheduleEvent(event));
+            EventExecution fenced = data.reserveEventDispatch(event, 1, site, 1);
+            assertNotNull(fenced);
+            assertNull(data.reserveEventDispatch(event, 1, site, 1));
+            data = open();
+            fenced = data.getEventExecution(event.id);
+            assertEquals(EventExecution.Phase.DISPATCHING, fenced.phase);
+            assertSame(fenced, fenced.acceptReceipt(UUID.randomUUID()));
+            EventExecution receipt = fenced.acceptReceipt(fenced.nativeId(0));
+            assertTrue(data.reviseEvent(fenced, receipt));
+            assertSame(receipt, receipt.acceptReceipt(fenced.nativeId(0)));
+            EventExecution next = receipt.advance("second", now, "native_outcome_verified");
+            assertTrue(data.reviseEvent(receipt, next));
+            assertNotEquals(fenced.nativeId(0), next.nativeId(0));
+            EventExecution second = data.reserveEventDispatch(next, 1, site, 1);
+            assertNotNull(second);
+            EventExecution verified = second.acceptReceipt(second.nativeId(0));
+            assertTrue(data.reviseEvent(second, verified));
+            assertTrue(data.reviseEvent(verified, verified.close(EventExecution.Phase.COMPLETED,
+                    "native_outcome_verified", now)));
+            assertFalse(data.reviseEvent(verified, verified.close(EventExecution.Phase.COMPLETED,
+                    "native_outcome_verified", now)));
+            now++;
+        }
+        SimulationData restored = open();
+        assertEquals(3, restored.recentEventOutcomes(now).size());
+        assertEquals(4, restored.getSite(site).stock);
+        for (EventExecution outcome : restored.recentEventOutcomes(now)) {
+            assertEquals("first", outcome.previousSteps.get(0).step);
+            assertEquals("native_outcome_verified", outcome.previousSteps.get(0).outcome);
+            assertEquals(1, outcome.previousSteps.get(0).nativeReceipts.size());
+        }
+        assertTrue(restored.activeEventExecutions().isEmpty());
+        assertTrue(restored.eventExperienceWeight(faction, template, now) > FactionExperienceLedger.BASELINE);
+        assertEquals(FactionExperienceLedger.BASELINE,
+                restored.eventExperienceWeight("rdp:chaos_insurgency", template, now));
+        assertEquals(FactionExperienceLedger.BASELINE, restored.eventExperienceWeight(faction, template, now + 240_000));
+    }
+
+    @Test
+    public void releasesStockOnceWhenDispatchWasProvenSkipped() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        EventExecution event = new EventExecution(contract, "fenced-test", String.format("%064d", 1),
+                data.getSite(site).owner, 0, null, null, 0, 2, 500, 2, "first");
+        assertTrue(data.scheduleEvent(event));
+        int before = data.getSite(site).stock;
+        EventExecution reserved = data.reserveEventDispatch(event, 1, site, 3);
+        assertNotNull(reserved);
+        assertEquals(before - 3, data.getSite(site).stock);
+        assertTrue(data.cancelUndispatchedEvent(reserved, 4));
+        assertFalse(data.cancelUndispatchedEvent(reserved, 4));
+        SimulationData restored = open();
+        assertEquals(before, restored.getSite(site).stock);
+        assertEquals(EventExecution.Phase.CANCELLED, restored.getEventExecution(event.id).phase);
+        assertFalse(restored.scheduleEvent(event));
+    }
+
+    @Test
     public void readinessReportsLegacyResourceLabelsWithoutQueryingTheLedger() throws Exception {
         SimulationData data = open();
         SimulationData.Site factory = site(site, 0);

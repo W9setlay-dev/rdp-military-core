@@ -31,6 +31,30 @@ public class JsonEventSchedulerTest {
     public final TemporaryFolder temporaryFolder = new TemporaryFolder();
 
     @Test
+    public void validatesLinkedTemplatesWithoutReplacingTheActiveConfigOnFailure() throws IOException {
+        File directory = temporaryFolder.newFolder("linked");
+        write(directory, "action.json", validEvent("hbm-action", ""));
+        String prefix = "{\"schemaVersion\":3,\"id\":\"linked-trial\",\"enabled\":true,"
+                + "\"faction\":\"rdp:remnant\",\"dimension\":0,\"trigger\":\"PHASE\","
+                + "\"value\":\"test:phase\",\"timeoutTicks\":200,\"steps\":[";
+        String first = "{\"id\":\"first\",\"action\":\"hbm-action\",\"onSuccess\":\"second\"}";
+        String second = "{\"id\":\"second\",\"action\":\"hbm-action\"}";
+        write(directory, "linked.json", prefix + first + "," + second + "]}");
+        JsonEventScheduler scheduler = new JsonEventScheduler(directory);
+        assertEquals(Arrays.asList("hbm-action", "linked-trial"), scheduler.load());
+
+        write(directory, "linked.json", prefix + first + "," + second.replace("}",
+                ",\"onUnavailable\":\"first\"}") + "]}");
+        try {
+            scheduler.load();
+            fail("Cyclic linked templates must be rejected");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("cycle"));
+            assertEquals(Arrays.asList("hbm-action", "linked-trial"), scheduler.getDefinitionIds());
+        }
+    }
+
+    @Test
     public void bundledDefaultsLoadAndPreserveNetworkTopology() throws IOException {
         File directory = temporaryFolder.newFolder("defaults");
         JsonEventScheduler.installDefaultFiles(directory);

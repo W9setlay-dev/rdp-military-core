@@ -115,6 +115,10 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".MixinHbmOilGarrison")) {
             return hasNativeMethod(targetClassName, "canPump", "()Z");
         }
+        if (mixinClassName.endsWith(".MixinHbmGenericMissileImpact")) {
+            return hasNativeMethod(targetClassName, "onMissileImpact",
+                    "(Lnet/minecraft/util/math/RayTraceResult;)V");
+        }
         if (mixinClassName.endsWith(".MixinHbmDefensePad")
                 || mixinClassName.endsWith(".MixinHbmDefenseInterception")) {
             String entity = "Lnet/minecraft/entity/Entity;";

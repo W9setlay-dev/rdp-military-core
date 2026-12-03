@@ -42,6 +42,9 @@ public final class SimulationData {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_simulation");
     private static final int VERSION = 4;
     private static final int MAX_RECORDS = 16_384;
+    private static final int MAX_ACTIVE_EVENTS = 128;
+    private static final int MAX_ACTIVE_EVENTS_PER_FACTION = 2;
+    private static final int MAX_ACTIVE_EVENTS_PER_DIMENSION = 5;
     private static final int MAX_LEARNING_SITES = 512;
     private static final int MAX_ACTIVE_PLAYER_RESPONSES = 16;
     private static final String PLAYER_RESPONSE_SOURCE = "site_incident";
@@ -1467,6 +1470,116 @@ public final class SimulationData {
 
     public List<OperationRecord> getOperations() {
         return Collections.unmodifiableList(new ArrayList<>(state.operations.values()));
+    }
+
+    public EventExecution getEventExecution(UUID id) {
+        return state.eventExecutions.get(id);
+    }
+
+    public List<EventExecution> activeEventExecutions() {
+        List<EventExecution> rows = new ArrayList<>();
+        state.activeEventExecutions.forEach(id -> rows.add(state.eventExecutions.get(id)));
+        return Collections.unmodifiableList(rows);
+    }
+
+    public int eventExperienceWeight(String faction, String template, long now) {
+        FactionExperienceLedger ledger = state.eventExperience.get(faction + "|" + template);
+        return ledger == null ? FactionExperienceLedger.BASELINE : ledger.weightAt(now);
+    }
+
+    public List<EventExecution> recentEventOutcomes(long now) {
+        return state.eventExecutions.values().stream()
+                .filter(event -> event.phase == EventExecution.Phase.COMPLETED
+                        && event.dueAt <= now && now - event.dueAt < 1200)
+                .sorted(java.util.Comparator.comparingLong((EventExecution event) -> event.dueAt).reversed())
+                .limit(32).collect(java.util.stream.Collectors.toList());
+    }
+
+    public List<MissionContract> recentCompletedMissions(long now) {
+        return state.missions.values().stream()
+                .filter(mission -> mission.phase == MissionContract.Phase.COMPLETED
+                        && mission.changedAt <= now && now - mission.changedAt < 1200)
+                .sorted(java.util.Comparator.comparingLong((MissionContract mission) -> mission.changedAt).reversed())
+                .limit(32).collect(java.util.stream.Collectors.toList());
+    }
+
+    public boolean scheduleEvent(EventExecution execution) throws IOException {
+        requireWritable();
+        if (execution.phase != EventExecution.Phase.QUEUED || execution.transitions != 0
+                || state.eventExecutions.containsKey(execution.id) || state.eventExecutions.size() >= MAX_RECORDS
+                || state.activeEventExecutions.size() >= MAX_ACTIVE_EVENTS) return false;
+        State next = new State(state);
+        next.eventExecutions.put(execution.id, execution);
+        next.activeEventExecutions.add(execution.id);
+        commit(next, false);
+        return true;
+    }
+
+    public boolean hasEventDispatchCapacity(EventExecution execution) {
+        int factionCount = 0;
+        int dimensionCount = 0;
+        for (UUID id : state.activeEventExecutions) {
+            EventExecution active = state.eventExecutions.get(id);
+            if (active.phase == EventExecution.Phase.QUEUED) continue;
+            if (active.faction.equals(execution.faction)) factionCount++;
+            if (active.dimension == execution.dimension) dimensionCount++;
+        }
+        return factionCount < MAX_ACTIVE_EVENTS_PER_FACTION && dimensionCount < MAX_ACTIVE_EVENTS_PER_DIMENSION;
+    }
+
+    public EventExecution reserveEventDispatch(EventExecution expected, int count, UUID siteId, int cost)
+            throws IOException {
+        requireWritable();
+        Site site = getSite(siteId);
+        if (state.eventExecutions.get(expected.id) != expected || !hasEventDispatchCapacity(expected)
+                || site == null || !site.owner.equals(expected.faction) || !canOperate(site) || site.stock < cost
+                || site.bounds.dimension != expected.dimension || cost <= 0) return null;
+        EventExecution replacement = expected.fence(count, site.id, cost);
+        State next = new State(state);
+        next.eventExecutions.put(expected.id, replacement);
+        next.sites.put(site.id, site.withState(site.owner, site.stock - cost, site.condition));
+        commit(next, false);
+        return replacement;
+    }
+
+    public boolean cancelUndispatchedEvent(EventExecution expected, long now) throws IOException {
+        requireWritable();
+        if (state.eventExecutions.get(expected.id) != expected || expected.phase != EventExecution.Phase.DISPATCHING) {
+            return false;
+        }
+        State next = new State(state);
+        EventExecution replacement = expected.close(EventExecution.Phase.CANCELLED, "authority_lost_before_dispatch", now);
+        next.eventExecutions.put(expected.id, replacement);
+        next.activeEventExecutions.remove(expected.id);
+        Site site = getSite(expected.supplySite);
+        if (site != null && site.owner.equals(expected.faction)) {
+            int available = 4096 - (reservedRepair(site.id) ? SiteRepair.COST : 0);
+            if (site.stock <= available - expected.stockCost) {
+                next.sites.put(site.id, site.withState(site.owner, site.stock + expected.stockCost, site.condition));
+            }
+        }
+        commit(next, false);
+        return true;
+    }
+
+    public boolean reviseEvent(EventExecution expected, EventExecution replacement) throws IOException {
+        requireWritable();
+        if (state.eventExecutions.get(expected.id) != expected || expected.phase.terminal()
+                || !expected.id.equals(replacement.id) || replacement.transitions != expected.transitions + 1
+                || replacement.phase == EventExecution.Phase.DISPATCHING) {
+            return false;
+        }
+        State next = new State(state);
+        next.eventExecutions.put(expected.id, replacement);
+        if (replacement.phase.terminal()) next.activeEventExecutions.remove(expected.id);
+        if (replacement.phase == EventExecution.Phase.COMPLETED) {
+            String identity = replacement.faction + "|" + replacement.template;
+            FactionExperienceLedger experience = next.eventExperience.get(identity);
+            if (experience == null) experience = new FactionExperienceLedger(replacement.faction);
+            next.eventExperience.put(identity, experience.observeVerified(replacement.id, replacement.dueAt));
+        }
+        commit(next, false);
+        return true;
     }
 
     /**
@@ -3203,6 +3316,9 @@ public final class SimulationData {
         final Map<UUID, SiteRepair> siteRepairs = new TreeMap<>();
         final Map<UUID, FactionExperienceLedger> experience = new TreeMap<>();
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
+        final Map<UUID, EventExecution> eventExecutions = new TreeMap<>();
+        final Map<String, FactionExperienceLedger> eventExperience = new TreeMap<>();
+        final java.util.Set<UUID> activeEventExecutions = new java.util.TreeSet<>();
         final java.util.Set<UUID> activeServices = new java.util.TreeSet<>();
         final Map<UUID, UUID> serviceProviderLinks = new TreeMap<>();
         final java.util.Set<UUID> activePlayerResponses = new java.util.TreeSet<>();
@@ -3241,6 +3357,9 @@ public final class SimulationData {
             siteRepairs.putAll(old.siteRepairs);
             experience.putAll(old.experience);
             operations.putAll(old.operations);
+            eventExecutions.putAll(old.eventExecutions);
+            eventExperience.putAll(old.eventExperience);
+            activeEventExecutions.addAll(old.activeEventExecutions);
             activePlayerResponses.addAll(old.activePlayerResponses);
             activeServices.addAll(old.activeServices);
             serviceProviderLinks.putAll(old.serviceProviderLinks);
@@ -3370,6 +3489,20 @@ public final class SimulationData {
                     rows.appendTag(row);
                 });
                 root.setTag("SiteExperience", rows);
+            }
+            if (!eventExecutions.isEmpty()) {
+                NBTTagList executionRows = new NBTTagList();
+                eventExecutions.values().forEach(event -> executionRows.appendTag(event.write()));
+                root.setTag("EventExecutions", executionRows);
+            }
+            if (!eventExperience.isEmpty()) {
+                NBTTagList experienceRows = new NBTTagList();
+                eventExperience.forEach((key, experience) -> {
+                    NBTTagCompound row = experience.write();
+                    row.setString("Key", key);
+                    experienceRows.appendTag(row);
+                });
+                root.setTag("EventExperience", experienceRows);
             }
             NBTTagList assetRows = new NBTTagList();
             assets.values().forEach(asset -> assetRows.appendTag(asset.write()));
@@ -3612,6 +3745,38 @@ public final class SimulationData {
                 }
                 String normalizedKey = relationKey(key.substring(0, separator), key.substring(separator + 1));
                 putUnique(loaded.relations, normalizedKey, FactionRelation.valueOf(row.getString("Relation")));
+            }
+            if (root.hasKey("EventExecutions")) {
+                NBTTagList executionRows = requireList(root, "EventExecutions");
+                for (int i = 0; i < executionRows.tagCount(); i++) {
+                    EventExecution execution = EventExecution.read(executionRows.getCompoundTagAt(i));
+                    Site supplySite = execution.supplySite == null ? null : loaded.sites.get(execution.supplySite);
+                    if (execution.supplySite != null
+                            && (supplySite == null || supplySite.bounds.dimension != execution.dimension)) {
+                        throw new IllegalArgumentException("Event references an invalid supply site");
+                    }
+                    putUnique(loaded.eventExecutions, execution.id, execution);
+                    if (!execution.phase.terminal()) loaded.activeEventExecutions.add(execution.id);
+                }
+                if (loaded.activeEventExecutions.size() > MAX_ACTIVE_EVENTS) {
+                    throw new IllegalArgumentException("Too many active template events");
+                }
+            }
+            if (root.hasKey("EventExperience")) {
+                NBTTagList experienceRows = requireList(root, "EventExperience");
+                for (int i = 0; i < experienceRows.tagCount(); i++) {
+                    NBTTagCompound row = experienceRows.getCompoundTagAt(i);
+                    String key = row.getString("Key");
+                    FactionExperienceLedger ledger = FactionExperienceLedger.read(row);
+                    String prefix = ledger.faction + "|";
+                    if (!key.startsWith(prefix) || !EventExecution.validKey(key.substring(prefix.length()))
+                            || !ledger.receiptsMatch(id -> {
+                                EventExecution event = loaded.eventExecutions.get(id);
+                                return event != null && event.phase == EventExecution.Phase.COMPLETED
+                                        && key.equals(event.faction + "|" + event.template);
+                            })) throw new IllegalArgumentException("Invalid event experience evidence");
+                    putUnique(loaded.eventExperience, key, ledger);
+                }
             }
             NBTTagList operationRows = requireList(root, "Operations");
             for (int i = 0; i < operationRows.tagCount(); i++) {

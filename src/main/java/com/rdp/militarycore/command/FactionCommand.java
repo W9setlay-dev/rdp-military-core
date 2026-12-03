@@ -16,6 +16,7 @@ import com.rdp.militarycore.faction.MissionEligibility.Decision;
 import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.world.EscalationTracker;
 import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.EventExecution;
 import com.rdp.militarycore.simulation.MissionContract;
 import com.rdp.militarycore.simulation.OperationRecord;
 import com.rdp.militarycore.simulation.SimulationRuntime;
@@ -312,6 +313,28 @@ public final class FactionCommand extends CommandBase {
             send(sender, "PARTIAL: Forge interactions only; HBM machines and WarTech terminals require native checks");
             return;
         }
+        if ("events".equalsIgnoreCase(args[0]) && args.length > 1) {
+            requirePermission(sender, 2);
+            if (args.length != 3 || !"status".equalsIgnoreCase(args[1])) {
+                throw new WrongUsageException("/faction events status <instance-uuid>");
+            }
+            UUID instance;
+            try {
+                instance = UUID.fromString(args[2]);
+            } catch (IllegalArgumentException invalid) {
+                throw new CommandException("Invalid event instance UUID");
+            }
+            SimulationData data = simulation().data();
+            EventExecution execution = data.getEventExecution(instance);
+            if (execution == null) throw new CommandException("Unknown event instance");
+            send(sender, describeEvent(execution));
+            for (EventExecution.StepReceipt receipt : execution.previousSteps) {
+                send(sender, receipt.step + " " + receipt.outcome + " (" + receipt.nativeReceipts.size() + " receipts)");
+            }
+            send(sender, "Faction experience weight " + data.eventExperienceWeight(execution.faction, execution.template,
+                    server.getWorld(0).getTotalWorldTime()) + "/1000");
+            return;
+        }
         if (args.length != 1) {
             throw new WrongUsageException(getUsage(sender));
         }
@@ -603,6 +626,9 @@ public final class FactionCommand extends CommandBase {
                                 return;
                             }
                             if (mission.phase == MissionContract.Phase.COMPLETED) {
+                                if (core.getEventScheduler() != null) {
+                                    core.getEventScheduler().onMissionCompleted(player.getServerWorld(), mission);
+                                }
                                 String stage = MISSION_STAGE_PREFIX + mission.definition;
                                 if (runtime.isWritePending() || !player.getServerWorld().playerEntities.contains(player)
                                         || data.missionEligibility(id, mission) != Decision.ALLOWED) {
@@ -1231,6 +1257,18 @@ public final class FactionCommand extends CommandBase {
             sender.sendMessage(new TextComponentString(FactionCommandText.eventStatus(
                     id, count(scheduled, id), count(active, id))));
         }
+        SimulationRuntime runtime = core.getSimulation();
+        if (sender.canUseCommand(2, "faction") && runtime != null && runtime.isLoaded()) {
+            for (EventExecution execution : runtime.data().activeEventExecutions()) {
+                send(sender, describeEvent(execution));
+            }
+        }
+    }
+
+    private static String describeEvent(EventExecution execution) {
+        return execution.id + " " + execution.template + "/" + execution.step + " " + execution.phase
+                + " (" + execution.detail + ", receipts " + execution.receipts.size() + "/"
+                + execution.expectedReceipts + ", expires at tick " + execution.deadline + ")";
     }
 
     private static int count(List<String> values, String target) {

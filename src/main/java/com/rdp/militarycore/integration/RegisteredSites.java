@@ -237,8 +237,7 @@ public final class RegisteredSites {
         return site != null && incident.faction.equals(site.owner) && site.bounds.dimension == world.provider.getDimension()
                 && runtime.data().canUseSite(site.id) && site.bounds.contains(incident.position)
                 && world.isBlockLoaded(incident.position, false)
-                && player != null && player.isEntityAlive() && site.bounds.contains(player.getPosition())
-                && SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), site.owner, player);
+                && player != null && SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, world, site, player);
     }
 
     public String launch(WorldServer world, String site, String event,
@@ -397,9 +396,10 @@ public final class RegisteredSites {
         boolean selfDefense = civilianActor && actorAtHome && isRecentCivilianAggressor(actor.id, troop, target);
         if (civilianTarget && !civilianActor) return false;
         if (playerTarget && !civilianActor) {
-            return actorAtHome && target.world == troop.world && target.isEntityAlive()
-                    && site.bounds.contains(target.getPosition())
-                    && SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), actor.owner, target);
+            return operating && troop.world instanceof WorldServer && troop.dimension == site.bounds.dimension
+                    && SiteCombat.withinOperatingArea(FactionCore.INSTANCE, runtime.data(), site,
+                        target.getUniqueID(), troop.getPosition())
+                    && SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, (WorldServer) troop.world, site, target);
         }
         if (enrolledCustomNpc) {
             return permitsCustomNpcTarget(checkpointAuthorized, operating, actorAtHome,
@@ -916,16 +916,12 @@ public final class RegisteredSites {
         if (core == null || world.playerEntities.isEmpty()) return;
         for (EntityPlayer player : world.playerEntities) {
             if (!player.isEntityAlive()) continue;
-            SimulationData.Site site = runtime.data().findSite(world.provider.getDimension(), player.getPosition());
-            if (site == null || !runtime.data().canUseSite(site.id)
-                    || !SiteCombat.hostile(core, runtime.data(), site.owner, player)) continue;
             net.minecraft.util.math.AxisAlignedBB area = player.getEntityBoundingBox().grow(16D, 8D, 16D);
             for (net.minecraft.entity.EntityLiving defender : world.getEntitiesWithinAABB(
                     net.minecraft.entity.EntityLiving.class, area, entity -> entity != null
                             && entity.isEntityAlive() && entity.getAttackTarget() == null && isCustomNpc(entity))) {
                 SimulationData.Asset asset = runtime.activeAsset(defender);
-                if (asset == null || !site.id.equals(asset.siteId)
-                        || !("guard".equals(asset.role) || "infantry".equals(asset.role))
+                if (asset == null || !("guard".equals(asset.role) || "infantry".equals(asset.role))
                         || !runtime.isVerifiedCustomNpc(defender) || !defender.canEntityBeSeen(player)) continue;
                 if (permitsTroopTarget(defender, player)) defender.setAttackTarget(player);
             }

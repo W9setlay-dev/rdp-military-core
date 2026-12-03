@@ -85,6 +85,7 @@ public final class JsonEventScheduler {
 
     private final File eventsDirectory;
     private final MinecraftEventSpawner spawner = new MinecraftEventSpawner();
+    private final LinkedEventRunner linkedEvents = new LinkedEventRunner();
     private final Map<String, ScheduledEventDefinition> definitions =
             new LinkedHashMap<String, ScheduledEventDefinition>();
     private final Map<ScheduleKey, PendingEvent> pending =
@@ -133,6 +134,11 @@ public final class JsonEventScheduler {
     }
 
     public synchronized List<String> load() throws IOException {
+        publish(readConfiguration());
+        return getDefinitionIds();
+    }
+
+    public Configuration readConfiguration() throws IOException {
         if (!eventsDirectory.isDirectory()) {
             throw new IOException("Event configuration directory does not exist: " + eventsDirectory);
         }
@@ -142,26 +148,63 @@ public final class JsonEventScheduler {
         }
         Arrays.sort(files, Comparator.comparing(File::getName));
 
-        Map<String, ScheduledEventDefinition> loaded =
-                new LinkedHashMap<String, ScheduledEventDefinition>();
+        Map<String, ScheduledEventDefinition> loaded = new LinkedHashMap<>();
+        Map<String, String> actionRevisions = new LinkedHashMap<>();
+        Map<String, JsonObject> linkedRoots = new LinkedHashMap<>();
         for (File file : files) {
             try {
                 JsonObject root = StrictJson.parseObject(StrictJson.readBytes(file.toPath()), file.getName());
                 JsonElement version = root.get("schemaVersion");
+                if (version != null && version.isJsonPrimitive() && version.getAsJsonPrimitive().isNumber()
+                        && "3".equals(version.getAsString())) {
+                    linkedRoots.put(file.getName(), root);
+                    continue;
+                }
                 ScheduledEventDefinition definition = version != null && version.isJsonPrimitive()
                         && "2".equals(version.getAsString())
                         ? LegacyEventMigration.restore(root) : parseDefinition(root);
                 if (loaded.put(definition.getId(), definition) != null) {
                     throw new IllegalArgumentException("Duplicate event id: " + definition.getId());
                 }
+                actionRevisions.put(definition.getId(), EventTemplate.fingerprint(root.toString()));
             } catch (JsonParseException | IllegalArgumentException exception) {
                 throw new IOException("Invalid event definition " + file.getName() + ": "
                         + exception.getMessage(), exception);
             }
         }
+        Map<String, EventTemplate> templates = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonObject> entry : linkedRoots.entrySet()) {
+            try {
+                EventTemplate template = EventTemplate.parse(entry.getValue(), loaded, actionRevisions);
+                if (loaded.containsKey(template.id) || templates.put(template.id, template) != null) {
+                    throw new IllegalArgumentException("Duplicate event id: " + template.id);
+                }
+            } catch (JsonParseException | IllegalArgumentException exception) {
+                throw new IOException("Invalid event template " + entry.getKey() + ": " + exception.getMessage(), exception);
+            }
+        }
+        try {
+            EventTemplate.validateOutcomeTriggers(templates);
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Invalid event template triggers: " + invalid.getMessage(), invalid);
+        }
+        return new Configuration(loaded, templates);
+    }
+
+    public synchronized void publish(Configuration configuration) {
         definitions.clear();
-        definitions.putAll(loaded);
-        return Collections.unmodifiableList(new ArrayList<String>(definitions.keySet()));
+        definitions.putAll(configuration.actions);
+        linkedEvents.useTemplates(configuration.templates);
+    }
+
+    public static final class Configuration {
+        private final Map<String, ScheduledEventDefinition> actions;
+        private final Map<String, EventTemplate> templates;
+
+        private Configuration(Map<String, ScheduledEventDefinition> actions, Map<String, EventTemplate> templates) {
+            this.actions = Collections.unmodifiableMap(actions);
+            this.templates = Collections.unmodifiableMap(templates);
+        }
     }
 
     public synchronized void start(FactionEventBus eventBus) {
@@ -207,6 +250,7 @@ public final class JsonEventScheduler {
         active.clear();
         pending.clear();
         completed.clear();
+        linkedEvents.reset();
         started = false;
     }
 
@@ -229,7 +273,9 @@ public final class JsonEventScheduler {
     }
 
     public synchronized List<String> getDefinitionIds() {
-        return Collections.unmodifiableList(new ArrayList<String>(definitions.keySet()));
+        List<String> ids = new ArrayList<>(definitions.keySet());
+        ids.addAll(linkedEvents.ids());
+        return Collections.unmodifiableList(ids);
     }
 
     public synchronized ScheduledEventDefinition getDefinition(String id) {
@@ -237,14 +283,18 @@ public final class JsonEventScheduler {
     }
 
     private synchronized void onPhaseAdvance(PhaseAdvanceEvent phaseEvent) {
-        scheduleMatchingPhase(phaseEvent.getNextPhase(), phaseEvent.getOperationId());
+        scheduleMatchingPhase(phaseEvent.getNextPhase(), phaseEvent.getOperationId(), phaseEvent.getFactionId());
     }
 
     private synchronized void onCivilizationPhaseAdvance(CivilizationPhaseAdvanceEvent phaseEvent) {
-        scheduleMatchingPhase(phaseEvent.getTriggerPhase(), phaseEvent.getOperationId());
+        scheduleMatchingPhase(phaseEvent.getTriggerPhase(), phaseEvent.getOperationId(), null);
     }
 
-    private void scheduleMatchingPhase(String triggerPhase, UUID operationId) {
+    private void scheduleMatchingPhase(String triggerPhase, UUID operationId, String faction) {
+        for (WorldServer world : DimensionManager.getWorlds()) {
+            linkedEvents.offer(EventTemplate.Trigger.PHASE, triggerPhase, operationId, world,
+                    faction, null, null, LinkedEventRunner.now(world));
+        }
         for (ScheduledEventDefinition definition : definitions.values()) {
             if (!definition.isEnabled() || !definition.getTriggerPhase().equals(triggerPhase)) {
                 continue;
@@ -275,6 +325,8 @@ public final class JsonEventScheduler {
                 .permitsPlayerIncidentResponse(world, incident)) {
             return;
         }
+        linkedEvents.offer(EventTemplate.Trigger.PLAYER_INCIDENT, null, incident.id, world,
+                incident.faction, incident.position, incident.player, incident.observedAt);
         // Only MLRS currently has an enrolled launch asset for this response path.
         List<ScheduledEventDefinition> qualified = new ArrayList<>();
         if (WarTechProvider.verified()) {
@@ -367,6 +419,11 @@ public final class JsonEventScheduler {
             UUID operation = UUID.nameUUIDFromBytes((event.getFactionId() + "/"
                     + event.getReporterId() + "/" + contactId + "/" + contact.getLastSeen())
                     .getBytes(StandardCharsets.UTF_8));
+            if (age <= 1200) {
+                linkedEvents.offer(EventTemplate.Trigger.FACTION_RECON, null, operation, world,
+                        event.getFactionId(), new BlockPos(contact.getX(), contact.getY(), contact.getZ()),
+                        null, LinkedEventRunner.now(world) - age);
+            }
             List<ScheduledEventDefinition> candidates = new ArrayList<ScheduledEventDefinition>();
             for (ScheduledEventDefinition definition : definitions.values()) {
                 ScheduledEventDefinition.EscalationTrigger trigger = definition.getEscalationTrigger();
@@ -468,7 +525,23 @@ public final class JsonEventScheduler {
         }
     }
 
+    public void onMissionCompleted(WorldServer world, com.rdp.militarycore.simulation.MissionContract mission) {
+        if (mission.phase == com.rdp.militarycore.simulation.MissionContract.Phase.COMPLETED) {
+            linkedEvents.offer(EventTemplate.Trigger.MISSION_COMPLETED, mission.definition, mission.id, world,
+                    mission.faction, null, null, mission.changedAt);
+        }
+    }
+
+    public boolean permitsNativeImpact(Entity entity) {
+        return linkedEvents.mayImpact(entity);
+    }
+
+    public void observeNativeImpact(Entity entity) {
+        linkedEvents.recordImpact(entity);
+    }
+
     private void tick(WorldServer world) {
+        linkedEvents.tick(world);
         if (world.provider.getDimension() == 0 && world.getTotalWorldTime() % 100 == 0) {
             FactionCore core = FactionCore.INSTANCE;
             SimulationRuntime runtime = core == null ? null : core.getSimulation();
@@ -1021,7 +1094,7 @@ public final class JsonEventScheduler {
                 finiteDouble(object, "z"));
     }
 
-    private static void requireOnlyKeys(JsonObject object, String... keys) {
+    static void requireOnlyKeys(JsonObject object, String... keys) {
         Set<String> allowed = new HashSet<String>(Arrays.asList(keys));
         for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
             if (!allowed.contains(entry.getKey())) {
@@ -1038,7 +1111,7 @@ public final class JsonEventScheduler {
         return element.getAsJsonObject();
     }
 
-    private static JsonArray requiredArray(JsonObject object, String name) {
+    static JsonArray requiredArray(JsonObject object, String name) {
         JsonArray array = optionalArray(object, name);
         if (array == null) {
             throw new IllegalArgumentException(name + " must be an array.");
@@ -1057,7 +1130,7 @@ public final class JsonEventScheduler {
         return element.getAsJsonArray();
     }
 
-    private static String requiredString(JsonObject object, String name) {
+    static String requiredString(JsonObject object, String name) {
         JsonElement element = object.get(name);
         if (element == null || !element.isJsonPrimitive()
                 || !element.getAsJsonPrimitive().isString()) {
@@ -1070,11 +1143,11 @@ public final class JsonEventScheduler {
         return value;
     }
 
-    private static String optionalString(JsonObject object, String name) {
+    static String optionalString(JsonObject object, String name) {
         return object.has(name) ? requiredString(object, name) : null;
     }
 
-    private static boolean requiredBoolean(JsonObject object, String name) {
+    static boolean requiredBoolean(JsonObject object, String name) {
         JsonElement element = object.get(name);
         if (element == null || !element.isJsonPrimitive()
                 || !element.getAsJsonPrimitive().isBoolean()) {
@@ -1083,7 +1156,7 @@ public final class JsonEventScheduler {
         return element.getAsBoolean();
     }
 
-    private static int requiredInt(JsonObject object, String name) {
+    static int requiredInt(JsonObject object, String name) {
         JsonElement element = object.get(name);
         if (element == null || !element.isJsonPrimitive()
                 || !element.getAsJsonPrimitive().isNumber()) {
@@ -1097,7 +1170,7 @@ public final class JsonEventScheduler {
         return (int) value;
     }
 
-    private static int boundedInt(JsonObject object, String name, int min, int max) {
+    static int boundedInt(JsonObject object, String name, int min, int max) {
         int value = requiredInt(object, name);
         if (value < min || value > max) {
             throw new IllegalArgumentException(name + " must be in range " + min + ".." + max + ".");

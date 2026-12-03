@@ -39,6 +39,10 @@ public final class FactionExperienceLedger {
     }
 
     public FactionExperienceLedger observeDamage(UUID receipt, long now) {
+        return observeVerified(receipt, now);
+    }
+
+    public FactionExperienceLedger observeVerified(UUID receipt, long now) {
         if (now < 0 || !observations.isEmpty() && now < observations.get(observations.size() - 1).tick
                 || observations.stream().anyMatch(row -> row.receipt.equals(receipt))) return this;
         List<Damage> next = new ArrayList<>(observations);

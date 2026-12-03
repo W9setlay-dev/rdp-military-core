@@ -1,5 +1,31 @@
 # Persistent faction confrontation implementation state
 
+## Linked events and bounded formal war
+
+Version 3 event templates can chain existing actions and branch on verified
+outcomes or unavailable steps. The simulation saves the dispatch identity,
+site stock reservation, and step receipts. Restart can resume queued work and
+reconcile an ambiguous dispatch. Successful events update a bounded faction
+experience weight that ranks later eligible templates. See
+[the linked event guide](../LINKED_EVENTS.md) for configuration and commands.
+
+The shared player engagement check holds during a pending formal warning,
+ceasefire, and truce. Guards, McHeli crew, and WarTech defense checks use the
+current conflict state. Configured formal war operating areas extend a site's
+engagement area while respecting other factions' claims.
+
+The Java 8 full-pack build passed 224 tests and reobfuscation. A disposable
+Cleanroom fixture recovered a queued step on cold restart. Instrumented
+HBMCE and WarTech native callbacks then completed a two-step run, with one
+site-stock charge for each step. The unassisted HBMCE flight trial stopped
+awaiting its native outcome when the fixture timed out. Runtime logs are
+under `build/release-evidence/linked-events-disposable/`.
+
+Linked receipts for assigned WarTech MLRS, mobile artillery, and UAVs, HBMCE
+radar and ABM outcomes, shared support orders, and broader learning signals
+remain open. The native HBMCE pad path, ordinary-player multiplayer, and
+representative full-pack performance still require runtime acceptance.
+
 ## Autonomous player conflict candidate
 
 On `codex/rdp-military-core-release`, player conflict records are now keyed by

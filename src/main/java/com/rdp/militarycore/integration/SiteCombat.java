@@ -10,6 +10,7 @@ import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.world.WorldServer;
+import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.common.util.FakePlayer;
 
 final class SiteCombat {
@@ -21,14 +22,37 @@ final class SiteCombat {
     }
 
     static boolean frontlineTarget(FactionCore core, WorldServer world, SimulationData.Site site, Entity target) {
-        if (target instanceof EntityPlayer) return true; // The caller has already verified player hostility.
+        if (target instanceof EntityPlayer) return permitsPlayerEngagement(core, world, site, target);
         SimulationRuntime runtime = core.getSimulation();
         return runtime.checkpointChallenger(world, site.id, target) || playerIncursion(core, world, site);
     }
 
     private static boolean playerIncursion(FactionCore core, WorldServer world, SimulationData.Site site) {
-        return world.playerEntities.stream().anyMatch(player -> player.isEntityAlive()
-                && site.bounds.contains(player.getPosition()) && hostile(core, core.getSimulation().data(), site.owner, player));
+        return world.playerEntities.stream().anyMatch(player -> permitsPlayerEngagement(core, world, site, player));
+    }
+
+    static boolean permitsPlayerEngagement(FactionCore core, WorldServer world, SimulationData.Site site, Entity player) {
+        SimulationData data = core.getSimulation().data();
+        if (player.world != world || player.dimension != site.bounds.dimension
+                || !player.isEntityAlive() || !data.canUseSite(site.id)
+                || !hostile(core, data, site.owner, player)) return false;
+        return withinOperatingArea(core, data, site, player.getUniqueID(), player.getPosition());
+    }
+
+    static boolean withinOperatingArea(FactionCore core, SimulationData data, SimulationData.Site site,
+                                       java.util.UUID player, BlockPos position) {
+        if (site.bounds.contains(position)) return true;
+        V3Profile profile = core.getV3Profile();
+        if (profile == null || data.playerConflict(player, site.owner).status != Conflict.WAR) return false;
+        SimulationData.Site territorialOwner = data.findSite(site.bounds.dimension, position);
+        if (territorialOwner != null && !territorialOwner.owner.equals(site.owner)) return false;
+        int radius = profile.sites.warOperatingRadiusBlocks;
+        return radius > 0 && position.getX() >= site.bounds.min.getX() - radius
+                && position.getX() <= site.bounds.max.getX() + radius
+                && position.getZ() >= site.bounds.min.getZ() - radius
+                && position.getZ() <= site.bounds.max.getZ() + radius
+                && position.getY() >= site.bounds.min.getY() - radius
+                && position.getY() <= site.bounds.max.getY() + radius;
     }
 
     static boolean hostile(FactionCore core, SimulationData data, String owner, Entity target) {
@@ -44,8 +68,9 @@ final class SiteCombat {
             boolean standingHostile = profile != null && profile.sites.escalationFor(
                     data.getStanding(player.getUniqueID(), owner).reputation).ordinal()
                     >= V3Profile.PlayerEscalation.HOSTILE.ordinal();
-            return permitsPlayerConflict(FactionIds.RDUC.equals(owner),
-                    data.playerConflict(player.getUniqueID(), owner).status, relation, standingHostile);
+            SimulationData.ConflictRecord conflict = data.playerConflict(player.getUniqueID(), owner);
+            return conflict.warningEnds == 0
+                    && permitsPlayerConflict(FactionIds.RDUC.equals(owner), conflict.status, relation, standingHostile);
         }
         String affiliation = SiteOperations.faction(core, target);
         return affiliation != null && !"rdp:civilian_settlements".equals(affiliation)

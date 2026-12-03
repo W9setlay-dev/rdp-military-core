@@ -24,6 +24,8 @@ public final class HbmMissileDefense {
     public static final String INTERCEPTOR = "com.hbm.entity.missile.EntityMissileAntiBallistic";
     public static final String SHA256 = "43b0a3f71e58cca548d3ff1aa01faf45ad2eaa5477adfcaa9d161300b589266d";
     private static final ResourceLocation ROUND = new ResourceLocation("hbm", "missile_anti_ballistic");
+    private static final ResourceLocation GENERIC_ROUND = new ResourceLocation("hbm", "missile_generic");
+    private static final String GENERIC_MISSILE = "com.hbm.entity.missile.EntityMissileTier1$EntityMissileGeneric";
     private static final String ENGAGEMENT = "RdpHbmDefense";
     private static final String ORIGIN = "RdpHbmMissileOrigin";
     private static final String RADAR = "com.hbm.tileentity.machine.TileEntityMachineRadarNT";
@@ -186,10 +188,37 @@ public final class HbmMissileDefense {
         return core == null || core.getSimulation() == null ? null : core.getSimulation().registeredSites();
     }
 
+    public static boolean genericPadReady(TileEntity pad) {
+        if (pad == null || pad.isInvalid() || !verified() || !Archive.PAD.isInstance(pad)) return false;
+        try {
+            return GENERIC_ROUND.equals(loadedRound(pad).getItem().getRegistryName())
+                    && Boolean.TRUE.equals(Archive.PAD.getMethod("canLaunch").invoke(pad));
+        } catch (ReflectiveOperationException unavailable) {
+            return false;
+        }
+    }
+
+    public static boolean launchGeneric(TileEntity pad, BlockPos destination,
+                                        java.util.function.Consumer<Entity> prepare) throws ReflectiveOperationException {
+        if (!genericPadReady(pad) || !(pad.getWorld() instanceof WorldServer)) return false;
+        Entity missile = (Entity) Archive.PAD.getMethod("instantiateMissile", int.class, int.class)
+                .invoke(pad, destination.getX(), destination.getZ());
+        if (missile == null || !GENERIC_MISSILE.equals(missile.getClass().getName())) return false;
+        int before = loadedRound(pad).getCount();
+        prepare.accept(missile);
+        Archive.PAD.getMethod("finalizeLaunch", Entity.class).invoke(pad, missile);
+        return ((WorldServer) pad.getWorld()).getEntityFromUuid(missile.getUniqueID()) == missile
+                && loadedRound(pad).getCount() == before - 1;
+    }
+
+    private static net.minecraft.item.ItemStack loadedRound(TileEntity pad) throws ReflectiveOperationException {
+        IItemHandler inventory = (IItemHandler) pad.getClass().getField("inventory").get(pad);
+        return inventory.getStackInSlot(0);
+    }
+
     private static boolean hasInterceptor(TileEntity pad) {
         try {
-            IItemHandler inventory = (IItemHandler) pad.getClass().getField("inventory").get(pad);
-            return ROUND.equals(inventory.getStackInSlot(0).getItem().getRegistryName());
+            return ROUND.equals(loadedRound(pad).getItem().getRegistryName());
         } catch (ReflectiveOperationException unavailable) {
             return false;
         }

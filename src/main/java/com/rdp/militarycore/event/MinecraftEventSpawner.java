@@ -22,6 +22,15 @@ import java.util.UUID;
 public final class MinecraftEventSpawner {
     public static final String SITE_STRIKE_OPERATION_TAG = "RdpSiteStrikeOperation";
     public static final String SITE_STRIKE_SITE_TAG = "RdpSiteStrikeSite";
+    private final java.util.function.Consumer<Entity> prepareEntity;
+
+    public MinecraftEventSpawner() {
+        this(entity -> { });
+    }
+
+    MinecraftEventSpawner(java.util.function.Consumer<Entity> prepareEntity) {
+        this.prepareEntity = prepareEntity;
+    }
 
     public List<Entity> spawn(WorldServer world, ScheduledEventDefinition event,
                               TargetSelector.Target target) throws EventSpawnException {
@@ -259,6 +268,7 @@ public final class MinecraftEventSpawner {
         List<Entity> spawned = new ArrayList<Entity>();
         try {
             for (Entity node : nodes) {
+                prepareEntity.accept(node);
                 if (!world.spawnEntity(node)) {
                     throw new EventSpawnException("WarTech rejected an air-defense network node.");
                 }
@@ -384,9 +394,10 @@ public final class MinecraftEventSpawner {
         }
     }
 
-    private static List<Entity> spawnEntities(WorldServer world, Entity entity)
+    private List<Entity> spawnEntities(WorldServer world, Entity entity)
             throws EventSpawnException {
         try {
+            prepareEntity.accept(entity);
             if (!world.spawnEntity(entity)) {
                 throw new EventSpawnException("The server rejected the scheduled event entity.");
             }

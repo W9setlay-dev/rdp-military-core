@@ -522,14 +522,15 @@ final class SiteOperations {
     }
 
     boolean hostile(String owner, Entity target) {
-        if (target instanceof EntityPlayer && (((EntityPlayer) target).isSpectator()
-                || ((EntityPlayer) target).capabilities.isCreativeMode)) return false;
         FactionCore core = FactionCore.INSTANCE;
         if (core == null) return false;
-        String id = faction(core, target);
-        if (id == null && target.getControllingPassenger() != null) {
-            id = faction(core, target.getControllingPassenger());
+        Entity controller = target.getControllingPassenger();
+        if (target instanceof EntityPlayer || controller instanceof EntityPlayer) {
+            Entity player = target instanceof EntityPlayer ? target : controller;
+            return runtime.isLoaded() && SiteCombat.hostile(core, runtime.data(), owner, player);
         }
+        String id = faction(core, target);
+        if (id == null && controller != null) id = faction(core, controller);
         if (id == null) id = SiteDeployment.Vehicle.team(target);
         return id != null && id.matches("rdp:[a-z][a-z0-9_]{0,47}") && core.areHostile(owner, id);
     }
