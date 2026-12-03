@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "lab-chaos-observation-action",
+  "enabled": false,
+  "triggerPhase": "military:linked-only",
+  "dimension": 0,
+  "delayTicks": 20,
+  "durationTicks": 0,
+  "spawnType": "WARTECH_UAV",
+  "variant": "MQ9",
+  "faction": "rdp:chaos_insurgency",
+  "spawnOrigin": { "x": 0, "y": 64, "z": 0 },
+  "target": { "mode": "SHARED_COORDINATES", "coordinates": { "x": 0, "y": 64, "z": 0 } }
+}

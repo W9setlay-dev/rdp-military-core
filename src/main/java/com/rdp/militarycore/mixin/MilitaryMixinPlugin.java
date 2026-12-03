@@ -90,6 +90,12 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".MixinWarTechSiteStrikeImpact")) {
             return hasNativeMethod(targetClassName, "moveToWithImpact", "(DDD)Z");
         }
+        if (mixinClassName.endsWith(".MixinWarTechLinkedMlrs")) {
+            return hasNativeMethod(targetClassName, "beginSalvo", "(Lnet/minecraft/entity/player/EntityPlayer;I)Z")
+                    && hasNativeMethod(targetClassName, "writeTarget", "(IIIII)V")
+                    && hasNativeMethod(targetClassName, "cancelQueue", "()V")
+                    && hasNativeMethod(targetClassName, "tickQueue", "()V");
+        }
         if (mixinClassName.endsWith(".MixinWarTechParkedVehicle")) {
             return hasNativeMethod(targetClassName, "canManage", "(Lnet/minecraft/entity/player/EntityPlayer;)Z");
         }

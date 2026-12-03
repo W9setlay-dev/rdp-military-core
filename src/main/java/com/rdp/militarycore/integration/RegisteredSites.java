@@ -228,6 +228,29 @@ public final class RegisteredSites {
         return deployment.fireAssignedArtillery(world, faction, variant, target, requiredSite);
     }
 
+    public Entity findAssignedMlrs(WorldServer world, SimulationData.Site site, String variant, BlockPos target)
+            throws ReflectiveOperationException {
+        return deployment.findAssignedMlrs(world, site, variant, target);
+    }
+
+    public SimulationData.Site nearestEventSite(WorldServer world, String faction, Vec3d target) {
+        BlockPos contact = new BlockPos(target);
+        return runtime.data().getSites().stream().filter(site -> site.owner.equals(faction)
+                        && site.bounds.dimension == world.provider.getDimension() && runtime.data().canUseSite(site.id)
+                        && world.isBlockLoaded(airDefenseSiteOrigin(site.bounds), false))
+                .filter(site -> airDefenseSiteOrigin(site.bounds).distanceSq(contact) <= 128D * 128D)
+                .min(java.util.Comparator.comparingDouble((SimulationData.Site site) ->
+                        airDefenseSiteOrigin(site.bounds).distanceSq(contact)).thenComparing(site -> site.id))
+                .orElse(null);
+    }
+
+    public BlockPos eventReconOrigin(WorldServer world, SimulationData.Site site) {
+        BlockPos center = airDefenseSiteOrigin(site.bounds);
+        if (!world.isBlockLoaded(center, false)) return null;
+        BlockPos air = world.getHeight(center);
+        return air.getY() < world.getHeight() && world.getWorldBorder().contains(air) ? air : null;
+    }
+
     public boolean permitsPlayerIncidentResponse(WorldServer world, PlayerIncident incident) {
         if (!runtime.belongsToServer(world) || !runtime.isLoaded() || runtime.data().requiresMigration()
                 || runtime.data().getReadError() != null || incident == null || incident.position == null
@@ -919,10 +942,12 @@ public final class RegisteredSites {
             net.minecraft.util.math.AxisAlignedBB area = player.getEntityBoundingBox().grow(16D, 8D, 16D);
             for (net.minecraft.entity.EntityLiving defender : world.getEntitiesWithinAABB(
                     net.minecraft.entity.EntityLiving.class, area, entity -> entity != null
-                            && entity.isEntityAlive() && entity.getAttackTarget() == null && isCustomNpc(entity))) {
+                            && entity.isEntityAlive() && entity.getAttackTarget() == null
+                            && (isCustomNpc(entity) || entity.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE)))) {
                 SimulationData.Asset asset = runtime.activeAsset(defender);
                 if (asset == null || !("guard".equals(asset.role) || "infantry".equals(asset.role))
-                        || !runtime.isVerifiedCustomNpc(defender) || !defender.canEntityBeSeen(player)) continue;
+                        || isCustomNpc(defender) && !runtime.isVerifiedCustomNpc(defender)
+                        || !defender.canEntityBeSeen(player)) continue;
                 if (permitsTroopTarget(defender, player)) defender.setAttackTarget(player);
             }
         }

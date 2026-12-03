@@ -125,6 +125,29 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void unavailableLauncherRefundsOnceAndPersistsItsFallback() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        EventExecution event = new EventExecution(contract, "fallback-test", String.format("%064d", 1),
+                data.getSite(site).owner, 0, null, null, 0, 2, 500, 2, "launcher");
+        assertTrue(data.scheduleEvent(event));
+        int before = data.getSite(site).stock;
+        EventExecution reserved = data.reserveEventDispatch(event, 1, site, 3);
+        assertNotNull(reserved);
+        assertTrue(data.declineEventDispatch(reserved, "observe", 15));
+        assertFalse(data.declineEventDispatch(reserved, "observe", 15));
+        SimulationData restored = open();
+        assertTrue(restored.hasEventExecutionFrom(contract));
+        assertEquals(before, restored.getSite(site).stock);
+        EventExecution queued = restored.getEventExecution(event.id);
+        assertEquals(EventExecution.Phase.QUEUED, queued.phase);
+        assertEquals("observe", queued.step);
+        assertEquals(15, queued.dueAt);
+        assertEquals("native_launcher_declined", queued.previousSteps.get(0).outcome);
+        assertEquals(1, restored.activeEventExecutions().size());
+    }
+
+    @Test
     public void readinessReportsLegacyResourceLabelsWithoutQueryingTheLedger() throws Exception {
         SimulationData data = open();
         SimulationData.Site factory = site(site, 0);

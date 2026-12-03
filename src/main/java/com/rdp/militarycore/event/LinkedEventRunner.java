@@ -28,6 +28,7 @@ import java.util.UUID;
 /** Advances template cursors on the server thread. Native dispatch follows an acknowledged save. */
 final class LinkedEventRunner {
     static final String EXECUTION_TAG = "RdpEventExecution";
+    static final String RECON_COMPLETED_TAG = "RdpEventReconCompleted";
     private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-events");
     private static final int MAX_PENDING = 128;
     private final Map<UUID, EventExecution> incoming = new LinkedHashMap<>();
@@ -54,27 +55,72 @@ final class LinkedEventRunner {
                 && !runtime.data().requiresMigration() && runtime.data().getReadError() == null ? runtime : null;
     }
 
-    void offer(EventTemplate.Trigger trigger, String value, UUID source, WorldServer world,
+    boolean offer(EventTemplate.Trigger trigger, String value, UUID source, WorldServer world,
                String faction, BlockPos contact, UUID player, long observedAt) {
         SimulationRuntime runtime = runtime(world);
-        if (runtime == null || observedAt < 0) return;
+        if (runtime == null || observedAt < 0) return false;
         long now = now(world);
+        boolean claimsSource = false;
+        EventTemplate selected = null;
         for (EventTemplate template : templates.values()) {
             if (!template.enabled || template.trigger != trigger
                     || !java.util.Objects.equals(template.value, value)
                     || world.provider.getDimension() != template.dimension
                     || (faction != null && !template.faction.equals(faction))
-                    || incoming.size() >= MAX_PENDING) continue;
-            long deadline = observedAt + template.timeoutTicks;
-            if (now >= deadline || runtime.data().getEventExecution(EventExecution.identity(template.id, source)) != null) {
+                    || template.maximumReputation != null && (player == null
+                        || runtime.data().getStanding(player, template.faction).reputation
+                            > template.maximumReputation)) continue;
+            claimsSource = true;
+            if (trigger == EventTemplate.Trigger.PLAYER_INCIDENT || trigger == EventTemplate.Trigger.FACTION_RECON) {
+                if (selected == null || runtime.data().eventExperienceWeight(template.faction, template.id, now)
+                        > runtime.data().eventExperienceWeight(selected.faction, selected.id, now)) selected = template;
                 continue;
             }
-            long revision = player == null ? 0L : runtime.data().playerConflict(player, template.faction).revision;
-            EventExecution execution = new EventExecution(source, template.id, template.revision, template.faction,
-                    template.dimension, contact, player, revision, observedAt, deadline,
-                    observedAt + template.first().action.getDelayTicks(), template.first().id);
-            incoming.putIfAbsent(execution.id, execution);
+            enqueue(runtime, template, source, contact, player, observedAt, now);
         }
+        if (selected != null && !runtime.data().hasEventExecutionFrom(source)
+                && incoming.values().stream().noneMatch(event -> event.source.equals(source))) {
+            enqueue(runtime, selected, source, contact, player, observedAt, now);
+        }
+        return claimsSource;
+    }
+
+    private void enqueue(SimulationRuntime runtime, EventTemplate template, UUID source, BlockPos contact,
+                         UUID player, long observedAt, long now) {
+            if (incoming.size() >= MAX_PENDING || player != null && runtime.data().getPlayerResponse(source) != null) return;
+        long deadline = observedAt + template.timeoutTicks;
+        if (now >= deadline || runtime.data().getEventExecution(EventExecution.identity(template.id, source)) != null) return;
+        long revision = player == null ? 0L : runtime.data().playerConflict(player, template.faction).revision;
+        EventExecution execution = new EventExecution(source, template.id, template.revision, template.faction,
+                template.dimension, contact, player, revision, observedAt, deadline,
+                observedAt + template.first().action.getDelayTicks(), template.first().id);
+        incoming.putIfAbsent(execution.id, execution);
+    }
+
+    boolean permitsAssignedLaunch(Entity launcher, UUID id, BlockPos target) {
+        if (!(launcher.world instanceof WorldServer) || launcher.isBeingRidden() || launcher.isDead) return false;
+        WorldServer world = (WorldServer) launcher.world;
+        SimulationRuntime runtime = runtime(world);
+        EventExecution event = runtime == null ? null : runtime.data().getEventExecution(id);
+        EventTemplate template = event == null ? null : templates.get(event.template);
+        EventTemplate.Step step = template == null ? null : template.steps.get(event.step);
+        if (step == null || !template.enabled || !template.revision.equals(event.revision)
+                || step.action.getSpawnType() != EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                || (event.phase != EventExecution.Phase.OBSERVING && event.phase != EventExecution.Phase.DISPATCHING)
+                || now(world) >= event.deadline || !loaded(world, target)
+                || !stillAuthorized(runtime, world, event) || protectedImpact(runtime, world, event, target)) return false;
+        SimulationData.Asset asset = runtime.activeAsset(launcher);
+        SimulationData.Site site = runtime.data().getSite(event.supplySite);
+        return asset != null && site != null && event.faction.equals(asset.owner)
+                && site.id.equals(asset.siteId) && site.bounds.contains(launcher.getPosition());
+    }
+
+    boolean identifyAssignedShot(Entity shot, Entity launcher, UUID id, BlockPos target) {
+        if (!permitsAssignedLaunch(launcher, id, target)) return false;
+        EventExecution event = runtime((WorldServer) launcher.world).data().getEventExecution(id);
+        shot.setUniqueId(event.nativeId(0));
+        shot.getEntityData().setUniqueId(EXECUTION_TAG, id);
+        return true;
     }
 
     boolean mayImpact(Entity entity) {
@@ -160,13 +206,19 @@ final class LinkedEventRunner {
                             });
                     return;
                 }
-            } else if (step.outcome() == EventTemplate.Outcome.DEPLOYED
-                    && FactionCore.INSTANCE.getNetworkRegistry(world).getNetwork(event.id) != null) {
+            } else if (event.phase == EventExecution.Phase.OBSERVING
+                    || event.phase == EventExecution.Phase.DISPATCHING) {
+                if (step.action.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK
+                        && FactionCore.INSTANCE.getNetworkRegistry(world).getNetwork(event.nativeId(0)) == null
+                        && FactionCore.INSTANCE.getNetworkRegistry(world).getNetwork(event.id) == null) continue;
                 for (int index = 0; index < event.expectedReceipts; index++) {
                     UUID entity = event.nativeId(index);
                     Entity node = world.getEntityFromUuid(entity);
                     if (event.receipts.contains(entity) || node == null || node.isDead
                             || !event.id.equals(node.getEntityData().getUniqueId(EXECUTION_TAG))) continue;
+                    if (step.outcome() == EventTemplate.Outcome.RECON_ARRIVAL) {
+                        if (!node.getEntityData().getBoolean(RECON_COMPLETED_TAG)) continue;
+                    }
                     update(runtime, event, event.acceptReceipt(entity));
                     return;
                 }
@@ -221,25 +273,47 @@ final class LinkedEventRunner {
                           EventTemplate template, EventTemplate.Step step, long now) {
         ScheduledEventDefinition action = step.action;
         boolean hbm = action.getSpawnType() == EventSpawnType.HBM_MISSILE;
-        if (step.outcome() == EventTemplate.Outcome.UNAVAILABLE || step.entityCount() > 16
+        boolean mlrs = action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT;
+        if (step.entityCount() > 16
                 || !(hbm ? HbmMissileDefense.verified() : WarTechProvider.verified())) {
             advance(runtime, world, event, template, step, false, "native_capability_unavailable", now);
             return;
         }
-        if (event.player != null && step.outcome() == EventTemplate.Outcome.IMPACT && !step.ownedHbmPad) {
+        if (event.player != null && step.outcome() == EventTemplate.Outcome.IMPACT && !step.ownedHbmPad && !mlrs) {
             advance(runtime, world, event, template, step, false, "owned_launch_reservation_unavailable", now);
             return;
         }
-        TargetSelector.Target target = event.player != null && step.ownedHbmPad
-                ? TargetSelector.Target.coordinates(new Vec3d(event.contact))
+        TargetSelector.Target target = (event.player != null || template.trigger == EventTemplate.Trigger.FACTION_RECON
+                || template.trigger == EventTemplate.Trigger.HBM_INTERCEPTION)
+                && event.contact != null
+                ? TargetSelector.Target.coordinates(new Vec3d(event.contact.getX() + 0.5, event.contact.getY(),
+                        event.contact.getZ() + 0.5))
                 : TargetSelector.select(new MinecraftTargetWorld(world), action.getTargetQuery());
         if (target == null) return;
         Vec3d origin = action.getSpawnOrigin();
+        PlayerIncident incident = event.player == null ? null : runtime.data().getPlayerIncident(event.source);
+        SimulationData.Site home = null;
+        if (step.siteOrigin) {
+            home = incident == null
+                    ? runtime.registeredSites().nearestEventSite(world, event.faction, target.getPosition())
+                    : runtime.data().getSite(incident.site);
+            if (home == null) {
+                advance(runtime, world, event, template, step, false, "site_unavailable", now);
+                return;
+            }
+            BlockPos position = step.ownedHbmPad ? HbmMissileDefense.findGenericPad(world, home)
+                    : runtime.registeredSites().eventReconOrigin(world, home);
+            if (position == null) {
+                advance(runtime, world, event, template, step, false, "native_origin_unavailable", now);
+                return;
+            }
+            origin = new Vec3d(position.getX() + 0.5, position.getY(), position.getZ() + 0.5);
+        }
         if (action.getSpawnOriginMode() == ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE) {
             origin = runtime.registeredSites().resolveAirDefenseNetworkOrigin(world, target.getPosition(), event.faction);
             if (origin == null) return;
         }
-        if (!loaded(world, new BlockPos(origin)) || !loaded(world, new BlockPos(target.getPosition()))) return;
+        if ((!mlrs && !loaded(world, new BlockPos(origin))) || !loaded(world, new BlockPos(target.getPosition()))) return;
         if (target.getEntityId() != null && world.getEntityFromUuid(target.getEntityId()) instanceof EntityPlayer) {
             advance(runtime, world, event, template, step, false, "player_target_requires_incident_reservation", now);
             return;
@@ -249,8 +323,8 @@ final class LinkedEventRunner {
             advance(runtime, world, event, template, step, false, "protected_target", now);
             return;
         }
-        SimulationData.Site supply = runtime.data().findSite(event.dimension, new BlockPos(origin));
-        PlayerIncident incident = event.player == null ? null : runtime.data().getPlayerIncident(event.source);
+        SimulationData.Site supply = home != null ? home : mlrs && incident != null ? runtime.data().getSite(incident.site)
+                : runtime.data().findSite(event.dimension, new BlockPos(origin));
         if (supply == null || !supply.owner.equals(event.faction) || !runtime.data().canUseSite(supply.id)
                 || supply.stock < step.stockCost || incident != null && !incident.site.equals(supply.id)) {
             advance(runtime, world, event, template, step, false, "site_stock_unavailable", now);
@@ -260,7 +334,19 @@ final class LinkedEventRunner {
             advance(runtime, world, event, template, step, false, "native_pad_unavailable", now);
             return;
         }
-        Vec3d launch = origin;
+        Entity launcher;
+        try {
+            launcher = mlrs ? runtime.registeredSites().findAssignedMlrs(world, supply, action.getVariant(), destination) : null;
+        } catch (ReflectiveOperationException | LinkageError incompatible) {
+            logFailure(event.id, incompatible);
+            advance(runtime, world, event, template, step, false, "native_launcher_unavailable", now);
+            return;
+        }
+        if (mlrs && launcher == null) {
+            advance(runtime, world, event, template, step, false, "native_launcher_unavailable", now);
+            return;
+        }
+        Vec3d launch = launcher == null ? origin : launcher.getPositionVector();
         runtime.submit(() -> runtime.data().reserveEventDispatch(event, step.entityCount(), supply.id, step.stockCost))
                 .whenComplete((fenced, failure) -> {
             logFailure(event.id, failure);
@@ -276,8 +362,31 @@ final class LinkedEventRunner {
                         .whenComplete((changed, cancelFailure) -> logFailure(event.id, cancelFailure));
                 return;
             }
-            launch(runtime, world, fenced, step, target, launch);
+            if (launcher == null) {
+                launch(runtime, world, fenced, step, target, launch);
+                return;
+            }
+            try {
+                if (runtime.registeredSites().findAssignedMlrs(world, supply, action.getVariant(), destination) == launcher
+                        && ((WarTechProvider.LinkedMlrs) launcher).rdpQueueLinkedShot(destination, fenced.id)) {
+                    update(runtime, fenced, fenced.observe());
+                } else {
+                    refundUnavailable(runtime, world, fenced, template, step);
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError interrupted) {
+                logFailure(event.id, interrupted);
+                close(runtime, fenced, EventExecution.Phase.RECONCILE_NEEDED, "native_dispatch_interrupted");
+            }
         });
+    }
+
+    private void refundUnavailable(SimulationRuntime runtime, WorldServer world, EventExecution fenced,
+                                   EventTemplate template, EventTemplate.Step step) {
+        long now = now(world);
+        long due = step.onUnavailable == null ? now
+                : now + template.steps.get(step.onUnavailable).action.getDelayTicks();
+        runtime.submit(() -> runtime.data().declineEventDispatch(fenced, step.onUnavailable, due))
+                .whenComplete((changed, failure) -> logFailure(fenced.id, failure));
     }
 
     private void launch(SimulationRuntime runtime, WorldServer world, EventExecution execution,
@@ -299,8 +408,8 @@ final class LinkedEventRunner {
                 new MinecraftEventSpawner(prepare).spawn(world, step.action, target, origin);
             }
             if (spawned.size() != execution.expectedReceipts) throw new EventSpawnException("Incomplete native deployment");
-            if (step.outcome() == EventTemplate.Outcome.DEPLOYED) {
-                FactionCore.INSTANCE.getNetworkRegistry(world).registerNetwork(world, execution.id, execution.faction,
+            if (step.action.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK) {
+                FactionCore.INSTANCE.getNetworkRegistry(world).registerNetwork(world, execution.nativeId(0), execution.faction,
                         step.action.getNetworkNodes(), step.action.getNetworkLinks(), spawned);
             }
             update(runtime, execution, execution.observe());
@@ -330,7 +439,9 @@ final class LinkedEventRunner {
                     && !player.isSpectator() && player.getPosition().distanceSq(destination) < 32D * 32D);
         }
         return site != null && (!FactionCore.INSTANCE.areHostile(event.faction, site.owner)
-                || site.owner.equals("rdp:civilian_settlements"));
+                || site.owner.equals("rdp:civilian_settlements"))
+                || world.playerEntities.stream().anyMatch(player -> player.isEntityAlive()
+                    && !player.isSpectator() && player.getPosition().distanceSq(destination) < 32D * 32D);
     }
 
     private static boolean stillAuthorized(SimulationRuntime runtime, WorldServer world, EventExecution event) {

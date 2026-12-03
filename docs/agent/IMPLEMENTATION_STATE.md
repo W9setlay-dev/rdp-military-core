@@ -1,5 +1,23 @@
 # Persistent faction confrontation implementation state
 
+## Lab faction integration candidate
+
+The Lab overlay adds incident and recon templates for RDUC and Chaos,
+with native MLRS, HBMCE pad and recon fallback for RDUC. Assignment requires
+an operational owned site, available stock and a loaded provider. The WarTech
+queue rechecks the order before launch and stamps the native projectile for
+impact. Native WarTech observation missions are credited on survey completion.
+An authorized HBMCE interception can trigger a subsequent observation mission.
+Existing site mappings are preserved when the four campaign rows are added.
+
+Java 8 ran 225 tests with zero failures, errors or skips and built the
+reobfuscated JAR. Reduced Cleanroom loaded the Lab event files, reloaded the
+profile, and reopened all four campaign sites with their physical markers.
+See `build/release-evidence/linked-events-disposable/reopen-console.log`.
+Native dispatch through final outcome for the new MLRS, observation,
+interception and pad branches, multiplayer and full-pack performance
+remain unverified by this run.
+
 ## Linked events and bounded formal war
 
 Version 3 event templates can chain existing actions and branch on verified

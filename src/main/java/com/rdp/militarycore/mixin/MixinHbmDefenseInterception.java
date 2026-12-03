@@ -47,6 +47,7 @@ public abstract class MixinHbmDefenseInterception {
         Entity interceptor = (Entity) (Object) this;
         Entity previous = HbmMissileDefense.beginExplosion(interceptor);
         try {
+            HbmMissileDefense.observeInterception(interceptor, tracking);
             original.call(world, thrower, x, y, z, strength, cloud, rubble, shrapnel);
         } finally {
             HbmMissileDefense.endExplosion(previous);

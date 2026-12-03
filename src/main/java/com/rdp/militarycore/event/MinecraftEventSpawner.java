@@ -23,13 +23,19 @@ public final class MinecraftEventSpawner {
     public static final String SITE_STRIKE_OPERATION_TAG = "RdpSiteStrikeOperation";
     public static final String SITE_STRIKE_SITE_TAG = "RdpSiteStrikeSite";
     private final java.util.function.Consumer<Entity> prepareEntity;
+    private final boolean linked;
 
     public MinecraftEventSpawner() {
-        this(entity -> { });
+        this(entity -> { }, false);
     }
 
     MinecraftEventSpawner(java.util.function.Consumer<Entity> prepareEntity) {
+        this(prepareEntity, true);
+    }
+
+    private MinecraftEventSpawner(java.util.function.Consumer<Entity> prepareEntity, boolean linked) {
         this.prepareEntity = prepareEntity;
+        this.linked = linked;
     }
 
     public List<Entity> spawn(WorldServer world, ScheduledEventDefinition event,
@@ -49,9 +55,9 @@ public final class MinecraftEventSpawner {
             case WARTECH_LOITERING_MUNITION:
                 return spawnWarTechLoiteringMunition(world, event, target);
             case WARTECH_MULTI_DRONE_STRIKE:
-                return spawnWarTechMultiDrone(world, event, target);
+                return spawnWarTechMultiDrone(world, event, target, event.getSpawnOrigin());
             case WARTECH_UAV:
-                return spawnWarTechUav(world, event, target);
+                return spawnWarTechUav(world, event, target, event.getSpawnOrigin());
             case WARTECH_AIR_DEFENSE_NETWORK:
                 return spawnWarTechNetwork(world, event, event.getSpawnOrigin());
             case HBM_MISSILE:
@@ -64,6 +70,13 @@ public final class MinecraftEventSpawner {
     public List<Entity> spawn(WorldServer world, ScheduledEventDefinition event,
                               TargetSelector.Target target, Vec3d spawnOrigin)
             throws EventSpawnException {
+        if (linked && event.getSpawnType() == EventSpawnType.WARTECH_UAV) {
+            return spawnWarTechRecon(world, event, target, spawnOrigin, 1);
+        }
+        if (linked && event.getSpawnType() == EventSpawnType.WARTECH_MULTI_DRONE_STRIKE) {
+            if ("MQ9".equals(event.getVariant())) return spawnWarTechRecon(world, event, target, spawnOrigin, 3);
+            return spawnWarTechMultiDrone(world, event, target, spawnOrigin);
+        }
         if (event.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK) {
             if (world == null || world.isRemote) {
                 throw new IllegalArgumentException("Event entities must be spawned on a server world.");
@@ -170,7 +183,7 @@ public final class MinecraftEventSpawner {
 
     private List<Entity> spawnWarTechMultiDrone(WorldServer world,
                                                  ScheduledEventDefinition event,
-                                                 TargetSelector.Target target)
+                                                 TargetSelector.Target target, Vec3d origin)
             throws EventSpawnException {
         String entityClass;
         int count;
@@ -189,7 +202,6 @@ public final class MinecraftEventSpawner {
         List<Entity> spawned = new ArrayList<Entity>();
         for (int index = 0; index < count; index++) {
             Entity drone = createWarTechEntity(entityClass, world);
-            Vec3d origin = event.getSpawnOrigin();
             setPosition(drone, new Vec3d(origin.x + (index % 3) * 4.0D,
                     origin.y + (index / 3) * 3.0D, origin.z + (index % 2) * 4.0D));
             setOwnerTeam(drone, event.getFactionId());
@@ -197,8 +209,7 @@ public final class MinecraftEventSpawner {
                     new Class<?>[]{double.class, double.class, double.class},
                     new Object[]{target.getPosition().x, target.getPosition().y,
                             target.getPosition().z});
-            invokeRequired(drone, "setArmed", new Class<?>[]{boolean.class},
-                    new Object[]{true});
+            invokeRequired(drone, "setArmed", new Class<?>[]{boolean.class}, new Object[]{true});
             spawned.addAll(spawnEntities(world, drone));
         }
         return spawned;
@@ -236,16 +247,35 @@ public final class MinecraftEventSpawner {
     }
 
     private List<Entity> spawnWarTechUav(WorldServer world, ScheduledEventDefinition event,
-                                          TargetSelector.Target target)
+                                          TargetSelector.Target target, Vec3d origin)
             throws EventSpawnException {
         Entity uav = createWarTechEntity(
                 "com.wartec.wartecmod.port.entity.LegacyEntityTypes$Mq9Drone", world);
-        setPosition(uav, event.getSpawnOrigin());
+        setPosition(uav, origin);
         setOwnerTeam(uav, event.getFactionId());
         invokeRequired(uav, "setGuidanceTarget",
                 new Class<?>[]{double.class, double.class, double.class},
                 new Object[]{target.getPosition().x, target.getPosition().y, target.getPosition().z});
         return spawnEntities(world, uav);
+    }
+
+    private List<Entity> spawnWarTechRecon(WorldServer world, ScheduledEventDefinition event,
+                                          TargetSelector.Target target, Vec3d origin, int count)
+            throws EventSpawnException {
+        List<Entity> deployed = new ArrayList<>();
+        for (int index = 0; index < count; index++) {
+            Entity drone = createWarTechEntity("com.wartec.wartecmod.port.entity.EntityCustomUav", world);
+            setPosition(drone, new Vec3d(origin.x + index * 4D, origin.y, origin.z));
+            try {
+                WarTechProvider.configureRecon(drone, new BlockPos(target.getPosition()), event.getFactionId());
+                if (!isClearSiteLaunch(world, drone)) throw new EventSpawnException("WarTech recon launch obstructed");
+                deployed.addAll(spawnEntities(world, drone));
+                if (!WarTechProvider.launchRecon(drone)) throw new EventSpawnException("WarTech declined recon takeoff");
+            } catch (ReflectiveOperationException unavailable) {
+                throw new EventSpawnException("WarTech reconnaissance API unavailable", unavailable);
+            }
+        }
+        return deployed;
     }
 
     private List<Entity> spawnWarTechNetwork(WorldServer world, ScheduledEventDefinition event,

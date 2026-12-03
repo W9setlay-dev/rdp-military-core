@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 3,
+  "id": "lab-rduc-interception",
+  "enabled": true,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "HBM_INTERCEPTION",
+  "timeoutTicks": 2400,
+  "steps": [
+    { "id": "observe", "action": "lab-rduc-observation-action", "siteOrigin": true }
+  ]
+}

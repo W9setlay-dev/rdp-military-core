@@ -14,8 +14,8 @@ import java.util.Map;
 import java.util.Set;
 
 final class EventTemplate {
-    enum Trigger { PHASE, PLAYER_INCIDENT, FACTION_RECON, MISSION_COMPLETED, NATIVE_OUTCOME }
-    enum Outcome { IMPACT, DEPLOYED, UNAVAILABLE }
+    enum Trigger { PHASE, PLAYER_INCIDENT, FACTION_RECON, MISSION_COMPLETED, NATIVE_OUTCOME, HBM_INTERCEPTION }
+    enum Outcome { IMPACT, DEPLOYED, RECON_ARRIVAL }
 
     final String id;
     final String revision;
@@ -25,10 +25,11 @@ final class EventTemplate {
     final Trigger trigger;
     final String value;
     final int timeoutTicks;
+    final Integer maximumReputation;
     final Map<String, Step> steps;
 
     private EventTemplate(String id, String revision, boolean enabled, String faction, int dimension,
-                          Trigger trigger, String value, int timeoutTicks, Map<String, Step> steps) {
+                          Trigger trigger, String value, int timeoutTicks, Integer maximumReputation, Map<String, Step> steps) {
         this.id = id;
         this.revision = revision;
         this.enabled = enabled;
@@ -37,6 +38,7 @@ final class EventTemplate {
         this.trigger = trigger;
         this.value = value;
         this.timeoutTicks = timeoutTicks;
+        this.maximumReputation = maximumReputation;
         this.steps = Collections.unmodifiableMap(steps);
     }
 
@@ -47,18 +49,24 @@ final class EventTemplate {
     static EventTemplate parse(JsonObject root, Map<String, ScheduledEventDefinition> actions,
                                Map<String, String> actionRevisions) {
         JsonEventScheduler.requireOnlyKeys(root, "schemaVersion", "id", "enabled", "faction", "dimension",
-                "trigger", "value", "timeoutTicks", "steps");
+                "trigger", "value", "timeoutTicks", "maximumReputation", "steps");
         String id = key(root, "id");
         String faction = FactionIds.requireValid(JsonEventScheduler.requiredString(root, "faction"));
         int dimension = JsonEventScheduler.requiredInt(root, "dimension");
         boolean enabled = JsonEventScheduler.requiredBoolean(root, "enabled");
         Trigger trigger = Trigger.valueOf(JsonEventScheduler.requiredString(root, "trigger"));
         String value = JsonEventScheduler.optionalString(root, "value");
-        boolean usesValue = trigger != Trigger.FACTION_RECON && trigger != Trigger.PLAYER_INCIDENT;
+        boolean usesValue = trigger != Trigger.FACTION_RECON && trigger != Trigger.PLAYER_INCIDENT
+                && trigger != Trigger.HBM_INTERCEPTION;
         if (usesValue != (value != null) || value != null && value.length() > 64) {
             throw new IllegalArgumentException("This event trigger has an invalid value");
         }
         int timeout = JsonEventScheduler.boundedInt(root, "timeoutTicks", 20, 72000);
+        Integer maximumReputation = root.has("maximumReputation")
+                ? JsonEventScheduler.boundedInt(root, "maximumReputation", -100, 0) : null;
+        if (maximumReputation != null && trigger != Trigger.PLAYER_INCIDENT) {
+            throw new IllegalArgumentException("maximumReputation requires PLAYER_INCIDENT");
+        }
         Map<String, Step> steps = new LinkedHashMap<>();
         StringBuilder revision = new StringBuilder(root.toString());
         for (JsonElement element : JsonEventScheduler.requiredArray(root, "steps")) {
@@ -66,7 +74,8 @@ final class EventTemplate {
                 throw new IllegalArgumentException("Templates support one to twelve step objects");
             }
             JsonObject row = element.getAsJsonObject();
-            JsonEventScheduler.requireOnlyKeys(row, "id", "action", "stockCost", "ownedHbmPad", "onSuccess", "onUnavailable");
+            JsonEventScheduler.requireOnlyKeys(row, "id", "action", "stockCost", "ownedHbmPad",
+                    "siteOrigin", "onSuccess", "onUnavailable");
             String stepId = key(row, "id");
             String actionId = JsonEventScheduler.requiredString(row, "action");
             ScheduledEventDefinition action = actions.get(actionId);
@@ -78,8 +87,12 @@ final class EventTemplate {
             if (ownedHbmPad && action.getSpawnType() != EventSpawnType.HBM_MISSILE) {
                 throw new IllegalArgumentException("ownedHbmPad requires HBM_MISSILE");
             }
-            Step step = new Step(stepId, action, cost, ownedHbmPad, JsonEventScheduler.optionalString(row, "onSuccess"),
+            boolean siteOrigin = row.has("siteOrigin") && JsonEventScheduler.requiredBoolean(row, "siteOrigin");
+            Step step = new Step(stepId, action, cost, ownedHbmPad, siteOrigin, JsonEventScheduler.optionalString(row, "onSuccess"),
                     JsonEventScheduler.optionalString(row, "onUnavailable"));
+            if (siteOrigin && !ownedHbmPad && step.outcome() != Outcome.RECON_ARRIVAL) {
+                throw new IllegalArgumentException("siteOrigin requires an owned HBM pad or WarTech UAV");
+            }
             if (steps.put(stepId, step) != null) throw new IllegalArgumentException("Duplicate step " + stepId);
             revision.append('\n').append(actionRevisions.get(actionId));
         }
@@ -88,7 +101,7 @@ final class EventTemplate {
         validatePath(steps.values().iterator().next().id, steps, visited, new HashSet<>());
         if (visited.size() != steps.size()) throw new IllegalArgumentException("Template has unreachable steps");
         return new EventTemplate(id, fingerprint(revision.toString()), enabled, faction, dimension,
-                trigger, value, timeout, steps);
+                trigger, value, timeout, maximumReputation, steps);
     }
 
     static void validateOutcomeTriggers(Map<String, EventTemplate> templates) {
@@ -147,15 +160,17 @@ final class EventTemplate {
         final ScheduledEventDefinition action;
         final int stockCost;
         final boolean ownedHbmPad;
+        final boolean siteOrigin;
         final String onSuccess;
         final String onUnavailable;
 
-        Step(String id, ScheduledEventDefinition action, int stockCost, boolean ownedHbmPad,
+        Step(String id, ScheduledEventDefinition action, int stockCost, boolean ownedHbmPad, boolean siteOrigin,
              String onSuccess, String onUnavailable) {
             this.id = id;
             this.action = action;
             this.stockCost = stockCost;
             this.ownedHbmPad = ownedHbmPad;
+            this.siteOrigin = siteOrigin;
             this.onSuccess = onSuccess;
             this.onUnavailable = onUnavailable;
         }
@@ -168,18 +183,22 @@ final class EventTemplate {
                 case WARTECH_LOITERING_MUNITION:
                     return Outcome.IMPACT;
                 case WARTECH_MULTI_DRONE_STRIKE:
-                    return "MQ9".equals(action.getVariant()) ? Outcome.UNAVAILABLE : Outcome.IMPACT;
+                    return "MQ9".equals(action.getVariant()) ? Outcome.RECON_ARRIVAL : Outcome.IMPACT;
+                case WARTECH_UAV:
+                    return Outcome.RECON_ARRIVAL;
                 case WARTECH_AIR_DEFENSE_NETWORK:
+                case WARTECH_ARTILLERY:
                     return Outcome.DEPLOYED;
-                default:
-                    return Outcome.UNAVAILABLE;
+                case WARTECH_MLRS_DEPLOYMENT:
+                    return Outcome.IMPACT;
             }
+            throw new IllegalStateException("Unrecognized event action " + action.getSpawnType());
         }
 
         int entityCount() {
             switch (action.getSpawnType()) {
                 case WARTECH_MULTI_DRONE_STRIKE:
-                    return "GERAN5".equals(action.getVariant()) ? 4 : 6;
+                    return "MQ9".equals(action.getVariant()) ? 3 : "GERAN5".equals(action.getVariant()) ? 4 : 6;
                 case WARTECH_AIR_DEFENSE_NETWORK:
                     return action.getNetworkNodes().size();
                 default:

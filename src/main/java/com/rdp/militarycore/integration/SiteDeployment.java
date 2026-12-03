@@ -354,6 +354,27 @@ final class SiteDeployment {
         return false;
     }
 
+    Entity findAssignedMlrs(WorldServer world, SimulationData.Site site, String variant, BlockPos target)
+            throws ReflectiveOperationException {
+        if (!WarTechProvider.verified() || !runtime.data().canUseSite(site.id)) return null;
+        Entity selected = null;
+        for (Entity entity : liveVehicles.values()) {
+            if (entity.world != world || entity.isDead || entity.isBeingRidden() || !entity.isAddedToWorld()
+                    || !site.bounds.contains(entity.getPosition())
+                    || !(entity instanceof WarTechProvider.LinkedMlrs)) continue;
+            SimulationData.Asset asset = runtime.activeAsset(entity);
+            if (asset == null || !site.id.equals(asset.siteId) || !site.owner.equals(asset.owner)
+                    || !site.owner.equals(Vehicle.team(entity))) continue;
+            Class<?> type = entity.getClass();
+            if (!variant.equals(String.valueOf(type.getMethod("modernProfile").invoke(entity)))
+                    || (Integer) type.getMethod("loadedCount").invoke(entity) <= 0
+                    || (Integer) type.getMethod("getQueuedShots").invoke(entity) != 0
+                    || !WarTechProvider.acceptsMlrsTarget(entity, target)) continue;
+            if (selected == null || entity.getUniqueID().compareTo(selected.getUniqueID()) < 0) selected = entity;
+        }
+        return selected;
+    }
+
     void report(WorldServer world, EntityLiving witness, Entity source) {
         SiteSettings policy = settings.get();
         if (policy.reportRecipientLimit == 0) return;
@@ -494,32 +515,13 @@ final class SiteDeployment {
         }
 
         static void configureRecon(Entity entity, BlockPos waypoint, String faction) throws ReflectiveOperationException {
-            String prefix = "com.wartec.wartecmod.port.uav.";
-            Class<?> airframe = Class.forName(prefix + "UavAirframe");
-            Class<?> buildType = Class.forName(prefix + "UavBuild");
-            Class<?> missionType = Class.forName(prefix + "UavMission");
-            Class<?> waypointType = Class.forName(prefix + "UavWaypoint");
-            Class<?> mode = Class.forName(prefix + "UavWaypointMode");
-            Object build = buildType.getMethod("starter", airframe).invoke(null, airframe.getField("RECON").get(null));
-            Object mission = missionType.getConstructor().newInstance();
-            Object observation = waypointType.getConstructor(int.class, int.class, int.class, mode)
-                    .newInstance(waypoint.getX(), waypoint.getY(), waypoint.getZ(), mode.getField("OBSERVE").get(null));
-            missionType.getMethod("add", waypointType).invoke(mission, observation);
-            if (!(Boolean) missionType.getMethod("isValidFor", buildType).invoke(mission, build)) {
-                throw new IllegalArgumentException("WarTech rejected the configured observation waypoint");
-            }
-            entity.getClass().getMethod("configure", buildType, missionType, net.minecraft.entity.player.EntityPlayer.class)
-                    .invoke(entity, build, mission, null);
-            entity.getClass().getMethod("setOwnerTeam", String.class).invoke(entity, faction);
+            WarTechProvider.configureRecon(entity, waypoint, faction);
         }
 
         static boolean launchRecon(Entity entity) throws ReflectiveOperationException {
             // This faction-owned aircraft has no player pilot. Use the pinned server takeoff
             // path, which prepares its native chunk ticket and validates the configured mission.
-            java.lang.reflect.Method launch = entity.getClass().getDeclaredMethod("launchAutonomous");
-            launch.setAccessible(true);
-            launch.invoke(entity);
-            return (Integer) entity.getClass().getMethod("getLegacyState").invoke(entity) == 1;
+            return WarTechProvider.launchRecon(entity);
         }
 
         static void supply(Entity entity, RcSiteConfig.Slot slot) throws ReflectiveOperationException {

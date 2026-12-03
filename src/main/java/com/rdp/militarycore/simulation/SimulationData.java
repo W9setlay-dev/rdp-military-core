@@ -1476,6 +1476,10 @@ public final class SimulationData {
         return state.eventExecutions.get(id);
     }
 
+    public boolean hasEventExecutionFrom(UUID source) {
+        return state.eventSources.contains(source);
+    }
+
     public List<EventExecution> activeEventExecutions() {
         List<EventExecution> rows = new ArrayList<>();
         state.activeEventExecutions.forEach(id -> rows.add(state.eventExecutions.get(id)));
@@ -1510,6 +1514,7 @@ public final class SimulationData {
                 || state.activeEventExecutions.size() >= MAX_ACTIVE_EVENTS) return false;
         State next = new State(state);
         next.eventExecutions.put(execution.id, execution);
+        next.eventSources.add(execution.source);
         next.activeEventExecutions.add(execution.id);
         commit(next, false);
         return true;
@@ -1543,14 +1548,27 @@ public final class SimulationData {
     }
 
     public boolean cancelUndispatchedEvent(EventExecution expected, long now) throws IOException {
+        if (expected.phase != EventExecution.Phase.DISPATCHING) return false;
+        return releaseUndispatchedEvent(expected,
+                expected.close(EventExecution.Phase.CANCELLED, "authority_lost_before_dispatch", now));
+    }
+
+    public boolean declineEventDispatch(EventExecution expected, String fallback, long now) throws IOException {
+        if (expected.phase != EventExecution.Phase.DISPATCHING) return false;
+        EventExecution replacement = fallback == null
+                ? expected.close(EventExecution.Phase.FAILED, "native_launcher_declined", now)
+                : expected.advance(fallback, now, "native_launcher_declined");
+        return releaseUndispatchedEvent(expected, replacement);
+    }
+
+    private boolean releaseUndispatchedEvent(EventExecution expected, EventExecution replacement) throws IOException {
         requireWritable();
         if (state.eventExecutions.get(expected.id) != expected || expected.phase != EventExecution.Phase.DISPATCHING) {
             return false;
         }
         State next = new State(state);
-        EventExecution replacement = expected.close(EventExecution.Phase.CANCELLED, "authority_lost_before_dispatch", now);
         next.eventExecutions.put(expected.id, replacement);
-        next.activeEventExecutions.remove(expected.id);
+        if (replacement.phase.terminal()) next.activeEventExecutions.remove(expected.id);
         Site site = getSite(expected.supplySite);
         if (site != null && site.owner.equals(expected.faction)) {
             int available = 4096 - (reservedRepair(site.id) ? SiteRepair.COST : 0);
@@ -1749,7 +1767,8 @@ public final class SimulationData {
         long earliest = Math.max(0, now - lifetime);
         return state.playerIncidents.values().stream()
                 .filter(incident -> incident.position != null && incident.observedAt >= earliest
-                        && incident.observedAt <= now && getPlayerResponse(incident.id) == null)
+                        && incident.observedAt <= now && getPlayerResponse(incident.id) == null
+                        && !hasEventExecutionFrom(incident.id))
                 .sorted(java.util.Comparator.comparingLong((PlayerIncident incident) -> incident.observedAt)
                         .reversed().thenComparing(incident -> incident.id))
                 .limit(32).collect(java.util.stream.Collectors.toList());
@@ -3317,6 +3336,7 @@ public final class SimulationData {
         final Map<UUID, FactionExperienceLedger> experience = new TreeMap<>();
         final Map<UUID, OperationRecord> operations = new TreeMap<>();
         final Map<UUID, EventExecution> eventExecutions = new TreeMap<>();
+        final java.util.Set<UUID> eventSources = new java.util.HashSet<>();
         final Map<String, FactionExperienceLedger> eventExperience = new TreeMap<>();
         final java.util.Set<UUID> activeEventExecutions = new java.util.TreeSet<>();
         final java.util.Set<UUID> activeServices = new java.util.TreeSet<>();
@@ -3358,6 +3378,7 @@ public final class SimulationData {
             experience.putAll(old.experience);
             operations.putAll(old.operations);
             eventExecutions.putAll(old.eventExecutions);
+            eventSources.addAll(old.eventSources);
             eventExperience.putAll(old.eventExperience);
             activeEventExecutions.addAll(old.activeEventExecutions);
             activePlayerResponses.addAll(old.activePlayerResponses);
@@ -3756,6 +3777,7 @@ public final class SimulationData {
                         throw new IllegalArgumentException("Event references an invalid supply site");
                     }
                     putUnique(loaded.eventExecutions, execution.id, execution);
+                    loaded.eventSources.add(execution.source);
                     if (!execution.phase.terminal()) loaded.activeEventExecutions.add(execution.id);
                 }
                 if (loaded.activeEventExecutions.size() > MAX_ACTIVE_EVENTS) {

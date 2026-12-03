@@ -125,6 +125,21 @@ public final class HbmMissileDefense {
             EXPLODING.set(previous);
     }
 
+    public static void observeInterception(Entity interceptor, Entity target) {
+        if (target == null || !(interceptor.world instanceof WorldServer) || !managed(interceptor)
+                || !isBallistic(target) || FactionCore.INSTANCE == null
+                || FactionCore.INSTANCE.getEventScheduler() == null) return;
+        try {
+            if (Archive.BALLISTIC.getField("health").getInt(target) > 0
+                    || target.getEntityData().getBoolean("RdpHbmIntercepted")) return;
+            target.getEntityData().setBoolean("RdpHbmIntercepted", true);
+            FactionCore.INSTANCE.getEventScheduler().observeHbmInterception((WorldServer) interceptor.world,
+                    interceptor.getEntityData().getCompoundTag(ENGAGEMENT).getString("Faction"), target);
+        } catch (ReflectiveOperationException unavailable) {
+            // A provider without the pinned health observation cannot report a verified interception.
+        }
+    }
+
     static void filterExplosion(ExplosionEvent.Detonate event) {
         Entity interceptor = EXPLODING.get();
         if (interceptor == null || interceptor.world != event.getWorld())
@@ -196,6 +211,13 @@ public final class HbmMissileDefense {
         } catch (ReflectiveOperationException unavailable) {
             return false;
         }
+    }
+
+    public static BlockPos findGenericPad(WorldServer world, SimulationData.Site site) {
+        if (!verified()) return null;
+        return world.loadedTileEntityList.stream()
+                .filter(pad -> site.bounds.contains(pad.getPos()) && genericPadReady(pad))
+                .map(TileEntity::getPos).sorted().findFirst().orElse(null);
     }
 
     public static boolean launchGeneric(TileEntity pad, BlockPos destination,

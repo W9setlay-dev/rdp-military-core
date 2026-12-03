@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 3,
+  "id": "lab-chaos-incident",
+  "enabled": true,
+  "faction": "rdp:chaos_insurgency",
+  "dimension": 0,
+  "trigger": "PLAYER_INCIDENT",
+  "maximumReputation": -50,
+  "timeoutTicks": 2400,
+  "steps": [
+    { "id": "observe", "action": "lab-chaos-observation-action", "siteOrigin": true }
+  ]
+}

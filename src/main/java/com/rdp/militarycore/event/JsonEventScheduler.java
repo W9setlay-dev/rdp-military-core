@@ -325,8 +325,8 @@ public final class JsonEventScheduler {
                 .permitsPlayerIncidentResponse(world, incident)) {
             return;
         }
-        linkedEvents.offer(EventTemplate.Trigger.PLAYER_INCIDENT, null, incident.id, world,
-                incident.faction, incident.position, incident.player, incident.observedAt);
+        if (linkedEvents.offer(EventTemplate.Trigger.PLAYER_INCIDENT, null, incident.id, world,
+                incident.faction, incident.position, incident.player, incident.observedAt)) return;
         // Only MLRS currently has an enrolled launch asset for this response path.
         List<ScheduledEventDefinition> qualified = new ArrayList<>();
         if (WarTechProvider.verified()) {
@@ -419,11 +419,9 @@ public final class JsonEventScheduler {
             UUID operation = UUID.nameUUIDFromBytes((event.getFactionId() + "/"
                     + event.getReporterId() + "/" + contactId + "/" + contact.getLastSeen())
                     .getBytes(StandardCharsets.UTF_8));
-            if (age <= 1200) {
-                linkedEvents.offer(EventTemplate.Trigger.FACTION_RECON, null, operation, world,
+            if (age <= 1200 && linkedEvents.offer(EventTemplate.Trigger.FACTION_RECON, null, operation, world,
                         event.getFactionId(), new BlockPos(contact.getX(), contact.getY(), contact.getZ()),
-                        null, LinkedEventRunner.now(world) - age);
-            }
+                        null, LinkedEventRunner.now(world) - age)) continue;
             List<ScheduledEventDefinition> candidates = new ArrayList<ScheduledEventDefinition>();
             for (ScheduledEventDefinition definition : definitions.values()) {
                 ScheduledEventDefinition.EscalationTrigger trigger = definition.getEscalationTrigger();
@@ -540,6 +538,25 @@ public final class JsonEventScheduler {
         linkedEvents.recordImpact(entity);
     }
 
+    public void observeNativeRecon(Entity entity) {
+        if (!entity.world.isRemote && entity.getEntityData().hasUniqueId(LinkedEventRunner.EXECUTION_TAG)) {
+            entity.getEntityData().setBoolean(LinkedEventRunner.RECON_COMPLETED_TAG, true);
+        }
+    }
+
+    public boolean permitsAssignedLaunch(Entity launcher, UUID event, BlockPos target) {
+        return linkedEvents.permitsAssignedLaunch(launcher, event, target);
+    }
+
+    public boolean identifyAssignedShot(Entity shot, Entity launcher, UUID event, BlockPos target) {
+        return linkedEvents.identifyAssignedShot(shot, launcher, event, target);
+    }
+
+    public void observeHbmInterception(WorldServer world, String faction, Entity target) {
+        linkedEvents.offer(EventTemplate.Trigger.HBM_INTERCEPTION, null, target.getUniqueID(),
+                world, faction, target.getPosition(), null, LinkedEventRunner.now(world));
+    }
+
     private void tick(WorldServer world) {
         linkedEvents.tick(world);
         if (world.provider.getDimension() == 0 && world.getTotalWorldTime() % 100 == 0) {
@@ -548,7 +565,8 @@ public final class JsonEventScheduler {
             if (runtime != null && runtime.belongsToServer(world) && runtime.isLoaded()
                     && !runtime.data().requiresMigration() && runtime.data().getReadError() == null) {
                 long now = world.getTotalWorldTime();
-                for (PlayerIncident incident : runtime.data().recentPlayerResponseEvidence(now, 1200)) {
+                int warning = core.getV3Profile() == null ? 0 : core.getV3Profile().sites.warWarningTicks;
+                for (PlayerIncident incident : runtime.data().recentPlayerResponseEvidence(now, warning + 1200)) {
                     onPlayerIncident(new PlayerSiteIncidentEvent(incident,
                             runtime.data().getStanding(incident.player, incident.faction).reputation));
                 }

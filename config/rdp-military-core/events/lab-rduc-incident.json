@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 3,
+  "id": "lab-rduc-incident",
+  "enabled": true,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "PLAYER_INCIDENT",
+  "maximumReputation": -50,
+  "timeoutTicks": 4800,
+  "steps": [
+    { "id": "grad", "action": "wartech-grad-strike", "onUnavailable": "uragan" },
+    { "id": "uragan", "action": "wartech-uragan-strike", "onUnavailable": "smerch" },
+    { "id": "smerch", "action": "wartech-smerch-strike", "onUnavailable": "pad" },
+    { "id": "pad", "action": "hbm-generic-missile", "ownedHbmPad": true, "siteOrigin": true,
+      "onUnavailable": "observe" },
+    { "id": "observe", "action": "lab-rduc-observation-action", "siteOrigin": true }
+  ]
+}

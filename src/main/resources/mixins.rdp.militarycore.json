@@ -26,6 +26,7 @@
     "MixinWarTechBlockDefense",
     "MixinWarTechSiteRepair",
     "MixinWarTechSiteStrikeImpact",
+    "MixinWarTechLinkedMlrs",
     "MixinTechgunsCheckpointDamage",
     "MixinCustomNpcCheckpointTarget",
     "MixinTechgunsWorldgenStructure",
