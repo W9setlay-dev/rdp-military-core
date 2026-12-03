@@ -9,7 +9,7 @@ public final class MissionEligibility {
         }
     }
 
-    public enum Decision { ALLOWED, RDUC_HOSTILITY, REVIEW_REQUIRED }
+    public enum Decision { ALLOWED, RDUC_HOSTILITY, FACTION_HOSTILITY, REVIEW_REQUIRED }
 
     public static final class Parties {
         public final String issuer;
@@ -29,8 +29,12 @@ public final class MissionEligibility {
         }
 
         public boolean involvesRduc() {
-            return FactionIds.RDUC.equals(issuer) || FactionIds.RDUC.equals(sponsor)
-                    || FactionIds.RDUC.equals(beneficiary) || FactionIds.RDUC.equals(payoutAuthority);
+            return involves(FactionIds.RDUC);
+        }
+
+        public boolean involves(String faction) {
+            return faction.equals(issuer) || faction.equals(sponsor)
+                    || faction.equals(beneficiary) || faction.equals(payoutAuthority);
         }
     }
 

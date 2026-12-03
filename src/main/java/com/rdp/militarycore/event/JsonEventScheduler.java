@@ -11,6 +11,7 @@ import com.rdp.militarycore.events.CivilizationPhaseAdvanceEvent;
 import com.rdp.militarycore.events.FactionReconReportEvent;
 import com.rdp.militarycore.events.PhaseAdvanceEvent;
 import com.rdp.militarycore.events.PlayerSiteIncidentEvent;
+import com.rdp.militarycore.integration.WarTechProvider;
 import com.rdp.militarycore.network.FactionNetworkLink;
 import com.rdp.militarycore.network.FactionNetworkNode;
 import com.rdp.militarycore.network.FactionNetworkRegistry;
@@ -274,20 +275,24 @@ public final class JsonEventScheduler {
                 .permitsPlayerIncidentResponse(world, incident)) {
             return;
         }
-        ScheduledEventDefinition definition = selectPlayerIncidentResponse(definitions.values(),
+        // Only MLRS currently has an enrolled launch asset for this response path.
+        List<ScheduledEventDefinition> qualified = new ArrayList<>();
+        if (WarTechProvider.verified()) {
+            for (ScheduledEventDefinition candidate : definitions.values()) {
+                if (candidate.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT) qualified.add(candidate);
+            }
+        }
+        ScheduledEventDefinition definition = selectPlayerIncidentResponse(qualified,
                 incident.faction, world.provider.getDimension(), event.getCurrentReputation(),
                 incident.id);
         if (definition == null) {
             return;
         }
-        TargetSelector.Target target = selectConfiguredTarget(
-                new MinecraftTargetWorld(world), definition);
-        if (target == null) {
-            LOGGER.info("Event {} skipped incident {} because its configured target was unavailable.",
-                    definition.getId(), incident.id);
-            return;
-        }
-        scheduleEscalation(definition, incident.id, target);
+        ScheduleKey key = new ScheduleKey(definition.getId(), incident.id);
+        if (pending.size() >= 128 || pending.containsKey(key) || active.containsKey(key)
+                || completed.contains(key)) return;
+        long age = world.getMinecraftServer().getWorld(0).getTotalWorldTime() - incident.observedAt;
+        pending.put(key, new PendingEvent(definition, (int) Math.max(0L, definition.getDelayTicks() - age), null));
     }
 
     static ScheduledEventDefinition selectPlayerIncidentResponse(
@@ -464,6 +469,18 @@ public final class JsonEventScheduler {
     }
 
     private void tick(WorldServer world) {
+        if (world.provider.getDimension() == 0 && world.getTotalWorldTime() % 100 == 0) {
+            FactionCore core = FactionCore.INSTANCE;
+            SimulationRuntime runtime = core == null ? null : core.getSimulation();
+            if (runtime != null && runtime.belongsToServer(world) && runtime.isLoaded()
+                    && !runtime.data().requiresMigration() && runtime.data().getReadError() == null) {
+                long now = world.getTotalWorldTime();
+                for (PlayerIncident incident : runtime.data().recentPlayerResponseEvidence(now, 1200)) {
+                    onPlayerIncident(new PlayerSiteIncidentEvent(incident,
+                            runtime.data().getStanding(incident.player, incident.faction).reputation));
+                }
+            }
+        }
         List<Map.Entry<ScheduleKey, PendingEvent>> due =
                 new ArrayList<Map.Entry<ScheduleKey, PendingEvent>>();
         synchronized (this) {
@@ -611,23 +628,25 @@ public final class JsonEventScheduler {
             return;
         }
         long admissionTime = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
-        runtime.submit(() -> runtime.data().preparePlayerResponse(incident.id, admissionTime)).thenCompose(prepared -> {
+        runtime.submit(() -> runtime.data().preparePlayerResponse(incident.id, admissionTime, definition.getId())).thenCompose(prepared -> {
             if (prepared == null) return java.util.concurrent.CompletableFuture.completedFuture(false);
             long now = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
             boolean issued = false;
             if (now < prepared.deadline && runtime.registeredSites().permitsPlayerIncidentResponse(world, incident)) {
-                TargetSelector.Target target = selectConfiguredTarget(
-                        new MinecraftTargetWorld(world), definition);
+                TargetSelector.Target target = TargetSelector.Target.coordinates(
+                        new Vec3d(incident.position.getX() + 0.5D, incident.position.getY(), incident.position.getZ() + 0.5D));
                 if (target != null) {
                     try {
-                        if (definition.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT) {
+                        if (definition.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                                && WarTechProvider.verified()) {
                             issued = runtime.registeredSites().fireAssignedArtillery(
                                     world, definition.getFactionId(), definition.getVariant(),
-                                    target.getPosition());
+                                    target.getPosition(), incident.site);
                         } else {
-                            issued = !spawner.spawn(world, definition, target).isEmpty();
+                            LOGGER.info("Faction mission {} held: no qualified native reservation for {}.",
+                                    prepared.id, definition.getId());
                         }
-                    } catch (ReflectiveOperationException | RuntimeException | EventSpawnException failure) {
+                    } catch (ReflectiveOperationException | RuntimeException failure) {
                         LOGGER.error("Provider request failed for incident {}", incident.id, failure);
                     }
                 }
@@ -636,7 +655,6 @@ public final class JsonEventScheduler {
             return runtime.submit(() -> runtime.data().recordPlayerResponseDispatch(prepared.id, now, requested))
                     .thenApply(recorded -> recorded && requested);
         }).whenComplete((issued, failure) -> {
-            markCompleted(key);
             if (failure != null) {
                 LOGGER.error("Could not persist response for incident {}", incident.id, failure);
             }

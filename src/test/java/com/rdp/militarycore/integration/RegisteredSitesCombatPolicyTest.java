@@ -13,7 +13,7 @@ public class RegisteredSitesCombatPolicyTest {
         assertTrue(SiteCombat.permitsPlayerConflict(true, Conflict.OPEN_CONFLICT, FactionRelation.ALLIED, false));
         assertFalse(SiteCombat.permitsPlayerConflict(true, Conflict.TRUCE, FactionRelation.HOSTILE, true));
         assertFalse(SiteCombat.permitsPlayerConflict(true, Conflict.LOCAL_RESTRICTIONS, FactionRelation.NEUTRAL, true));
-        assertTrue(SiteCombat.permitsPlayerConflict(false, Conflict.TRUCE, FactionRelation.NEUTRAL, true));
+        assertFalse(SiteCombat.permitsPlayerConflict(false, Conflict.TRUCE, FactionRelation.NEUTRAL, true));
         assertFalse(SiteCombat.permitsPlayerConflict(false, Conflict.WAR, FactionRelation.ALLIED, true));
     }
 

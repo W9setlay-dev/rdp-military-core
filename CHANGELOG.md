@@ -10,6 +10,13 @@ feature history, not a one-entry-per-commit ledger.
 
 ### Added
 
+- **Autonomous Minecraft faction conflict:** store standings and formal conflict per
+  player and faction, preserve legacy RDUC cases, and let verified severe
+  incidents open a timed war review. Players can inspect their own conflict
+  status. Operators can apply revision-checked decisions and ceasefires.
+  See the [candidate evidence](docs/agent/IMPLEMENTATION_STATE.md#autonomous-player-conflict-candidate)
+  for verification and remaining release gates.
+
 - **Slice 9 — faction UAV recon and satellite research (uncommitted):** capture
   faction and research context at the verified WarTech `EntityCustomUav`
   configuration boundary; publish typed recon reports; persist bounded reports

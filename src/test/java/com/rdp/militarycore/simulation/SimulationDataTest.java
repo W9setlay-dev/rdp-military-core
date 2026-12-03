@@ -1557,6 +1557,45 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void freshSevereEvidenceDeclaresWarAfterPersistedWarningAndCeasefireStopsResponses() throws IOException {
+        SimulationData data = open();
+        SimulationData.Site home = site(site, 0);
+        data.registerSite(home);
+        V3Profile profile = shortNoticeProfile();
+        BlockPos position = new BlockPos(-1, 64, -1);
+        for (int i = 1; i <= 16; i++) {
+            assertNotNull(data.recordUnauthorizedEntry(player, site, 0, home.owner, position, profile, i * 200));
+        }
+        assertEquals(Conflict.PEACE, data.playerConflict(player, home.owner).status);
+        PlayerIncident incident = data.recordHostileDamage(player, site, 0, home.owner, position, profile, 3400);
+        assertNotNull(incident);
+        assertNull(data.recordHostileDamage(player, site, 0, home.owner, position, profile, 3401));
+        SimulationData reopened = open();
+        long due = 3400 + profile.sites.warWarningTicks;
+        SimulationData.ConflictRecord warning = reopened.dueWarWarning(due);
+        assertEquals(incident.id, warning.evidence);
+        assertEquals(Conflict.INCIDENT_REVIEW, warning.status);
+        assertNull(reopened.dueWarWarning(due - 1));
+        assertTrue(reopened.resolveWarWarning(warning, profile, true, due));
+        assertEquals(Conflict.WAR, reopened.playerConflict(player, home.owner).status);
+        assertEquals(Conflict.PEACE, reopened.playerConflict(player, "rdp:chaos_insurgency").status);
+        assertEquals(Conflict.PEACE, reopened.playerConflict(contract, home.owner).status);
+        OperationRecord response = reopened.preparePlayerResponse(incident.id, due);
+        assertNotNull(response);
+        try {
+            reopened.setPlayerConflict(player, home.owner, Conflict.CEASEFIRE_PENDING, warning.revision, "server", due);
+            fail("stale revision accepted");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("STALE_CONFLICT_REVISION", expected.getMessage());
+        }
+        long ceasefire = reopened.setPlayerConflict(player, home.owner, Conflict.CEASEFIRE_PENDING,
+                warning.revision + 1, "server", due + 1);
+        assertEquals(OperationRecord.Phase.CANCELLED, reopened.getOperation(response.id).phase);
+        reopened.setPlayerConflict(player, home.owner, Conflict.TRUCE, ceasefire, "server", due + 2);
+        assertEquals(Conflict.TRUCE, open().playerConflict(player, home.owner).status);
+    }
+
+    @Test
     public void playerResponseDispatchIsFencedAcrossReopenAndExpiresWithoutClaimingAnOutcome() throws IOException {
         SimulationData data = open();
         SimulationData.Site home = site(site, 0);

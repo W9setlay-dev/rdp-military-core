@@ -312,7 +312,7 @@ final class SiteDeployment {
     }
 
     boolean fireAssignedArtillery(WorldServer world, String faction, String variant,
-                                  net.minecraft.util.math.Vec3d target)
+                                  net.minecraft.util.math.Vec3d target, UUID requiredSite)
             throws ReflectiveOperationException {
         if (world == null || world.isRemote || !runtime.isLoaded()
                 || runtime.data().getReadError() != null || runtime.data().requiresMigration()
@@ -323,6 +323,7 @@ final class SiteDeployment {
         String modernVehicleClass = "com.wartec.wartecmod.port.entity.EntityModernVehicle";
         for (SimulationData.Asset asset : runtime.data().getAssets()) {
             if (asset.status != SimulationData.AssetState.ACTIVE || !faction.equals(asset.owner)
+                    || (requiredSite != null && !requiredSite.equals(asset.siteId))
                     || asset.dimension != world.provider.getDimension()
                     || !"parked_vehicle".equals(asset.role)) {
                 continue;

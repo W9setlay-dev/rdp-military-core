@@ -21,7 +21,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-final class TerritoryRegistry extends WorldSavedData {
+public final class TerritoryRegistry extends WorldSavedData {
     static final String DATA_NAME = "rdp_military_core_territory";
     private static final int SCHEMA_VERSION = 1;
     private static final int MAX_CLAIMS = 16384;
@@ -35,7 +35,7 @@ final class TerritoryRegistry extends WorldSavedData {
             new HashMap<>();
     private transient Integer boundDimension;
 
-    TerritoryRegistry(String name) {
+    public TerritoryRegistry(String name) {
         super(name);
     }
 

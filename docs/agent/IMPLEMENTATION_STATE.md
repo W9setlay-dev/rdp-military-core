@@ -1,5 +1,37 @@
 # Persistent faction confrontation implementation state
 
+## Autonomous player conflict candidate
+
+On `codex/rdp-military-core-release`, player conflict records are now keyed by
+player and faction. Legacy RDUC rows are imported without opening new wars.
+A verified extraction or attributed native damage can start a durable war
+warning once standing reaches the configured threshold. RDUC is formal by
+default, other factions use local hostility, and operators can configure
+`formal_war_factions` and `war_warning_ticks` in the V3 site profile.
+`/faction conflict status <faction>` reports the caller's state.
+Operator status and revision-checked changes also accept a player UUID and
+faction. Ceasefire ends new responses from the affected faction.
+
+Loaded, enrolled CustomNPCs guards and infantry can acquire eligible players
+at their operating site. The incident dispatcher recovers recent evidence
+after restarting and uses the verified incident location. Its native admission
+currently requires an assigned WarTech MLRS at the site. HBMCE generic missiles,
+WarTech Iskander and Geran still lack qualified asset reservations on this
+autonomous route. Existing authored event and site-defense paths are separate.
+A provider accepting a request is not a verified native outcome.
+
+Java 8 full-pack `test reobfJar` passed 220 tests, including the observed Lab
+site config. The candidate SHA-256 is
+`6838AD462F7234B3CD0317075C34776BB5880B1866F71BEF1FF9AA42AD3DB8B9`.
+In the copied Meridian Cleanroom fixture, the console changed RDUC to war,
+rejected a stale revision, and entered ceasefire and truce. Cold restart
+preserved truce, the separate Chaos record, and the completed checkpoint.
+See `build/release-evidence/conflict-reopen-20261203-123801/`.
+This is console and persistence evidence. Automatic declaration is covered
+by the simulation test. Ordinary player multiplayer, durable ground mission
+assignment and completion, exact native provider outcomes and resource
+settlement, and representative performance are still release gates.
+
 ## RDP V3 Lab release worktree
 
 Release work continues in `D:\Forge Modding\RDP-Military-Core-Release` on

@@ -95,6 +95,11 @@ final class FactionAiCommand {
                     send(sender, player + " vs " + faction + ": reputation " + standing.reputation
                             + ", stage " + profile.sites.escalationFor(standing.reputation)
                             + ", verified access incidents " + data.getPlayerIncidents(player, faction).size());
+                    SimulationData.ConflictRecord conflict = data.playerConflict(player, faction);
+                    send(sender, "Formal state " + conflict.status + ", revision " + conflict.revision
+                            + ", authority " + conflict.authority
+                            + (conflict.evidence == null ? "" : ", evidence " + conflict.evidence)
+                            + (conflict.warningEnds == 0 ? "" : ", warning ends at tick " + conflict.warningEnds));
                     data.getPlayerIncidents(player, faction).stream().limit(16).forEach(incident -> {
                         com.rdp.militarycore.simulation.OperationRecord response = data.getPlayerResponse(incident.id);
                         send(sender, incident.id + " " + incident.kind + " " + incident.action

@@ -61,9 +61,12 @@ public final class SiteAuthorization {
 
         SimulationData data = runtime.data();
         SimulationData.Site site = data.findSite(dimension, pos);
-        if ((FactionIds.RDUC.equals(pointOwner)
-                || site != null && FactionIds.RDUC.equals(site.owner))
-                && data.rducConflict(player.getUniqueID()).isActive()) return "RDUC_HOSTILITY";
+        if (FactionIds.RDUC.equals(pointOwner) && data.rducConflict(player.getUniqueID()).isActive()) {
+            return "RDUC_HOSTILITY";
+        }
+        if (site != null && data.playerConflict(player.getUniqueID(), site.owner).status.isActive()) {
+            return FactionIds.RDUC.equals(site.owner) ? "RDUC_HOSTILITY" : "FACTION_HOSTILITY";
+        }
         if (action == SiteAction.USE_NETWORK
                 && site != null && (!data.serviceAvailable(site.id)
                 || !runtime.checkpointServiceReady(world, site.id))) {
@@ -265,6 +268,7 @@ public final class SiteAuthorization {
                     } else if (incident != null) {
                         LOGGER.info("Recorded unauthorized extraction {} for player {} at site {}",
                                 incident.id, observation.player, observation.site);
+                        runtime.notifyConflictWarning(incident);
                         core.getEventBus().post(new PlayerSiteIncidentEvent(incident,
                                 runtime.data().getStanding(incident.player, incident.faction).reputation));
                     }

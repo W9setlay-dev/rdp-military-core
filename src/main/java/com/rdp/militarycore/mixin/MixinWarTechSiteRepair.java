@@ -1,4 +1,4 @@
-bpackage com.rdp.militarycore.mixin;
+package com.rdp.militarycore.mixin;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.integration.RegisteredSites;

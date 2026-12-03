@@ -219,7 +219,13 @@ public final class RegisteredSites {
     public boolean fireAssignedArtillery(WorldServer world, String faction, String variant,
                                          net.minecraft.util.math.Vec3d target)
             throws ReflectiveOperationException {
-        return deployment.fireAssignedArtillery(world, faction, variant, target);
+        return fireAssignedArtillery(world, faction, variant, target, null);
+    }
+
+    public boolean fireAssignedArtillery(WorldServer world, String faction, String variant,
+                                         net.minecraft.util.math.Vec3d target, UUID requiredSite)
+            throws ReflectiveOperationException {
+        return deployment.fireAssignedArtillery(world, faction, variant, target, requiredSite);
     }
 
     public boolean permitsPlayerIncidentResponse(WorldServer world, PlayerIncident incident) {
@@ -390,14 +396,16 @@ public final class RegisteredSites {
                 && site.bounds.dimension == target.dimension && site.bounds.contains(target.getPosition());
         boolean selfDefense = civilianActor && actorAtHome && isRecentCivilianAggressor(actor.id, troop, target);
         if (civilianTarget && !civilianActor) return false;
+        if (playerTarget && !civilianActor) {
+            return actorAtHome && target.world == troop.world && target.isEntityAlive()
+                    && site.bounds.contains(target.getPosition())
+                    && SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), actor.owner, target);
+        }
         if (enrolledCustomNpc) {
             return permitsCustomNpcTarget(checkpointAuthorized, operating, actorAtHome,
                     localHostile, playerTarget, targetFaction != null, hostile, civilianTarget,
                     civilianActor, selfDefense);
         }
-        if (playerTarget) return actorAtHome && target.world == troop.world
-                && site.bounds.contains(target.getPosition()) && !civilianActor
-                && SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), actor.owner, target);
         return permitsManagedCombatTarget(operating, false, targetFaction != null, hostile);
     }
 
@@ -899,9 +907,31 @@ public final class RegisteredSites {
         }
     }
 
+    private void updateLocalPlayerDefense(WorldServer world) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (core == null || world.playerEntities.isEmpty()) return;
+        for (EntityPlayer player : world.playerEntities) {
+            if (!player.isEntityAlive()) continue;
+            SimulationData.Site site = runtime.data().findSite(world.provider.getDimension(), player.getPosition());
+            if (site == null || !runtime.data().canUseSite(site.id)
+                    || !SiteCombat.hostile(core, runtime.data(), site.owner, player)) continue;
+            net.minecraft.util.math.AxisAlignedBB area = player.getEntityBoundingBox().grow(16D, 8D, 16D);
+            for (net.minecraft.entity.EntityLiving defender : world.getEntitiesWithinAABB(
+                    net.minecraft.entity.EntityLiving.class, area, entity -> entity != null
+                            && entity.isEntityAlive() && entity.getAttackTarget() == null && isCustomNpc(entity))) {
+                SimulationData.Asset asset = runtime.activeAsset(defender);
+                if (asset == null || !site.id.equals(asset.siteId)
+                        || !("guard".equals(asset.role) || "infantry".equals(asset.role))
+                        || !runtime.isVerifiedCustomNpc(defender) || !defender.canEntityBeSeen(player)) continue;
+                if (permitsTroopTarget(defender, player)) defender.setAttackTarget(player);
+            }
+        }
+    }
+
     public void tick(WorldServer world) {
         if (runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
         processPendingTechguns(world);
+        if (world.getTotalWorldTime() % 20 == 0) updateLocalPlayerDefense(world);
         if (provider == null) return;
         try {
             operations.prune(world);

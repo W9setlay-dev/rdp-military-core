@@ -1290,7 +1290,7 @@ public final class SimulationData {
         if (repair == null || repair.status != SiteRepair.Status.RESERVED) return false;
         Site site = requireSite(siteId);
         if (!repair.faction.equals(site.owner) || site.condition != SiteCondition.DAMAGED || !canOperate(site)
-                || MissionEligibility.decide(rducConflict(repair.operator), Parties.single(site.owner), false)
+                || missionDecision(repair.operator, Parties.single(site.owner), false)
                 != Decision.ALLOWED) return false;
         if (repair.mission == null) return true;
         MissionContract mission = getMission(repair.mission);
@@ -1561,13 +1561,7 @@ public final class SimulationData {
                 profile.sites.accessIncidentReputationPenalty, position);
         State next = new State(state);
         next.playerIncidents.put(id, incident);
-        if (FactionIds.RDUC.equals(site.owner) && !next.rducConflicts.containsKey(player)) {
-            next.rducConflicts.put(player, new ConflictRecord(Conflict.INCIDENT_REVIEW, 1,
-                    "incident:" + incident.id, now));
-        }
-        Standing old = getStanding(player, site.owner);
-        next.standings.put(standingKey(player, site.owner),
-                new Standing(clamp(old.reputation + incident.reputationDelta), old.trust, old.credits));
+        applyIncidentStanding(next, incident, profile);
         commit(next, false);
         return incident;
     }
@@ -1575,18 +1569,32 @@ public final class SimulationData {
     public PlayerIncident recordUnauthorizedExtraction(UUID player, UUID siteId, int dimension,
                                                        BlockPos position, V3Profile profile, long now)
             throws IOException {
+        return recordSevereIncident(player, siteId, dimension, null, position, profile, now,
+                PlayerIncident.Kind.UNAUTHORIZED_EXTRACTION, SiteAction.EXTRACT_RESOURCE);
+    }
+
+    PlayerIncident recordHostileDamage(UUID player, UUID siteId, int dimension, String owner,
+                                       BlockPos position, V3Profile profile, long now) throws IOException {
+        return recordSevereIncident(player, siteId, dimension, owner, position, profile, now,
+                PlayerIncident.Kind.HOSTILE_DAMAGE, SiteAction.DAMAGE_ASSET);
+    }
+
+    private PlayerIncident recordSevereIncident(UUID player, UUID siteId, int dimension, String owner,
+                                                BlockPos position, V3Profile profile, long now,
+                                                PlayerIncident.Kind kind, SiteAction action) throws IOException {
         requireWritable();
         Objects.requireNonNull(player, "player");
         Objects.requireNonNull(position, "position");
         Objects.requireNonNull(profile, "profile");
-        if (now < 0) throw new IllegalArgumentException("Invalid extraction observation tick");
+        if (now < 0) throw new IllegalArgumentException("Invalid incident observation tick");
         if (!profile.sites.playerAccessIncidents) return null;
         Site site = requireSite(siteId);
-        if (site.bounds.dimension != dimension || !site.bounds.contains(position)) return null;
+        if (site.bounds.dimension != dimension || !site.bounds.contains(position)
+                || (owner != null && !site.owner.equals(owner))) return null;
 
         long window = now / profile.noticeCooldown;
         UUID id = UUID.nameUUIDFromBytes((site.id + "/" + site.owner + "/" + player + "/"
-                + PlayerIncident.Kind.UNAUTHORIZED_EXTRACTION + "/" + SiteAction.EXTRACT_RESOURCE + "/" + window)
+                + kind + "/" + action + "/" + window)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if (state.playerIncidents.containsKey(id)) return null;
         if (state.playerIncidents.size() >= MAX_RECORDS) {
@@ -1594,19 +1602,44 @@ public final class SimulationData {
         }
 
         PlayerIncident incident = new PlayerIncident(id, player, site.id, site.owner, profile.revision,
-                PlayerIncident.Kind.UNAUTHORIZED_EXTRACTION, SiteAction.EXTRACT_RESOURCE, now,
+                kind, action, now,
                 profile.sites.accessIncidentReputationPenalty, position);
         State next = new State(state);
         next.playerIncidents.put(id, incident);
-        if (FactionIds.RDUC.equals(site.owner) && !next.rducConflicts.containsKey(player)) {
-            next.rducConflicts.put(player, new ConflictRecord(Conflict.INCIDENT_REVIEW, 1,
-                    "incident:" + incident.id, now));
-        }
-        Standing old = getStanding(player, site.owner);
-        next.standings.put(standingKey(player, site.owner),
-                new Standing(clamp(old.reputation + incident.reputationDelta), old.trust, old.credits));
+        applyIncidentStanding(next, incident, profile);
         commit(next, false);
         return incident;
+    }
+
+    private void applyIncidentStanding(State next, PlayerIncident incident, V3Profile profile) {
+        String key = standingKey(incident.player, incident.faction);
+        Standing old = getStanding(incident.player, incident.faction);
+        int reputation = clamp(old.reputation + incident.reputationDelta);
+        next.standings.put(key, new Standing(reputation, old.trust, old.credits));
+        ConflictRecord existing = next.playerConflicts.getOrDefault(key, ConflictRecord.PEACE);
+        if (incident.kind == PlayerIncident.Kind.UNAUTHORIZED_ENTRY
+                || reputation > profile.sites.escalationWarReputation
+                || !profile.sites.declaresFormalWar(incident.faction)
+                || (existing.status != Conflict.PEACE && existing.status != Conflict.TRUCE
+                    && existing.status != Conflict.INCIDENT_REVIEW)
+                || existing.warningEnds > 0 || incident.observedAt < existing.changedAt
+                || (existing.status == Conflict.TRUCE && incident.observedAt == existing.changedAt)
+                || (!next.playerConflicts.containsKey(key) && next.playerConflicts.size() >= MAX_RECORDS)) {
+            return;
+        }
+        next.playerConflicts.put(key, new ConflictRecord(Conflict.INCIDENT_REVIEW, existing.revision + 1,
+                "incident:" + incident.id, incident.observedAt, incident.id,
+                incident.observedAt + profile.sites.warWarningTicks));
+    }
+
+    public java.util.List<PlayerIncident> recentPlayerResponseEvidence(long now, int lifetime) {
+        long earliest = Math.max(0, now - lifetime);
+        return state.playerIncidents.values().stream()
+                .filter(incident -> incident.position != null && incident.observedAt >= earliest
+                        && incident.observedAt <= now && getPlayerResponse(incident.id) == null)
+                .sorted(java.util.Comparator.comparingLong((PlayerIncident incident) -> incident.observedAt)
+                        .reversed().thenComparing(incident -> incident.id))
+                .limit(32).collect(java.util.stream.Collectors.toList());
     }
 
     public PlayerIncident getPlayerIncident(UUID id) {
@@ -2166,9 +2199,17 @@ public final class SimulationData {
     }
 
     public OperationRecord preparePlayerResponse(UUID incidentId, long now) throws IOException {
+        return preparePlayerResponse(incidentId, now, "player_site_response");
+    }
+
+    public OperationRecord preparePlayerResponse(UUID incidentId, long now, String eventId) throws IOException {
         requireWritable();
+        String event = eventId.replace('-', '_');
+        if (!event.matches("[a-z][a-z0-9_]{0,48}")) throw new IllegalArgumentException("Invalid event ID");
         PlayerIncident incident = getPlayerIncident(incidentId);
         if (incident == null || incident.position == null || incident.kind == PlayerIncident.Kind.RESTRICTED_ACCESS
+                || playerConflict(incident.player, incident.faction).status == Conflict.CEASEFIRE_PENDING
+                || playerConflict(incident.player, incident.faction).status == Conflict.TRUCE
                 || state.operations.size() >= MAX_RECORDS
                 || state.activePlayerResponses.size() >= MAX_ACTIVE_PLAYER_RESPONSES) return null;
         Site site = getSite(incident.site);
@@ -2184,7 +2225,7 @@ public final class SimulationData {
         }
         OperationRecord prepared = proposed.advance(OperationRecord.Phase.VALIDATED, now, "incident_verified")
                 .advance(OperationRecord.Phase.RESERVED, now, "response_slot_reserved")
-                .advance(OperationRecord.Phase.MATERIALIZING, now, "pending_provider_request");
+                .advance(OperationRecord.Phase.MATERIALIZING, now, "pending_" + event);
         State next = new State(state);
         next.operations.put(prepared.id, prepared);
         next.activePlayerResponses.add(prepared.id);
@@ -2248,30 +2289,95 @@ public final class SimulationData {
     }
 
     public Conflict rducConflict(UUID player) {
-        return state.rducConflicts.getOrDefault(player, ConflictRecord.PEACE).status;
+        return playerConflict(player, FactionIds.RDUC).status;
     }
 
     public long rducConflictRevision(UUID player) {
-        return state.rducConflicts.getOrDefault(player, ConflictRecord.PEACE).revision;
+        return playerConflict(player, FactionIds.RDUC).revision;
     }
 
-    /** Applies an authenticated political decision and closes the work authorization in the same snapshot. */
-    public long setRducConflict(UUID player, Conflict status, String authority, long now) throws IOException {
+    public ConflictRecord playerConflict(UUID player, String faction) {
+        return state.playerConflicts.getOrDefault(standingKey(player, faction), ConflictRecord.PEACE);
+    }
+
+    public java.util.List<ConflictRecord> playerConflictNotices(UUID player) {
+        String prefix = player.toString() + "/";
+        return state.playerConflicts.entrySet().stream()
+                .filter(row -> row.getKey().startsWith(prefix) && row.getValue().evidence != null)
+                .map(Map.Entry::getValue).collect(java.util.stream.Collectors.toList());
+    }
+
+    ConflictRecord dueWarWarning(long now) {
+        return state.playerConflicts.values().stream().filter(row -> row.warningEnds > 0 && row.warningEnds <= now)
+                .min(java.util.Comparator.comparingLong(row -> row.warningEnds)).orElse(null);
+    }
+
+    boolean resolveWarWarning(ConflictRecord pending, V3Profile profile, boolean eligible, long now)
+            throws IOException {
         requireWritable();
-        Objects.requireNonNull(player, "player");
-        ConflictRecord old = state.rducConflicts.getOrDefault(player, ConflictRecord.PEACE);
-        if (old.status == status) return old.revision;
+        PlayerIncident evidence = getPlayerIncident(pending.evidence);
+        if (evidence == null || playerConflict(evidence.player, evidence.faction) != pending
+                || pending.warningEnds == 0 || now < pending.warningEnds) return false;
+        Site site = getSite(evidence.site);
+        boolean valid = eligible && profile != null && profile.revision.equals(evidence.policyRevision)
+                && profile.sites.declaresFormalWar(evidence.faction)
+                && getStanding(evidence.player, evidence.faction).reputation <= profile.sites.escalationWarReputation
+                && site != null && evidence.faction.equals(site.owner) && canOperate(site);
+        changePlayerConflict(evidence.player, evidence.faction, pending,
+                valid ? Conflict.WAR : Conflict.INCIDENT_REVIEW,
+                valid ? "faction:warning_elapsed" : "faction:evidence_invalid", now);
+        return valid;
+    }
+
+    public long setRducConflict(UUID player, Conflict status, String authority, long now) throws IOException {
+        return setPlayerConflict(player, FactionIds.RDUC, status, rducConflictRevision(player), authority, now);
+    }
+
+    /** Applies an authenticated political decision and closes work authorization in the same snapshot. */
+    public long setPlayerConflict(UUID player, String faction, Conflict status, long expectedRevision,
+                                  String authority, long now) throws IOException {
+        requireWritable();
+        String canonical = FactionIds.requireValid(faction);
+        ConflictRecord old = playerConflict(player, canonical);
+        if (old == ConflictRecord.PEACE && state.playerConflicts.size() >= MAX_RECORDS) {
+            throw new IOException("Player conflict record limit reached");
+        }
+        if (old.revision != expectedRevision) throw new IllegalArgumentException("STALE_CONFLICT_REVISION");
+        if (old.status == Conflict.TRUCE && status != Conflict.TRUCE && status != Conflict.PEACE) {
+            throw new IllegalArgumentException("FRESH_INCIDENT_REQUIRED");
+        }
+        if (old.status == status && old.warningEnds == 0) return old.revision;
         if (now < old.changedAt) throw new IllegalArgumentException("STALE_EVIDENCE");
+        if (old.status == Conflict.CEASEFIRE_PENDING && status != Conflict.TRUCE
+                && status != Conflict.CEASEFIRE_PENDING) throw new IllegalArgumentException("TRUCE_REQUIRED");
         if (old.status.isActive() && !status.isActive() && status != Conflict.TRUCE
                 || status == Conflict.TRUCE && old.status != Conflict.CEASEFIRE_PENDING) {
             throw new IllegalArgumentException("Active conflict closes through CEASEFIRE_PENDING and TRUCE");
         }
-        ConflictRecord record = new ConflictRecord(status, Math.addExact(old.revision, 1L), authority, now);
+        return changePlayerConflict(player, canonical, old, status, authority, now);
+    }
+
+    private long changePlayerConflict(UUID player, String faction, ConflictRecord old, Conflict status,
+                                      String authority, long now) throws IOException {
+        ConflictRecord record = new ConflictRecord(status, Math.addExact(old.revision, 1L), authority, now,
+                old.evidence, 0);
         State next = new State(state);
-        next.rducConflicts.put(player, record);
+        next.playerConflicts.put(standingKey(player, faction), record);
+        if (status == Conflict.CEASEFIRE_PENDING || status == Conflict.TRUCE) {
+            next.activePlayerResponses.removeIf(id -> {
+                OperationRecord operation = next.operations.get(id);
+                PlayerIncident incident = next.playerIncidents.get(operation.sourceId);
+                if (!player.equals(incident.player) || !faction.equals(incident.faction)
+                        || operation.phase == OperationRecord.Phase.ACTIVE) return false;
+                // A reserved response may already have crossed the native call boundary.
+                next.operations.put(id, operation.advance(OperationRecord.Phase.CANCELLED, now,
+                        "ceasefire_native_outcome_unverified"));
+                return true;
+            });
+        }
         if (status.isActive()) {
             next.missions.replaceAll((id, mission) -> {
-                if (!mission.player.equals(player) || !mission.isOpen() || !mission.parties.involvesRduc()) {
+                if (!mission.player.equals(player) || !mission.isOpen() || !mission.parties.involves(faction)) {
                     return mission;
                 }
                 SiteRepair repair = next.siteRepairs.get(mission.site);
@@ -2303,7 +2409,7 @@ public final class SimulationData {
 
     public Decision missionEligibility(UUID player, MissionContract mission) {
         if (!player.equals(mission.player)) throw new IllegalArgumentException("NO_AUTHORITY");
-        return MissionEligibility.decide(rducConflict(player), mission.parties,
+        return missionDecision(player, mission.parties,
                 mission.phase == MissionContract.Phase.SUSPENDED_HOSTILITY);
     }
 
@@ -2312,7 +2418,16 @@ public final class SimulationData {
     }
 
     private void requireMissionParties(UUID player, UUID mission, Parties parties, String action) {
-        requireMissionDecision(player, mission, MissionEligibility.decide(rducConflict(player), parties, false), action);
+        requireMissionDecision(player, mission, missionDecision(player, parties, false), action);
+    }
+
+    private Decision missionDecision(UUID player, Parties parties, boolean suspended) {
+        if (parties.involvesRduc() && rducConflict(player).isActive()) return Decision.RDUC_HOSTILITY;
+        for (String faction : java.util.Arrays.asList(parties.issuer, parties.sponsor,
+                parties.beneficiary, parties.payoutAuthority)) {
+            if (playerConflict(player, faction).status.isActive()) return Decision.FACTION_HOSTILITY;
+        }
+        return suspended ? Decision.REVIEW_REQUIRED : Decision.ALLOWED;
     }
 
     private void requireMissionDecision(UUID player, UUID mission, Decision decision, String action) {
@@ -2341,7 +2456,7 @@ public final class SimulationData {
         ConfigSnapshot.Facility facility = config.facilities.get(site.archetype);
         if (rules == null || !rules.enabled || facility == null || !MissionContract.supports(rules) || !canOperate(site)
                 || !site.owner.equals(rules.parties.issuer) || !rules.siteCategories.contains(facility.category)
-                || MissionEligibility.decide(rducConflict(player), rules.parties, false) != Decision.ALLOWED) {
+                || missionDecision(player, rules.parties, false) != Decision.ALLOWED) {
             return false;
         }
         if ("work_order".equals(rules.type)) {
@@ -2924,27 +3039,37 @@ public final class SimulationData {
         }
     }
 
-    private static final class ConflictRecord {
-        static final ConflictRecord PEACE = new ConflictRecord(Conflict.PEACE, 0, "baseline", 0);
+    public static final class ConflictRecord {
+        static final ConflictRecord PEACE = new ConflictRecord(Conflict.PEACE, 0, "baseline", 0, null, 0);
 
-        final Conflict status;
-        final long revision;
-        final String authority;
-        final long changedAt;
+        public final Conflict status;
+        public final long revision;
+        public final String authority;
+        public final long changedAt;
+        public final UUID evidence;
+        public final long warningEnds;
 
-        ConflictRecord(Conflict status, long revision, String authority, long changedAt) {
+        ConflictRecord(Conflict status, long revision, String authority, long changedAt,
+                       UUID evidence, long warningEnds) {
             if (revision < 0 || changedAt < 0 || authority == null || authority.trim().isEmpty()
                     || authority.length() > 128) throw new IllegalArgumentException("Invalid political decision");
             this.status = Objects.requireNonNull(status, "status");
             this.revision = revision;
             this.authority = authority;
             this.changedAt = changedAt;
+            if (warningEnds != 0 && (status != Conflict.INCIDENT_REVIEW || evidence == null
+                    || warningEnds <= changedAt)) throw new IllegalArgumentException("Invalid war warning");
+            this.evidence = evidence;
+            this.warningEnds = warningEnds;
         }
 
-        NBTTagCompound write(UUID player) {
+        NBTTagCompound write(String key) {
             NBTTagCompound row = new NBTTagCompound();
             row.setInteger("Version", 1);
-            row.setUniqueId("Player", player);
+            row.setUniqueId("Player", UUID.fromString(key.substring(0, 36)));
+            row.setString("Faction", key.substring(37));
+            if (evidence != null) row.setUniqueId("Evidence", evidence);
+            row.setLong("WarningEnds", warningEnds);
             row.setString("Status", status.name());
             row.setLong("Revision", revision);
             row.setString("Authority", authority);
@@ -2956,7 +3081,8 @@ public final class SimulationData {
             if (requireInt(row, "Version") != 1 || !row.hasKey("Revision", 4) || row.getLong("Revision") <= 0
                     || !row.hasKey("ChangedAt", 4)) throw new IllegalArgumentException("Invalid conflict record");
             return new ConflictRecord(Conflict.valueOf(row.getString("Status")), row.getLong("Revision"),
-                    row.getString("Authority"), row.getLong("ChangedAt"));
+                    row.getString("Authority"), row.getLong("ChangedAt"),
+                    row.hasUniqueId("Evidence") ? row.getUniqueId("Evidence") : null, row.getLong("WarningEnds"));
         }
     }
 
@@ -3091,7 +3217,7 @@ public final class SimulationData {
         final Map<String, FactionStatus> factionStatuses = new TreeMap<>();
         final Map<UUID, SiteIncident> siteIncidents = new TreeMap<>();
         final Map<UUID, MissionContract> missions = new TreeMap<>();
-        final Map<UUID, ConflictRecord> rducConflicts = new TreeMap<>();
+        final Map<String, ConflictRecord> playerConflicts = new TreeMap<>();
         final Map<String, SiteGrant> siteGrants = new TreeMap<>();
         final Map<UUID, List<Zone>> zones = new TreeMap<>();
         final Map<String, String> civilizationPhases = new TreeMap<>();
@@ -3129,7 +3255,7 @@ public final class SimulationData {
             factionStatuses.putAll(old.factionStatuses);
             siteIncidents.putAll(old.siteIncidents);
             missions.putAll(old.missions);
-            rducConflicts.putAll(old.rducConflicts);
+            playerConflicts.putAll(old.playerConflicts);
             siteGrants.putAll(old.siteGrants);
             zones.putAll(old.zones);
             civilizationPhases.putAll(old.civilizationPhases);
@@ -3199,7 +3325,7 @@ public final class SimulationData {
                     || relations.size() > MAX_RECORDS || operations.size() > MAX_RECORDS
                     || factionStatuses.size() > MAX_RECORDS || siteIncidents.size() > MAX_RECORDS
                     || playerIncidents.size() > MAX_RECORDS
-                    || missions.size() > MAX_RECORDS || rducConflicts.size() > MAX_RECORDS
+                    || missions.size() > MAX_RECORDS || playerConflicts.size() > MAX_RECORDS
                     || vehicleOrders.size() > MAX_RECORDS || siteGrants.size() > MAX_RECORDS
                     || siteSupplies.size() > MAX_RECORDS || siteRepairs.size() > MAX_RECORDS) {
                 throw new IOException("Military simulation record limit reached");
@@ -3313,8 +3439,8 @@ public final class SimulationData {
             missions.values().forEach(mission -> missionRows.appendTag(mission.write()));
             root.setTag("MissionContracts", missionRows);
             NBTTagList conflictRows = new NBTTagList();
-            rducConflicts.forEach((player, conflict) -> conflictRows.appendTag(conflict.write(player)));
-            root.setTag("RducConflicts", conflictRows);
+            playerConflicts.forEach((key, conflict) -> conflictRows.appendTag(conflict.write(key)));
+            root.setTag("PlayerConflicts", conflictRows);
             if (!civilizationPhases.isEmpty()) {
                 NBTTagCompound phases = new NBTTagCompound();
                 phases.setString("Harvest", civilizationPhases.get("harvest"));
@@ -3609,12 +3735,23 @@ public final class SimulationData {
                     }
                     putUnique(loaded.siteIncidents, incident.id, incident);
                 }
-                if (root.hasKey("RducConflicts")) {
-                    NBTTagList rows = requireList(root, "RducConflicts");
+                for (String field : java.util.Arrays.asList("RducConflicts", "PlayerConflicts")) {
+                    if (!root.hasKey(field)) continue;
+                    NBTTagList rows = requireList(root, field);
                     if (rows.tagCount() > MAX_RECORDS) throw new IllegalArgumentException("Too many conflict cases");
                     for (int i = 0; i < rows.tagCount(); i++) {
                         NBTTagCompound row = rows.getCompoundTagAt(i);
-                        putUnique(loaded.rducConflicts, requireUuid(row, "Player"), ConflictRecord.read(row));
+                        UUID player = requireUuid(row, "Player");
+                        String faction = "RducConflicts".equals(field) ? FactionIds.RDUC
+                                : FactionIds.requireValid(row.getString("Faction"));
+                        ConflictRecord conflict = ConflictRecord.read(row);
+                        if (conflict.evidence != null) {
+                            PlayerIncident evidence = loaded.playerIncidents.get(conflict.evidence);
+                            if (evidence == null || !player.equals(evidence.player) || !faction.equals(evidence.faction)) {
+                                throw new IllegalArgumentException("Conflict references unrelated incident");
+                            }
+                        }
+                        putUnique(loaded.playerConflicts, standingKey(player, faction), conflict);
                     }
                 }
                 if (root.hasKey("MissionContracts")) {

@@ -10,7 +10,7 @@ import java.util.UUID;
 
 /** Durable, deduplicated evidence of a verified player action at a faction site. */
 public final class PlayerIncident {
-    public enum Kind { RESTRICTED_ACCESS, UNAUTHORIZED_ENTRY, UNAUTHORIZED_EXTRACTION }
+    public enum Kind { RESTRICTED_ACCESS, UNAUTHORIZED_ENTRY, UNAUTHORIZED_EXTRACTION, HOSTILE_DAMAGE }
 
     public final UUID id;
     public final UUID player;

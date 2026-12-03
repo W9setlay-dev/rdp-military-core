@@ -1,6 +1,7 @@
 package com.rdp.militarycore.command;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.campaign.OldFactory;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.ai.config.AiDirectorConfig;
@@ -76,7 +77,7 @@ public final class FactionCommand extends CommandBase {
             return;
         }
         if ("conflict".equals(args[0])) {
-            rducConflict(sender, args);
+            playerConflict(sender, args);
             return;
         }
         if ("policy".equals(args[0])) {
@@ -639,36 +640,59 @@ public final class FactionCommand extends CommandBase {
         throw new WrongUsageException("/faction mission accept <definition>");
     }
 
-    private void rducConflict(ICommandSender sender, String[] args) throws CommandException {
-        requirePermission(sender, 4);
+    private void playerConflict(ICommandSender sender, String[] args) throws CommandException {
+        boolean status = args.length >= 2 && "status".equals(args[1]);
+        boolean set = args.length >= 2 && "set".equals(args[1]);
         if (!(sender.getEntityWorld() instanceof WorldServer)
-                || !(args.length == 3 && "status".equals(args[1])
-                || args.length == 4 && "set".equals(args[1]))) {
-            throw new WrongUsageException("/faction conflict status <player-uuid> | set <player-uuid> <state>");
+                || !(status && (args.length == 3 || args.length == 4)
+                || set && (args.length == 4 || args.length == 6))) {
+            throw new WrongUsageException("/faction conflict status <faction|player-uuid> [faction]"
+                    + " | set <player-uuid> <faction> <state> <revision>");
         }
         SimulationRuntime runtime = simulation();
         SimulationData data = runtime.data();
         try {
-            UUID player = UUID.fromString(args[2]);
-            if (args.length == 3) {
-                send(sender, data.rducConflict(player).name() + " revision " + data.rducConflictRevision(player));
+            if (status) {
+                UUID subject;
+                String faction;
+                if (args.length == 3 && args[2].contains(":")) {
+                    subject = getCommandSenderAsPlayer(sender).getUniqueID();
+                    faction = FactionIds.requireValid(args[2]);
+                } else {
+                    requirePermission(sender, 4);
+                    subject = UUID.fromString(args[2]);
+                    faction = args.length == 4 ? FactionIds.requireValid(args[3]) : FactionIds.RDUC;
+                }
+                SimulationData.ConflictRecord row = data.playerConflict(subject, faction);
+                send(sender, faction + " " + row.status + " revision " + row.revision
+                        + ", reputation " + data.getStanding(subject, faction).reputation
+                        + ", authority " + row.authority
+                        + (row.warningEnds == 0 ? "" : ", warning ends at tick " + row.warningEnds));
                 return;
             }
+            requirePermission(sender, 4);
+            UUID player = UUID.fromString(args[2]);
+            String faction = args.length == 6 ? FactionIds.requireValid(args[3]) : FactionIds.RDUC;
+            long expectedRevision = args.length == 6 ? Long.parseLong(args[5]) : data.playerConflict(player, faction).revision;
             if (sender != sender.getServer() && !(sender.getCommandSenderEntity() instanceof EntityPlayerMP)) {
                 throw new IllegalArgumentException("An operator or the dedicated server console is required");
             }
-            Conflict status = Conflict.valueOf(args[3].toUpperCase(java.util.Locale.ROOT));
+            Conflict next = Conflict.valueOf(args[args.length == 6 ? 4 : 3].toUpperCase(java.util.Locale.ROOT));
             String authority = sender == sender.getServer() ? "server"
                     : sender.getCommandSenderEntity().getUniqueID().toString();
-            long now = sender.getEntityWorld().getTotalWorldTime();
-            runtime.submit(() -> data.setRducConflict(player, status, authority, now))
+            long now = sender.getServer().getWorld(0).getTotalWorldTime();
+            runtime.submit(() -> data.setPlayerConflict(player, faction, next, expectedRevision, authority, now))
                     .whenComplete((revision, failure) -> {
                         if (failure != null) {
                             send(sender, "Political decision rejected. " + failure.getMessage());
                         } else {
-                            LOGGER.info("RDUC conflict decision player={} authority={} state={} revision={}",
-                                    player, authority, status, revision);
-                            send(sender, "RDUC conflict " + status + " revision " + revision);
+                            LOGGER.info("Conflict decision faction={} player={} authority={} state={} revision={}",
+                                    faction, player, authority, next, revision);
+                            send(sender, faction + " conflict " + next + " revision " + revision);
+                            EntityPlayerMP subject = sender.getServer().getPlayerList().getPlayerByUUID(player);
+                            if (subject != null && subject != sender) {
+                                send(subject, faction + " conflict state changed to " + next);
+                            }
                         }
                     });
         } catch (IllegalArgumentException failure) {

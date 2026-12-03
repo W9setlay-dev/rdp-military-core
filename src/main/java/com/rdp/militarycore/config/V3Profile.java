@@ -68,6 +68,8 @@ public final class V3Profile {
         public final int escalationWatchReputation;
         public final int escalationHostileReputation;
         public final int escalationWarReputation;
+        public final int warWarningTicks;
+        private final Set<String> formalWarFactions;
 
         private SiteSettings(JsonObject settings) throws IOException {
             for (java.util.Map.Entry<String, JsonElement> entry : settings.entrySet()) {
@@ -77,7 +79,7 @@ public final class V3Profile {
                         "cross_site_reports", "manual_launches", "native_defense", "nuclear_escalation",
                         "player_access_incidents", "access_incident_reputation_penalty",
                         "escalation_watch_reputation", "escalation_hostile_reputation",
-                        "escalation_war_reputation").contains(key)) {
+                        "escalation_war_reputation", "war_warning_ticks", "formal_war_factions").contains(key)) {
                     throw new IOException("Unknown V3 sites setting " + key);
                 }
             }
@@ -95,6 +97,24 @@ public final class V3Profile {
             escalationWatchReputation = setting(settings, "escalation_watch_reputation", -20, -100, -1);
             escalationHostileReputation = setting(settings, "escalation_hostile_reputation", -50, -100, -1);
             escalationWarReputation = setting(settings, "escalation_war_reputation", -80, -100, -1);
+            warWarningTicks = setting(settings, "war_warning_ticks", 1200, 200, 72000);
+            formalWarFactions = new java.util.HashSet<>();
+            JsonElement configuredFactions = settings.get("formal_war_factions");
+            if (configuredFactions == null) {
+                formalWarFactions.add(com.rdp.militarycore.faction.FactionIds.RDUC);
+            } else {
+                if (!configuredFactions.isJsonArray()) throw new IOException("Expected formal_war_factions array");
+                for (JsonElement entry : configuredFactions.getAsJsonArray()) {
+                    if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive().isString()) {
+                        throw new IOException("Expected faction ID in formal_war_factions");
+                    }
+                    try {
+                        formalWarFactions.add(com.rdp.militarycore.faction.FactionIds.requireValid(entry.getAsString()));
+                    } catch (IllegalArgumentException invalid) {
+                        throw new IOException("Invalid faction ID in formal_war_factions", invalid);
+                    }
+                }
+            }
             if (escalationWatchReputation <= escalationHostileReputation
                     || escalationHostileReputation <= escalationWarReputation) {
                 throw new IOException("Player escalation thresholds must descend from watch to hostile to war");
@@ -129,6 +149,10 @@ public final class V3Profile {
                 throw new IOException(key + " must be a boolean");
             }
             return value.getAsBoolean();
+        }
+
+        public boolean declaresFormalWar(String faction) {
+            return formalWarFactions.contains(faction);
         }
 
         public PlayerEscalation escalationFor(int reputation) {

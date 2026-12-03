@@ -890,6 +890,56 @@ public final class SimulationRuntime {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void onFactionAssetDamage(LivingDamageEvent event) {
+        Entity source = event.getSource().getTrueSource();
+        Entity victim = event.getEntityLiving();
+        if (data == null || event.isCanceled() || event.getAmount() <= 0
+                || !(source instanceof EntityPlayerMP) || source instanceof FakePlayer
+                || source.world != victim.world || !belongsToServer(victim.world)
+                || !server.isCallingFromMinecraftThread()) return;
+        EntityPlayerMP player = (EntityPlayerMP) source;
+        if (player.isSpectator() || player.capabilities.isCreativeMode) return;
+        SimulationData.Asset asset = activeAsset(victim);
+        FactionCore core = FactionCore.INSTANCE;
+        if (asset == null || asset.owner == null || asset.siteId == null || core.getV3Profile() == null
+                || !core.getV3Profile().sites.playerAccessIncidents) return;
+        com.rdp.militarycore.config.V3Profile profile = core.getV3Profile();
+        BlockPos position = victim.getPosition();
+        long now = server.getWorld(0).getTotalWorldTime();
+        submit(() -> data.recordHostileDamage(player.getUniqueID(), asset.siteId, asset.dimension,
+                asset.owner, position, profile, now)).thenAccept(incident -> {
+            if (incident != null) {
+                notifyConflictWarning(incident);
+                core.getEventBus().post(new com.rdp.militarycore.events.PlayerSiteIncidentEvent(
+                        incident, data.getStanding(incident.player, incident.faction).reputation));
+            }
+        });
+    }
+
+    @SubscribeEvent
+    public void replayConflictNotices(net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent event) {
+        if (data == null || !belongsToServer(event.player.world)) return;
+        for (SimulationData.ConflictRecord warning : data.playerConflictNotices(event.player.getUniqueID())) {
+            sendConflictNotice(event.player, warning);
+        }
+    }
+
+    public void notifyConflictWarning(PlayerIncident incident) {
+        SimulationData.ConflictRecord warning = data.playerConflict(incident.player, incident.faction);
+        EntityPlayerMP player = server.getPlayerList().getPlayerByUUID(incident.player);
+        if (player != null && warning.warningEnds > 0 && incident.id.equals(warning.evidence)) {
+            sendConflictNotice(player, warning);
+        }
+    }
+
+    private void sendConflictNotice(EntityPlayer player, SimulationData.ConflictRecord warning) {
+        PlayerIncident evidence = data.getPlayerIncident(warning.evidence);
+        if (evidence != null) player.sendMessage(new net.minecraft.util.text.TextComponentString(
+                evidence.faction + " conflict state: " + warning.status + ", incident " + evidence.id
+                        + (warning.warningEnds == 0 ? "." : ", warning ends at tick " + warning.warningEnds + ".")));
+    }
+
     public RegisteredSites registeredSites() { return registeredSites; }
 
     public String verifiedActorHash(Entity entity) { return actorProviders.verifiedHash(entity); }
@@ -950,6 +1000,19 @@ public final class SimulationRuntime {
         actorTasks.tick(data, aiConfig, tick);
         if (!data.isWritePending() && tick % 20 == 0 && data.hasExpiredPlayerResponses(tick)) {
             submit(() -> data.expirePlayerResponses(tick));
+        }
+        if (!data.isWritePending() && tick % 20 == 0) {
+            SimulationData.ConflictRecord warning = data.dueWarWarning(tick);
+            if (warning != null) {
+                PlayerIncident evidence = data.getPlayerIncident(warning.evidence);
+                EntityPlayerMP player = server.getPlayerList().getPlayerByUUID(evidence.player);
+                boolean eligible = player == null || (!player.isSpectator() && !player.capabilities.isCreativeMode);
+                submit(() -> data.resolveWarWarning(warning, FactionCore.INSTANCE.getV3Profile(), eligible, tick))
+                        .thenAccept(declared -> {
+                            if (player != null) player.sendMessage(new net.minecraft.util.text.TextComponentString(
+                                    evidence.faction + (declared ? " has declared war." : " ended the war review.")));
+                        });
+            }
         }
         tickAviation(tick);
         if (!data.isWritePending() && tick % 10 == 0 && data.hasActiveServices()) {
