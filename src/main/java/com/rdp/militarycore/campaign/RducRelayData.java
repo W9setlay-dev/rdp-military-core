@@ -27,6 +27,7 @@ public final class RducRelayData extends WorldSavedData {
     public RducRelayData(String name) { super(name); }
 
     static RducRelayData get(WorldServer world) {
+        assert world.getMinecraftServer() != null;
         if (!world.getMinecraftServer().isCallingFromMinecraftThread())
             throw new IllegalStateException("Relay access requires the server thread");
         MapStorage storage = world.getMinecraftServer().getWorld(0).getPerWorldStorage();

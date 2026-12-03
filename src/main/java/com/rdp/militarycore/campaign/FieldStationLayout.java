@@ -1,15 +1,13 @@
 package com.rdp.militarycore.campaign;
 
-import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 
 import java.util.UUID;
 
-/** Initial authored field station. All changes are submitted through Rewriter. */
+/** Coordinates and receipt lookup for field stations in earlier saves. */
 final class FieldStationLayout {
     private static final int WIDTH = 7;
     private static final int HEIGHT = 4;
@@ -20,19 +18,6 @@ final class FieldStationLayout {
 
     static BlockPos archive(BlockPos origin) { return origin.add(1, 1, 3); }
     static BlockPos actor(BlockPos origin) { return origin.add(5, 1, 3); }
-
-    NBTTagCompound submit(WorldServer world, BlockPos origin, UUID facility) throws ReflectiveOperationException {
-        BlockPos end = origin.add(WIDTH - 1, HEIGHT - 1, WIDTH - 1);
-        NBTTagList cells = new NBTTagList();
-        for (int y = 0; y < HEIGHT; y++) {
-            for (int z = 0; z < WIDTH; z++) {
-                for (int x = 0; x < WIDTH; x++) {
-                    AuthoredSites.cell(cells, origin.add(x, y, z), Blocks.AIR, blockAt(x, y, z));
-                }
-            }
-        }
-        return sites.submit(world, origin, end, facility, FieldStationData.SITE, 1, cells);
-    }
 
     NBTTagCompound status(WorldServer world, UUID job) throws ReflectiveOperationException {
         return sites.status(world, job);
@@ -63,11 +48,4 @@ final class FieldStationLayout {
         }
     }
 
-    private static Block blockAt(int x, int y, int z) {
-        if (y == 0) return Blocks.STONEBRICK;
-        if (y == HEIGHT - 1) return x == DOOR && z == DOOR ? Blocks.GLOWSTONE : Blocks.STONEBRICK;
-        if (z == 0 || z == WIDTH - 1) return x == DOOR ? Blocks.AIR : Blocks.STONEBRICK;
-        if (x == 0 || x == WIDTH - 1) return y == 2 ? Blocks.GLASS : Blocks.STONEBRICK;
-        return x == 1 && y == 1 && z == 3 ? Blocks.BOOKSHELF : Blocks.AIR;
-    }
 }

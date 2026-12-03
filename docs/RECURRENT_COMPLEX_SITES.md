@@ -2,6 +2,19 @@
 
 Copy the packaged `config/rdp-military-core/v3/recurrent-complex-sites.json` into the server config directory if it is absent. The facility key and faction must exist in the Military configuration. Run `/faction config validate` to check the mappings and `/faction config reload` to apply changes on a running server.
 
+## Campaign templates
+
+Install the four `rdp_campaign_*.rcst` files from `structures/active` in the adjoining `structures/active` directory. For an existing profile, merge the four `campaign` rows into its site config so its natural and manual assignments are preserved. The campaign templates have no natural generation rules. Place each through its campaign command to record the RC receipt and register the corresponding faction facility.
+
+| Campaign command | Template | Site behavior |
+| --- | --- | --- |
+| `/rdpfieldstation place` | `rdp_campaign_field_station` | Archive, actor position, and a repairable glass window |
+| `/rdpoldfactory place` | `rdp_campaign_old_factory` | Survey, sensor, damaged-work revision journal, and funded repair cell |
+| `/rdprducrelay place` | `rdp_campaign_rduc_relay` | RDUC logistics site with a redstone-powered console |
+| `/rdpperimeter place` | `rdp_campaign_farmstead` | Civilian home, shelter, and evacuation register |
+
+Use the loaded template's lower corner for each command. Existing campaign saves can still read their original Rewriter placement receipts, and later block repairs continue through Rewriter. In Lab, an `Unknown RC registry ID basemilitar` error paired with `Push back buffer is full` on `basemilitar.rcst` can be repaired by rewriting the ZIP container with stored entries and preserving the exact member bytes.
+
 The installed Recurrent Complex Volts 2.0.1.4 archive was fingerprinted as `6E6B4AEF94F7FD86EEBED8D4F7B5C82DABE00B77E3289EBDB1FE7AECBF237257`. Its `FileLoader.load()` uses the case-sensitive filename stem when no explicit name is supplied, and its registry lookup uses that key directly. Thus `militar.rcst` is looked up as `militar`, not as a guessed namespace-qualified ID. The installed Techguns 2.2.0.1 and WarTech Reforged 2.0.0 optimized for NTM-CE archives were also inspected for the native deployment adapter.
 
 The shipped mapping recognizes the active `militar.rcst` as a natural RDUC forward-base site in dimension 0. Its exact `structure.json` includes a `type: natural` generation entry with the Overworld biome/dimension presets; Military intentionally admits only dimension 0. The installed template is 26x20x16, authored by Terri1237, and declares `mod:hbm`; its NBT contains 85 tile entities and no entities. The mapping configures two Techguns guards in the persistent `rduc_ground_troops` squad and 48-block radio reports on the `rduc-military` link, but this is not proof the actors can spawn or that the template provides powered communications. Military registers discovered placements with zero initial stock; successful native deployment, report delivery, and operating-base behavior still require runtime validation.
@@ -49,6 +62,8 @@ Native API/hash verification is static evidence. Runtime launch, ticket expiry, 
 The command uses Recurrent Complex's original transform and writes a persistent placement binding only after RC reports a completed placement with no generation-info ID. It refuses unknown or non-manual templates, dimensions not enabled by the mapping, unloaded chunks, world-border/build-height violations, claims, protected regions, overlapping placements, or an unreconciled Military save. It does not force-load chunks. Repeating the same command at the same origin reuses the saved receipt; a missing or inconsistent receipt is reported for reconciliation instead of silently rebuilding. The placement is registered as an RDUC airfield with no automatic troop or vehicle deployment from this manual-only mapping.
 
 The Snow Airbase is 448×38×256 blocks, so prepare and validate it in a fresh disposable world; a normal player view distance may not keep its entire footprint loaded. Do not run the builder in an existing player save.
+
+Required manual templates may declare the same supported anchors and operational capabilities as assigned RC sites. Automatic capabilities still follow the existing profile, ownership, loaded-area, and readiness rules. Optional manual templates such as the Snow Airbase accept ownership only.
 
 This example uses an illustrative ID and offsets. Set the offsets for the actual template before enabling the row. Coordinates are relative to the template's minimum corner. Military applies RC's saved rotation and mirror to positions and facings.
 

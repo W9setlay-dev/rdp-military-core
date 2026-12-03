@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Objects;
 
 /** Captures the live registry used by this world for campaign adapter authoring. */
 public final class CampaignRegistryCommand extends CommandBase {
@@ -53,7 +54,8 @@ public final class CampaignRegistryCommand extends CommandBase {
 
         JsonObject entities = new JsonObject();
         ForgeRegistries.ENTITIES.getKeys().stream().sorted().forEach(key ->
-                entities.addProperty(key.toString(), ForgeRegistries.ENTITIES.getValue(key)
+                entities.addProperty(key.toString(),
+                        Objects.requireNonNull(ForgeRegistries.ENTITIES.getValue(key))
                         .getEntityClass().getName()));
         report.add("entities", entities);
 

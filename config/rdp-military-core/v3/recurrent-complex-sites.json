@@ -3,6 +3,38 @@
   "$comment": "Faction-owned Recurrent Complex assignments. Runtime-native entities and defenses require verified live providers.",
   "sites": [
     {
+      "id": "rdp_campaign_field_station",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_forward_base",
+      "campaign": "rdp.site.foundation_field_station",
+      "dimensions": [0],
+      "anchors": {"archive": [1, 1, 3], "actor": [5, 1, 3], "repair": [0, 2, 3]}
+    },
+    {
+      "id": "rdp_campaign_old_factory",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_manufacturing",
+      "campaign": "rdp.site.old_factory",
+      "dimensions": [0],
+      "anchors": {"survey": [3, 1, 4], "sensor": [9, 1, 2], "repair": [4, 1, 4], "journal": [5, 1, 4]}
+    },
+    {
+      "id": "rdp_campaign_rduc_relay",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_logistics_hub",
+      "campaign": "rdp.site.rduc_relay",
+      "dimensions": [0],
+      "anchors": {"console": [1, 1, 4]}
+    },
+    {
+      "id": "rdp_campaign_farmstead",
+      "faction": "rdp:civilian_settlements",
+      "facility": "civilian_shelter",
+      "campaign": "rdp.site.nearby_farmstead",
+      "dimensions": [0],
+      "anchors": {"home": [2, 1, 2], "shelter": [10, 1, 2], "register": [10, 1, 3]}
+    },
+    {
       "id": "militar",
       "faction": "rdp:rduc",
       "facility": "rpuc_forward_base",

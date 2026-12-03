@@ -613,7 +613,8 @@ public final class RegisteredSites {
             deployment.clear();
             resourceConfigurationFailures.clear();
             registeredResourceAccounts.clear();
-            status = "RC site mappings " + accepted.size() + ", Techguns ownership mappings "
+            status = "RC site mappings " + accepted.size() + " (campaign " + candidate.campaign.size()
+                    + "), Techguns ownership mappings "
                     + structureBindings.size() + ", optional templates unavailable " + unavailableTemplates.size()
                     + ", disabled unassigned naval mappings " + candidate.disabledNavalMappings.size();
             for (String id : unavailableTemplates) {
@@ -681,6 +682,9 @@ public final class RegisteredSites {
                 || !world.getWorldBorder().contains(bounds.max) || bounds.min.getY() < 0
                 || bounds.max.getY() >= world.getHeight() || conflict(world, bounds) || protectedFootprint(world, bounds)) {
             throw new IllegalStateException("RC footprint must be loaded, inside the world and clear of claims");
+        }
+        if (provider.hasPlacementIn(world, bounds)) {
+            throw new IllegalStateException("RC footprint overlaps a saved placement");
         }
         NBTTagCompound binding = new NBTTagCompound();
         binding.setInteger("Dimension", world.provider.getDimension());

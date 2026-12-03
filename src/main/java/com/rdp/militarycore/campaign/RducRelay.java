@@ -27,7 +27,7 @@ import org.apache.logging.log4j.Logger;
 import java.lang.reflect.InvocationTargetException;
 import java.util.UUID;
 
-/** Provisions the Core blueprint through Rewriter and exposes its powered console. */
+/** Provisions the Recurrent Complex relay and exposes its powered console. */
 public final class RducRelay extends CommandBase {
     private static final Logger LOG = LogManager.getLogger("rdp_military_rduc_relay");
     private AuthoredSites api;

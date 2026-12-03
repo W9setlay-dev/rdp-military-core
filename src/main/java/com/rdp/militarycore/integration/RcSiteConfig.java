@@ -175,12 +175,15 @@ final class RcSiteConfig {
             if (dimensions.isEmpty() || dimensions.size() > 32) {
                 throw new IllegalArgumentException("Specify 1 to 32 dimensions");
             }
-            if (manual && (natural || row.has("campaign") || row.has("anchors") || row.has("techguns")
+            if (manual && (natural || row.has("campaign"))) {
+                throw new IllegalArgumentException("Manual-only mappings cannot enable natural generation or campaigns");
+            }
+            if (optionalTemplate && (row.has("anchors") || row.has("techguns")
                     || row.has("wartech") || row.has("mcheli") || row.has("squads") || row.has("launches")
                     || row.has("defense") || row.has("reports") || row.has("nuclear") || row.has("nativeHbmOil")
                     || row.has("abstractResources") || row.has("strikes") || row.has("autonomy"))) {
                 throw new IllegalArgumentException(
-                        "Manual-only mappings cannot enable natural generation, campaigns, or site assets");
+                        "Optional manual templates cannot enable site capabilities");
             }
             if (!natural && campaign.isEmpty() && !manual) {
                 throw new IllegalArgumentException("Specify dimensions and at least one placement source");

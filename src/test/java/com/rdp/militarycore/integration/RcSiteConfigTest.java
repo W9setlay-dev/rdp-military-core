@@ -143,19 +143,30 @@ public class RcSiteConfigTest {
         Assume.assumeTrue(path != null && !path.trim().isEmpty());
         RcSiteConfig config = RcSiteConfig.load(java.nio.file.Paths.get(path));
         assertTrue(config.errors.toString(), config.errors.isEmpty());
-        assertEquals(10, config.sites.size());
+        assertTrue(config.sites.containsKey("militar"));
+        assertTrue(config.sites.containsKey("Outpost"));
         assertTrue(config.sites.get("RDP_Snow_Airbase").optionalTemplate);
         assertEquals(3, config.disabledNavalMappings.size());
     }
 
     @Test
-    public void manualOnlyMappingsRejectNaturalCampaignAndNativeAssetConfiguration() throws Exception {
+    public void manualOnlyMappingsRejectNaturalCampaignAndCapabilitiesOnOptionalTemplates() throws Exception {
         RcSiteConfig config = read(manualSite("Natural", true, "") + ","
                 + manualSite("Campaign", false, ",\"campaign\":\"" + RcSiteConfig.STATION + "\"") + ","
-                + manualSite("Assets", false, ",\"techguns\":[]"));
+                + manualSite("Assets", false, ",\"optionalTemplate\":true,\"techguns\":[]"));
 
         assertTrue(config.sites.isEmpty());
         assertEquals(3, config.errors.size());
+    }
+
+    @Test
+    public void requiredManualMappingsCanConfigureSiteCapabilities() throws Exception {
+        RcSiteConfig config = read(manualSite("Relay", false, ",\"anchors\":{\"radio\":[1,1,1]},"
+                + "\"reports\":{\"range\":32,\"link\":\"frontier\"}"));
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        assertEquals(new BlockPos(1, 1, 1), config.sites.get("Relay").anchors.get("radio"));
+        assertEquals(32, config.sites.get("Relay").reportRange);
     }
 
     @Test

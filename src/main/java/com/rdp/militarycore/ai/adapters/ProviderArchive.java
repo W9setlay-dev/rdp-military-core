@@ -35,7 +35,8 @@ public final class ProviderArchive {
                 if (expected.equals(actual)) return actual;
             }
         } catch (IOException failure) {
-            LogManager.getLogger("rdp_military_ai").warn("Could not verify provider {}", archive, failure);
+            LogManager.getLogger("rdp_military_ai")
+                    .warn("Could not verify provider {}", archive, failure);
         }
         return null;
     }

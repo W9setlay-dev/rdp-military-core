@@ -109,6 +109,14 @@ final class RecurrentComplexProvider {
         return receipt != null && receipt.complete ? receipt : null;
     }
 
+    boolean hasPlacementIn(WorldServer world, SiteBounds bounds) throws ReflectiveOperationException {
+        StructureBoundingBox box = new StructureBoundingBox(bounds.min.getX(), bounds.min.getY(), bounds.min.getZ(),
+                bounds.max.getX(), bounds.max.getY(), bounds.max.getZ());
+        try (Stream<?> touching = (Stream<?>) overlaps.invoke(journal.invoke(null, world), box)) {
+            return touching.findAny().isPresent();
+        }
+    }
+
     Placement generate(WorldServer world, String id, BlockPos origin, long seed)
             throws ReflectiveOperationException {
         Object request = generator.getConstructor().newInstance();
