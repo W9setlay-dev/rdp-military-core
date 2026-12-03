@@ -21,14 +21,22 @@ import java.util.Set;
 
 final class RcSiteConfig {
     static final String FILE = "recurrent-complex-sites.json";
+
+    static boolean supportsFpvType(String type) {
+        return "mcheli:fpvof34".equals(type) || "mcheli:fpvskyrusoriz".equals(type);
+    }
+
     static final String STATION = "rdp.site.foundation_field_station";
     static final String FACTORY = "rdp.site.old_factory";
     static final String RELAY = "rdp.site.rduc_relay";
     static final String FARM = "rdp.site.nearby_farmstead";
 
+    enum Autonomy { MANUAL, LOCAL, LINKED }
+
     final Map<String, Site> sites = new LinkedHashMap<>();
     final Map<String, Site> campaign = new LinkedHashMap<>();
     final List<String> errors = new ArrayList<>();
+    final List<DisabledNavalMapping> disabledNavalMappings = new ArrayList<>();
 
     static RcSiteConfig load(Path path) throws IOException {
         RcSiteConfig config = new RcSiteConfig();
@@ -45,12 +53,24 @@ final class RcSiteConfig {
         for (JsonElement item : root.getAsJsonArray("sites")) {
             row++;
             try {
-                Site site = new Site(item.getAsJsonObject());
+                JsonObject source = item.getAsJsonObject();
+                if (source.has("naval")) {
+                    DisabledNavalMapping naval = new DisabledNavalMapping(source);
+                    if (!ids.add(naval.id)) {
+                        config.sites.values().removeIf(prior -> prior.id.equals(naval.id));
+                        config.disabledNavalMappings.removeIf(prior -> prior.id.equals(naval.id));
+                        throw new IllegalArgumentException("Duplicate RC ID or campaign key");
+                    }
+                    config.disabledNavalMappings.add(naval);
+                    continue;
+                }
+                Site site = new Site(source);
                 boolean unique = ids.add(site.id);
                 boolean uniqueStage = site.campaign.isEmpty() || stages.add(site.campaign);
                 if (!unique || !uniqueStage) {
                     config.sites.values().removeIf(prior -> prior.id.equals(site.id)
                             || (!site.campaign.isEmpty() && prior.campaign.equals(site.campaign)));
+                    config.disabledNavalMappings.removeIf(prior -> prior.id.equals(site.id));
                     throw new IllegalArgumentException("Duplicate RC ID or campaign key");
                 }
                 config.sites.put(site.id, site);
@@ -62,6 +82,51 @@ final class RcSiteConfig {
             if (!site.campaign.isEmpty()) config.campaign.put(site.campaign, site);
         });
         return config;
+    }
+
+    static final class DisabledNavalMapping {
+        final String id;
+        final List<String> templates = new ArrayList<>();
+
+        DisabledNavalMapping(JsonObject row) {
+            checkFields(row, "id", "faction", "facility", "natural", "manual", "optionalTemplate",
+                    "dimensions", "naval");
+            id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
+            string(row, "facility", "[a-z][a-z0-9_]{0,47}");
+            if (!row.has("faction") || !row.get("faction").isJsonNull()
+                    || !row.has("natural") || bool(row, "natural")
+                    || !row.has("manual") || !bool(row, "manual")
+                    || !row.has("optionalTemplate") || !bool(row, "optionalTemplate")) {
+                throw new IllegalArgumentException("Unassigned naval mappings must remain optional, manual, and disabled");
+            }
+            if (!row.has("dimensions") || !row.get("dimensions").isJsonArray()
+                    || row.getAsJsonArray("dimensions").size() < 1
+                    || row.getAsJsonArray("dimensions").size() > 32) {
+                throw new IllegalArgumentException("Specify 1 to 32 dimensions");
+            }
+            Set<Integer> dimensions = new LinkedHashSet<>();
+            for (JsonElement dimension : row.getAsJsonArray("dimensions")) {
+                if (!dimensions.add(integer(dimension))) throw new IllegalArgumentException("Duplicate dimension");
+            }
+            JsonObject naval = row.getAsJsonObject("naval");
+            checkFields(naval, "templates", "commissioning", "factionAssignment");
+            if (!"DISABLED".equals(string(naval, "commissioning", "DISABLED"))
+                    || !"UNASSIGNED".equals(string(naval, "factionAssignment", "UNASSIGNED"))
+                    || !naval.has("templates") || !naval.get("templates").isJsonArray()
+                    || naval.getAsJsonArray("templates").size() < 1
+                    || naval.getAsJsonArray("templates").size() > 8) {
+                throw new IllegalArgumentException("Naval templates must remain disabled and unassigned");
+            }
+            Set<String> uniqueTemplates = new LinkedHashSet<>();
+            for (JsonElement template : naval.getAsJsonArray("templates")) {
+                if (template == null || !template.isJsonPrimitive() || !template.getAsJsonPrimitive().isString()
+                        || !template.getAsString().matches("[a-z0-9_-]{1,96}\\.rcst")
+                        || !uniqueTemplates.add(template.getAsString())) {
+                    throw new IllegalArgumentException("Invalid or duplicate optional naval template");
+                }
+                templates.add(template.getAsString());
+            }
+        }
     }
 
     static final class Site {
@@ -79,6 +144,8 @@ final class RcSiteConfig {
         final List<Squad> squads = new ArrayList<>();
         final List<ResourceField> abstractResources = new ArrayList<>();
         final Map<String, Launch> launches = new LinkedHashMap<>();
+        final Map<String, Strike> strikes = new LinkedHashMap<>();
+        final Autonomy autonomy;
         final Defense defense;
         final Nuclear nuclear;
         final int reportRange;
@@ -88,13 +155,15 @@ final class RcSiteConfig {
         Site(JsonObject row) {
             checkFields(row, "id", "faction", "facility", "campaign", "natural", "manual", "dimensions", "anchors",
                     "techguns", "wartech", "squads", "launches", "defense", "reports", "nuclear",
-                    "abstractResources", "mcheli", "nativeHbmOil", "optionalTemplate");
+                    "abstractResources", "mcheli", "nativeHbmOil", "optionalTemplate", "autonomy", "strikes");
             id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
             faction = FactionIds.requireValid(string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}"));
             archetype = string(row, "facility", "[a-z][a-z0-9_]{0,47}");
             campaign = row.has("campaign") ? string(row, "campaign", "rdp\\.site\\.[a-z_]+") : "";
             natural = bool(row, "natural");
             manual = bool(row, "manual");
+            autonomy = Autonomy.valueOf(row.has("autonomy")
+                    ? string(row, "autonomy", "MANUAL|LOCAL|LINKED") : "MANUAL");
             optionalTemplate = bool(row, "optionalTemplate");
             if (optionalTemplate && (!manual || natural || !campaign.isEmpty())) {
                 throw new IllegalArgumentException("Optional templates must be manual-only and outside the campaign");
@@ -109,7 +178,7 @@ final class RcSiteConfig {
             if (manual && (natural || row.has("campaign") || row.has("anchors") || row.has("techguns")
                     || row.has("wartech") || row.has("mcheli") || row.has("squads") || row.has("launches")
                     || row.has("defense") || row.has("reports") || row.has("nuclear") || row.has("nativeHbmOil")
-                    || row.has("abstractResources"))) {
+                    || row.has("abstractResources") || row.has("strikes") || row.has("autonomy"))) {
                 throw new IllegalArgumentException(
                         "Manual-only mappings cannot enable natural generation, campaigns, or site assets");
             }
@@ -189,6 +258,19 @@ final class RcSiteConfig {
                     }
                 }
             }
+            if (row.has("strikes")) {
+                if (!natural || (!FactionIds.RDUC.equals(faction) && !"rdp:chaos_insurgency".equals(faction))
+                        || row.getAsJsonArray("strikes").size() > 8) {
+                    throw new IllegalArgumentException("Site strikes require a natural RDUC or Chaos mapping "
+                            + "and at most 8 strike definitions");
+                }
+                for (JsonElement item : row.getAsJsonArray("strikes")) {
+                    Strike strike = new Strike(item.getAsJsonObject());
+                    if (strikes.putIfAbsent(strike.id, strike) != null) {
+                        throw new IllegalArgumentException("Duplicate site strike " + strike.id);
+                    }
+                }
+            }
             nuclear = row.has("nuclear") ? new Nuclear(row.getAsJsonObject("nuclear")) : null;
             if (nuclear != null && !anchors.containsKey("nuclear_silo")) {
                 throw new IllegalArgumentException("Nuclear site requires a nuclear_silo anchor");
@@ -201,6 +283,9 @@ final class RcSiteConfig {
             link = reports.has("link") ? string(reports, "link", "[a-z0-9_.-]{1,48}") : "";
             if (!link.isEmpty() && (!anchors.containsKey("radio") || reportRange == 0 || reportTicks == 0)) {
                 throw new IllegalArgumentException("A radio link requires a radio anchor and enabled reports");
+            }
+            if (autonomy == Autonomy.LINKED && (defense == null || link.isEmpty())) {
+                throw new IllegalArgumentException("Linked defense autonomy requires a defense and radio link");
             }
         }
 
@@ -289,19 +374,25 @@ final class RcSiteConfig {
                     "interceptors", "ammunition", "routine");
             else checkFields(row, "id", "type", "role", "offset", "facing", "routine");
             this.vehicle = vehicle || drone || mcheli;
-            duty = mcheli ? McHeliGround.Duty.valueOf(string(row, "duty", "PARKED|TURRET|FRONTLINE|AIR_PATROL")) : null;
+            duty = mcheli ? McHeliGround.Duty.valueOf(string(row, "duty",
+                    "PARKED|TURRET|FRONTLINE|AIR_PATROL|FPV")) : null;
             frontline = mcheli && row.has("frontline") ? position(row.get("frontline")) : null;
             texture = mcheli && row.has("texture") ? string(row, "texture", "[a-z0-9_.-]{1,96}") : "";
             gunnerSeat = mcheli && row.has("gunnerSeat") ? bounded(row, "gunnerSeat", 0, 15) : -1;
-            if (mcheli && ((duty == McHeliGround.Duty.FRONTLINE || duty == McHeliGround.Duty.AIR_PATROL) != (frontline != null)
+            if (mcheli && ((duty == McHeliGround.Duty.FRONTLINE || duty == McHeliGround.Duty.AIR_PATROL
+                    || duty == McHeliGround.Duty.FPV) != (frontline != null)
                     || (duty == McHeliGround.Duty.TURRET && gunnerSeat < 0)
                     || (duty == McHeliGround.Duty.PARKED && gunnerSeat >= 0)
-                    || (row.has("rounds") && gunnerSeat < 0))) {
+                    || (duty == McHeliGround.Duty.FPV && (gunnerSeat >= 0 || bounded(row, "rounds", 0, 4000) != 1))
+                    || (row.has("rounds") && gunnerSeat < 0 && duty != McHeliGround.Duty.FPV))) {
                 throw new IllegalArgumentException("McHeliCE duty, frontline marker, gunner seat or rounds conflict");
             }
             waypoint = drone ? position(row.get("waypoint")) : null;
             id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
             type = drone ? "RECON_UAV" : string(row, "type", mcheli ? "mcheli:[a-z0-9_./-]+" : vehicle ? "[A-Z][A-Z0-9_]{0,63}" : "techguns:[a-z0-9_./-]+");
+            if (mcheli && duty == McHeliGround.Duty.FPV && !supportsFpvType(type)) {
+                throw new IllegalArgumentException("FPV duty requires a verified registered FPV model");
+            }
             role = drone ? "recon_drone" : mcheli ? "mcheli_" + duty.name().toLowerCase(java.util.Locale.ROOT)
                     : vehicle ? "parked_vehicle" : string(row, "role", "[a-z][a-z0-9_]{0,31}");
             initialPower = mcheli ? bounded(row, "fuel", 0, 32000) : vehicle ? bounded(row, "initialPower", 0, 1_200_000) : 0;
@@ -346,6 +437,30 @@ final class RcSiteConfig {
             targetTemplate = string(row, "targetTemplate", "[A-Za-z0-9_./:-]{1,192}");
             maxLaunches = positive(row, "maxLaunches", 1, 8);
             cooldownTicks = positive(row, "cooldownTicks", 24_000, 1_728_000);
+        }
+    }
+
+    static final class Strike {
+        final String id;
+        final String provider;
+        final int initialStock;
+        final int maxLaunches;
+        final int cooldownTicks;
+        final int maxRange;
+        final String signature;
+
+        Strike(JsonObject row) {
+            checkFields(row, "id", "provider", "initialStock", "maxLaunches", "cooldownTicks", "maxRange");
+            id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
+            provider = string(row, "provider", "WARTECH_ISKANDER");
+            initialStock = positive(row, "initialStock", 1, 8);
+            maxLaunches = positive(row, "maxLaunches", 1, 8);
+            cooldownTicks = positive(row, "cooldownTicks", 24_000, 1_728_000);
+            maxRange = positive(row, "maxRange", 512, 2_048);
+            if (maxLaunches > initialStock) {
+                throw new IllegalArgumentException("Site strike launch limit exceeds its finite initial stock");
+            }
+            signature = RegisteredSites.uuid(row.toString()).toString();
         }
     }
 

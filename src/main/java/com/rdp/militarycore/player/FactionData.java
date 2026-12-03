@@ -16,6 +16,7 @@ public final class FactionData implements IFactionData {
     private static final int SCHEMA_VERSION = 1;
     private static final String VERSION_KEY = "SchemaVersion";
     private static final String FACTION_KEY = "FactionId";
+    private static final String APPLICATION_KEY = "PendingFactionId";
     private static final String REPUTATION_KEY = "Reputation";
     private static final String RECON_CURSORS_KEY = "ReconReportCursors";
     private static final int MAX_RECON_CURSORS = 128;
@@ -24,6 +25,7 @@ public final class FactionData implements IFactionData {
     private final Map<String, Integer> reputation = new HashMap<String, Integer>();
     private final Map<String, Long> reconReportCursors = new HashMap<String, Long>();
     private String factionId;
+    private String pendingFactionId;
 
     public FactionData() {
         this(null);
@@ -42,6 +44,40 @@ public final class FactionData implements IFactionData {
     public void setFactionId(String factionId) {
         requireServerMutation();
         this.factionId = factionId == null ? null : FactionIds.requireValid(factionId);
+        if (this.factionId != null) pendingFactionId = null;
+    }
+
+    @Override
+    public String getPendingFactionId() {
+        return pendingFactionId;
+    }
+
+    @Override
+    public void applyToFaction(String factionId) {
+        requireServerMutation();
+        if (this.factionId != null) throw new IllegalStateException("You already belong to a faction.");
+        String requested = FactionIds.requireValid(factionId);
+        if (pendingFactionId != null && !pendingFactionId.equals(requested)) {
+            throw new IllegalStateException("Withdraw the pending application before choosing another faction.");
+        }
+        pendingFactionId = requested;
+    }
+
+    @Override
+    public boolean withdrawFactionApplication() {
+        requireServerMutation();
+        if (pendingFactionId == null) return false;
+        pendingFactionId = null;
+        return true;
+    }
+
+    @Override
+    public boolean approveFactionApplication(String factionId) {
+        requireServerMutation();
+        String expected = FactionIds.requireValid(factionId);
+        if (this.factionId != null || !expected.equals(pendingFactionId)) return false;
+        setFactionId(expected);
+        return true;
     }
 
     @Override
@@ -91,6 +127,9 @@ public final class FactionData implements IFactionData {
         if (factionId != null) {
             compound.setString(FACTION_KEY, factionId);
         }
+        if (pendingFactionId != null) {
+            compound.setString(APPLICATION_KEY, pendingFactionId);
+        }
 
         NBTTagList entries = new NBTTagList();
         List<String> factionIds = new ArrayList<String>(reputation.keySet());
@@ -131,6 +170,13 @@ public final class FactionData implements IFactionData {
             }
             loadedFactionId = FactionIds.requireValid(compound.getString(FACTION_KEY));
         }
+        String loadedApplication = null;
+        if (compound.hasKey(APPLICATION_KEY)) {
+            if (loadedFactionId != null || !compound.hasKey(APPLICATION_KEY, 8)) {
+                throw new IllegalArgumentException("Invalid pending faction application.");
+            }
+            loadedApplication = FactionIds.requireValid(compound.getString(APPLICATION_KEY));
+        }
 
         Map<String, Integer> loadedReputation = new HashMap<String, Integer>();
         if (compound.hasKey(REPUTATION_KEY) && !compound.hasKey(REPUTATION_KEY, 9)) {
@@ -170,6 +216,7 @@ public final class FactionData implements IFactionData {
         }
 
         factionId = loadedFactionId;
+        pendingFactionId = loadedApplication;
         reputation.clear();
         reputation.putAll(loadedReputation);
         reconReportCursors.clear();

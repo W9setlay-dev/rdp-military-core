@@ -3,6 +3,8 @@ package com.rdp.militarycore.integration;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.config.V3Profile.SiteSettings;
+import com.rdp.militarycore.event.EventSpawnException;
+import com.rdp.militarycore.event.MinecraftEventSpawner;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
@@ -13,6 +15,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
 
 import java.util.ArrayList;
@@ -28,6 +31,7 @@ final class SiteOperations {
     private final SimulationRuntime runtime;
     private final SiteDeployment deployment;
     private final Supplier<SiteSettings> settings;
+    private final MinecraftEventSpawner spawner = new MinecraftEventSpawner();
     private final Map<UUID, ActiveSite> active = new HashMap<>();
 
     SiteOperations(SimulationRuntime runtime, SiteDeployment deployment, Supplier<SiteSettings> settings) {
@@ -48,14 +52,14 @@ final class SiteOperations {
 
     void tick(WorldServer world, RecurrentComplexProvider provider, RecurrentComplexProvider.Placement placement,
               RcSiteConfig.Site mapping, int[] size, SimulationData.Site site) throws ReflectiveOperationException {
-        if (mapping.defense == null && mapping.launches.isEmpty()) return;
         ActiveSite point = active.get(site.id);
-        if (point == null) {
+        if (point == null || point.world != world || !point.site.owner.equals(site.owner)) {
             point = new ActiveSite(world, mapping, site);
             active.put(site.id, point);
         }
         point.seen = world.getTotalWorldTime();
-        if (settings.get().nativeDefense && mapping.defense != null && point.seen >= point.nextDefense) {
+        if (mapping.defense != null && shouldDeployDefense(settings.get().nativeDefense, mapping.autonomy,
+                runtime.data().serviceAvailable(site.id)) && point.seen >= point.nextDefense) {
             point.nextDefense = point.seen + 20;
             configureDefense(point, provider, placement, size);
         }
@@ -150,6 +154,192 @@ final class SiteOperations {
         return start(point, event, journal, journal.operation(id, event.id, true), player, admin);
     }
 
+    String strike(WorldServer world, UUID sourceId, String name, UUID targetId,
+                  EntityPlayer player, boolean admin) {
+        if (!settings.get().manualLaunches) return "Manual site strikes are disabled by the active profile.";
+        if (!WarTechProvider.verified()) return "Pinned WarTech provider hash does not match; strike blocked.";
+        ActiveSite source = active.get(sourceId);
+        ActiveSite target = active.get(targetId);
+        if (!current(source, world) || !current(target, world)) {
+            return "Strike requires loaded, operating registered source and target sites.";
+        }
+        if (!granted(source, player, admin)) return "Source site requires a USE_NETWORK grant.";
+        if (source.site.id.equals(target.site.id) || source.site.bounds.dimension != target.site.bounds.dimension
+                || target.site.owner == null || !target.site.owner.matches("rdp:[a-z][a-z0-9_]{0,47}")
+                || FactionCore.INSTANCE == null
+                || !FactionCore.INSTANCE.areHostile(source.site.owner, target.site.owner)) {
+            return "Strike target must be a different hostile registered faction site in this dimension.";
+        }
+        RcSiteConfig.Strike definition = source.mapping.strikes.get(name);
+        if (definition == null) return "No configured manual strike named " + name + " at the source site.";
+        Vec3d origin = siteCenter(source.site, source.site.bounds.max.getY() + 2.5D);
+        Vec3d destination = siteCenter(target.site, target.site.bounds.max.getY() + 1.0D);
+        if (origin.y >= world.getActualHeight() - 3 || destination.y >= world.getActualHeight()
+                || horizontalDistanceSq(origin, destination) > (double) definition.maxRange * definition.maxRange) {
+            return "Registered target is outside the configured strike envelope.";
+        }
+        try {
+            if (!WarTechProvider.hasFlightCapacity(world)) {
+                return "WarTech's bounded native flight-ticket capacity is unavailable.";
+            }
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            return "WarTech's native flight-admission API is unavailable: " + unavailable.getMessage();
+        }
+
+        RegisteredSites.Journal journal = RegisteredSites.Journal.get(world);
+        NBTTagCompound ledger = journal.operation(sourceId, "site-strike-ledger:" + name, true);
+        if (!initializeStrikeLedger(world, journal, ledger, definition)) {
+            return "Strike ledger is incompatible or could not be persisted.";
+        }
+        long now = world.getTotalWorldTime();
+        if (ledger.getInteger("Stock") <= 0 || ledger.getInteger("Launches") >= definition.maxLaunches
+                || ledger.getLong("Next") > now) {
+            return "Strike unavailable: finite stock, launch limit, or cooldown is exhausted.";
+        }
+
+        UUID operationId = UUID.randomUUID();
+        UUID entityId = RegisteredSites.uuid("site-strike-entity:" + operationId);
+        NBTTagCompound operation = journal.operation(sourceId, "site-strike:" + operationId, true);
+        int previousStock = ledger.getInteger("Stock");
+        int previousLaunches = ledger.getInteger("Launches");
+        long previousNext = ledger.getLong("Next");
+        ledger.setInteger("Stock", previousStock - 1);
+        ledger.setInteger("Launches", previousLaunches + 1);
+        ledger.setLong("Next", now + definition.cooldownTicks);
+        ledger.setUniqueId("LatestOperation", operationId);
+        ledger.setString("LastPhase", "RESERVED");
+        operation.setString("Phase", "RESERVED");
+        operation.setString("Strike", definition.id);
+        operation.setString("Provider", "WARTECH_ISKANDER");
+        operation.setString("ProviderSHA256", WarTechProvider.SHA256);
+        operation.setUniqueId("Operation", operationId);
+        operation.setUniqueId("Entity", entityId);
+        operation.setUniqueId("OriginSite", source.site.id);
+        operation.setUniqueId("TargetSite", target.site.id);
+        operation.setString("Owner", source.site.owner);
+        operation.setInteger("Dimension", source.site.bounds.dimension);
+        operation.setLong("ReservedAt", now);
+        operation.setString("Config", definition.signature);
+        operation.setDouble("OriginX", origin.x);
+        operation.setDouble("OriginY", origin.y);
+        operation.setDouble("OriginZ", origin.z);
+        operation.setDouble("TargetX", destination.x);
+        operation.setDouble("TargetY", destination.y);
+        operation.setDouble("TargetZ", destination.z);
+        if (player != null) operation.setUniqueId("Operator", player.getUniqueID());
+        journal.markDirty();
+        try {
+            journal.flush(world);
+        } catch (IllegalStateException writeFailure) {
+            ledger.setInteger("Stock", previousStock);
+            ledger.setInteger("Launches", previousLaunches);
+            ledger.setLong("Next", previousNext);
+            ledger.setString("LastPhase", "PERSISTENCE_FAILED");
+            operation.setString("Phase", "PERSISTENCE_FAILED");
+            operation.setString("Reason", writeFailure.getMessage());
+            journal.markDirty();
+            return "Strike held before native launch: " + writeFailure.getMessage();
+        }
+
+        try {
+            Entity missile = spawner.spawnSiteIskander(world, origin, destination, source.site.owner,
+                    entityId, operationId, source.site.id);
+            operation.setString("Phase", "NATIVE_ENTITY_PRESENT");
+            operation.setLong("SpawnedAt", world.getTotalWorldTime());
+            operation.setDouble("SpawnX", missile.posX);
+            operation.setDouble("SpawnY", missile.posY);
+            operation.setDouble("SpawnZ", missile.posZ);
+            ledger.setString("LastPhase", "NATIVE_ENTITY_PRESENT");
+            journal.markDirty();
+            try {
+                journal.flush(world);
+            } catch (IllegalStateException writeFailure) {
+                return "Native missile entity spawned; durable receipt requires reconciliation: "
+                        + writeFailure.getMessage();
+            }
+            return "WarTech Iskander entity spawned for registered hostile site " + target.site.id
+                    + "; impact is not yet verified.";
+        } catch (EventSpawnException failure) {
+            if (world.getEntityFromUuid(entityId) == null) {
+                ledger.setInteger("Stock", previousStock);
+                ledger.setInteger("Launches", previousLaunches);
+                ledger.setLong("Next", previousNext);
+                ledger.setString("LastPhase", "SPAWN_REJECTED");
+                operation.setString("Phase", "SPAWN_REJECTED");
+            } else {
+                ledger.setString("LastPhase", "RECONCILE_NEEDED");
+                operation.setString("Phase", "RECONCILE_NEEDED");
+            }
+            operation.setString("Reason", failure.getMessage());
+            journal.markDirty();
+            try {
+                journal.flush(world);
+            } catch (IllegalStateException writeFailure) {
+                return "Native launch failed and the strike receipt needs reconciliation: "
+                        + writeFailure.getMessage();
+            }
+            return "Native Iskander launch rejected: " + failure.getMessage();
+        }
+    }
+
+    String strikeStatus(WorldServer world, UUID siteId) {
+        ActiveSite point = active.get(siteId);
+        if (!current(point, world)) return "No loaded, operating registered site with that ID.";
+        RegisteredSites.Journal journal = RegisteredSites.Journal.get(world);
+        if (point.mapping.strikes.isEmpty()) return "No site strikes configured.";
+        StringBuilder result = new StringBuilder("Site strike status");
+        point.mapping.strikes.values().forEach(definition -> {
+            NBTTagCompound ledger = journal.operation(siteId, "site-strike-ledger:" + definition.id, false);
+            result.append(" ").append(definition.id);
+            if (!ledger.hasKey("Config", 8)) {
+                result.append(" UNINITIALIZED");
+            } else if (!definition.signature.equals(ledger.getString("Config"))
+                    || !WarTechProvider.SHA256.equals(ledger.getString("ProviderSHA256"))) {
+                result.append(" RECONCILE_NEEDED");
+            } else {
+                result.append(" ").append(ledger.getString("LastPhase"))
+                        .append(" stock ").append(ledger.getInteger("Stock"))
+                        .append(" launches ").append(ledger.getInteger("Launches"))
+                        .append("/").append(definition.maxLaunches)
+                        .append(" next ").append(ledger.getLong("Next"));
+            }
+        });
+        return result.toString();
+    }
+
+    private static boolean initializeStrikeLedger(WorldServer world, RegisteredSites.Journal journal,
+                                                  NBTTagCompound ledger, RcSiteConfig.Strike definition) {
+        if (ledger.hasKey("Config", 8)) {
+            return definition.signature.equals(ledger.getString("Config"))
+                    && WarTechProvider.SHA256.equals(ledger.getString("ProviderSHA256"))
+                    && ledger.hasKey("Stock", 3) && ledger.hasKey("Launches", 3) && ledger.hasKey("Next", 4);
+        }
+        ledger.setString("Config", definition.signature);
+        ledger.setString("ProviderSHA256", WarTechProvider.SHA256);
+        ledger.setInteger("Stock", definition.initialStock);
+        ledger.setInteger("Launches", 0);
+        ledger.setLong("Next", 0);
+        ledger.setString("LastPhase", "READY");
+        journal.markDirty();
+        try {
+            journal.flush(world);
+            return true;
+        } catch (IllegalStateException writeFailure) {
+            return false;
+        }
+    }
+
+    private static Vec3d siteCenter(SimulationData.Site site, double y) {
+        return new Vec3d((site.bounds.min.getX() + site.bounds.max.getX() + 1.0D) / 2.0D,
+                y, (site.bounds.min.getZ() + site.bounds.max.getZ() + 1.0D) / 2.0D);
+    }
+
+    private static double horizontalDistanceSq(Vec3d left, Vec3d right) {
+        double dx = left.x - right.x;
+        double dz = left.z - right.z;
+        return dx * dx + dz * dz;
+    }
+
     private String start(ActiveSite point, RcSiteConfig.Launch event, RegisteredSites.Journal journal,
                          NBTTagCompound entry, EntityPlayer player, boolean admin) {
         for (RcSiteConfig.Slot slot : event.slots) {
@@ -188,32 +378,75 @@ final class SiteOperations {
         for (RcSiteConfig.Slot slot : point.mapping.slots) {
             if (!defense.pads.contains(slot.id)) continue;
             Entity vehicle = point.world.getEntityFromUuid(padId(point.site.id, slot.id));
-            if (vehicle == null || runtime.activeAsset(vehicle) == null || vehicle.isBeingRidden()) continue;
+            SimulationData.Asset asset = vehicle == null ? null : runtime.activeAsset(vehicle);
+            if (asset == null || !point.site.id.equals(asset.siteId) || !point.site.owner.equals(asset.owner)
+                    || vehicle.isBeingRidden()) continue;
             BlockPos pad = provider.position(placement, slot.offset, size);
             if (vehicle.getDistanceSqToCenter(pad) > 9) continue;
             vehicle.getEntityData().setLong("RdpDefensePad", pad.toLong());
             vehicle.getClass().getMethod("setOwnerTeam", String.class).invoke(vehicle, point.site.owner);
             vehicle.getClass().getMethod("setDeployed", boolean.class).invoke(vehicle, true);
-            if (!"RADAR_9S18".equals(slot.type)) {
+            if (!"RADAR_9S18".equals(slot.type) && runtime.data().getSite(point.site.id).defenseArmed) {
                 vehicle.getClass().getMethod("setLegacyFireMode", int.class).invoke(vehicle, 1);
             }
         }
     }
 
+    String defenseHold(SimulationData.Site site, WorldServer world) {
+        if (!settings.get().nativeDefense) return "disabled by profile";
+        if (!runtime.data().serviceAvailable(site.id)) return "site service unavailable";
+        ActiveSite point = active.get(site.id);
+        if (world == null || !current(point, world)) return "site unavailable in loaded world";
+        if (point.mapping.defense == null) return "defense pads not configured";
+        if (!currentForDefense(point, world)) return "native defense held by site autonomy";
+        for (RcSiteConfig.Slot pad : point.mapping.slots) {
+            if (!point.mapping.defense.pads.contains(pad.id) || "RADAR_9S18".equals(pad.type)) continue;
+            Entity launcher = world.getEntityFromUuid(padId(site.id, pad.id));
+            if (launcher == null || !livePad(point, launcher) || !site.owner.equals(SiteDeployment.Vehicle.team(launcher))
+                    || !operational(launcher)) continue;
+            for (ActiveSite peer : active.values()) {
+                if (currentForDefense(peer, world) && networkPeers(point, peer, world)
+                        && hasRadar(peer, launcher, point.mapping.defense.linkRange)) return null;
+            }
+        }
+        return "operational launcher or linked radar unavailable";
+    }
+
+    boolean permitsBlock(SimulationData.Site site, WorldServer world, String team, Entity target) {
+        if (!settings.get().nativeDefense || target == null || target.world != world || target.isDead
+                || !target.isAddedToWorld() || !site.owner.equals(team) || !hostile(site.owner, target)) return false;
+        ActiveSite point = active.get(site.id);
+        if (!currentForDefense(point, world) || point.mapping.defense == null) {
+            return false;
+        }
+        if (!site.defenseArmed) return false;
+        for (ActiveSite other : active.values()) {
+            if (currentForDefense(other, world) && networkPeers(point, other, world)
+                    && covers(other.site, target.posX, target.posZ, other.mapping.defense.territoryRadius)) return true;
+        }
+        return false;
+    }
+
+    static boolean shouldDeployDefense(boolean enabled, RcSiteConfig.Autonomy autonomy,
+                                       boolean siteServiceAvailable) {
+        return enabled && autonomy != null && autonomy != RcSiteConfig.Autonomy.MANUAL && siteServiceAvailable;
+    }
+
     boolean permits(Entity vehicle, Entity target) {
         if (!settings.get().nativeDefense || !(vehicle.world instanceof WorldServer) || target == null || target.world != vehicle.world
-                || target.isDead || vehicle.isBeingRidden()) return false;
+                || target.isDead || vehicle.isBeingRidden() || !target.isAddedToWorld()) return false;
         WorldServer world = (WorldServer) vehicle.world;
         SimulationData.Asset asset = runtime.activeAsset(vehicle);
         ActiveSite point = asset == null ? null : active.get(asset.siteId);
-        if (!current(point, world) || !point.site.owner.equals(asset.owner) || point.mapping.defense == null
+        if (!currentForDefense(point, world) || !runtime.data().getSite(point.site.id).defenseArmed
+                || !point.site.owner.equals(asset.owner) || point.mapping.defense == null
                 || !livePad(point, vehicle) || !hostile(point.site.owner, target)) return false;
         RcSiteConfig.Defense defense = point.mapping.defense;
         if (!configuredPad(point, vehicle) || !point.site.owner.equals(SiteDeployment.Vehicle.team(vehicle))) return false;
         boolean covered = false;
         boolean radar = false;
         for (ActiveSite other : active.values()) {
-            if (!current(other, world) || !networkPeers(point, other)) continue;
+            if (!currentForDefense(other, world) || !networkPeers(point, other, world)) continue;
             // A site's airspace extends the full height of the world over its protected footprint.
             covered |= covers(other.site, target.posX, target.posZ, other.mapping.defense.territoryRadius);
             if (!radar) radar = hasRadar(other, vehicle, defense.linkRange);
@@ -229,13 +462,17 @@ final class SiteOperations {
             Entity radar = point.world.getEntityFromUuid(padId(point.site.id, pad.id));
             if (radar == null || !livePad(point, radar) || radar.getDistanceSq(launcher) > distance * distance
                     || !point.site.owner.equals(SiteDeployment.Vehicle.team(radar))) continue;
-            try {
-                if ((Boolean) radar.getClass().getMethod("isLegacyOperational").invoke(radar)) return true;
-            } catch (ReflectiveOperationException unavailable) {
-                return false;
-            }
+            if (operational(radar)) return true;
         }
         return false;
+    }
+
+    private static boolean operational(Entity vehicle) {
+        try {
+            return Boolean.TRUE.equals(vehicle.getClass().getMethod("isLegacyOperational").invoke(vehicle));
+        } catch (ReflectiveOperationException unavailable) {
+            return false;
+        }
     }
 
     private boolean current(ActiveSite point, WorldServer world) {
@@ -243,6 +480,11 @@ final class SiteOperations {
                 && runtime.data().getReadError() == null && runtime.data().canUseSite(point.site.id)
                 && point.site.owner.equals(runtime.data().getSite(point.site.id).owner)
                 && world.getTotalWorldTime() - point.seen <= 400 && RegisteredSites.loaded(world, point.site.bounds);
+    }
+
+    private boolean currentForDefense(ActiveSite point, WorldServer world) {
+        return current(point, world) && shouldDeployDefense(settings.get().nativeDefense, point.mapping.autonomy,
+                runtime.data().serviceAvailable(point.site.id));
     }
 
     private boolean livePad(ActiveSite point, Entity vehicle) {
@@ -258,9 +500,19 @@ final class SiteOperations {
 
     private static UUID padId(UUID site, String id) { return RegisteredSites.uuid("rc-slot:" + site + ":" + id); }
 
-    private static boolean networkPeers(ActiveSite left, ActiveSite right) {
-        return right.mapping.defense != null && left.site.owner.equals(right.site.owner)
-                && left.mapping.defense.network.equals(right.mapping.defense.network);
+    private boolean networkPeers(ActiveSite left, ActiveSite right, WorldServer world) {
+        if (right.mapping.defense == null || !left.site.owner.equals(right.site.owner)
+                || !left.mapping.defense.network.equals(right.mapping.defense.network)) return false;
+        boolean sameSite = left.site.id.equals(right.site.id);
+        boolean radioLinked = !sameSite && deployment.linksDefense(world, left.site, left.mapping,
+                right.site, right.mapping);
+        return canCoordinate(left.mapping.autonomy, right.mapping.autonomy, sameSite, radioLinked);
+    }
+
+    static boolean canCoordinate(RcSiteConfig.Autonomy left, RcSiteConfig.Autonomy right,
+                                 boolean sameSite, boolean radioLinked) {
+        if (sameSite) return left != RcSiteConfig.Autonomy.MANUAL;
+        return left == RcSiteConfig.Autonomy.LINKED && right == RcSiteConfig.Autonomy.LINKED && radioLinked;
     }
 
     static boolean covers(SimulationData.Site site, double x, double z, int radius) {
@@ -273,19 +525,12 @@ final class SiteOperations {
         if (target instanceof EntityPlayer && (((EntityPlayer) target).isSpectator()
                 || ((EntityPlayer) target).capabilities.isCreativeMode)) return false;
         FactionCore core = FactionCore.INSTANCE;
+        if (core == null) return false;
         String id = faction(core, target);
         if (id == null && target.getControllingPassenger() != null) {
             id = faction(core, target.getControllingPassenger());
         }
         if (id == null) id = SiteDeployment.Vehicle.team(target);
-        if (id == null && FactionIds.RDUC.equals(owner) && target instanceof EntityPlayer
-                && core != null && core.getSimulation() != null && core.getV3Profile() != null) {
-            com.rdp.militarycore.config.V3Profile.PlayerEscalation escalation =
-                    core.getV3Profile().sites.escalationFor(core.getSimulation().data()
-                            .getStanding(target.getUniqueID(), owner).reputation);
-            return escalation == com.rdp.militarycore.config.V3Profile.PlayerEscalation.HOSTILE
-                    || escalation == com.rdp.militarycore.config.V3Profile.PlayerEscalation.WAR;
-        }
         return id != null && id.matches("rdp:[a-z][a-z0-9_]{0,47}") && core.areHostile(owner, id);
     }
 

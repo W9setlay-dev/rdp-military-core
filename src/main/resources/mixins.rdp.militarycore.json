@@ -9,6 +9,7 @@
   "mixins": [
     "MixinMCHAirTargeting",
     "MixinMCHSiteGunner",
+    "MixinMCHWingmanFpv",
     "MixinMCHSiteAccess",
     "MixinMCHFrontlineTank",
     "MixinMCHAAMissileDecoys",
@@ -22,10 +23,16 @@
     "MixinWarTechPlanningTerminal",
     "MixinWarTechParkedVehicle",
     "MixinWarTechSiteDefense",
+    "MixinWarTechBlockDefense",
+    "MixinWarTechSiteRepair",
+    "MixinWarTechSiteStrikeImpact",
     "MixinTechgunsCheckpointDamage",
+    "MixinCustomNpcCheckpointTarget",
     "MixinTechgunsWorldgenStructure",
     "MixinTechgunsMilitaryBaseStructure",
-    "MixinHbmOilGarrison"
+    "MixinHbmOilGarrison",
+    "MixinHbmDefensePad",
+    "MixinHbmDefenseInterception"
   ],
   "client": [],
   "server": [],

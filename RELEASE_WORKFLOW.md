@@ -14,12 +14,9 @@ build is not evidence that the artifact works in the current pack. Treat a
 staged launch on the exact profile runtime as a required release gate; if it
 cannot be run, do not deploy and report the blocker.
 
-The installed mod must be built from the reviewed source state. The latest
-candidate was freshly built from this checkout and its archive contains every
-entry in the installed JAR, including all 20 campaign class paths; it also adds
-15 class entries for current source work. This closes the missing-entry finding
-but does not prove behavioral equivalence. Compare packaged classes and entry
-points before deployment, then require staged runtime validation.
+Build the candidate from reviewed source. Compare its packaged runtime classes
+and entry points against the installed JAR before beginning staged gameplay
+verification. Record any intentionally removed development fixtures.
 
 ## 1. Freeze and identify the source
 
@@ -38,14 +35,18 @@ Use the Java 8 **JDK** build environment, not only the launcher's Java 8 JRE.
 Set the API inputs to the exact local pack JARs and run:
 
 ```powershell
-Set-Location 'D:\Forge Modding\RDP-Military-Core'
+Set-Location '<Military Core release worktree>'
 $env:JAVA_HOME = '<path-to-Java-8-JDK>'
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 
-.\gradlew.bat clean test build --no-daemon --max-workers=1 `
+.\gradlew.bat clean test reobfJar --no-daemon --max-workers=1 `
   '-Dorg.gradle.jvmargs=-Xmx768m' `
+  '-PrdpBuildProfile=fullPack' `
+  '-PrdpCoreJar=<path-to-compatible-incident-enabled-RDP-Core-dev.jar>' `
+  '-PcustomNpcsJar=<path-to-CustomNPCs.jar>' `
   '-PtechgunsJar=<path-to-techguns-2.2.0.1.jar>' `
   '-PmcheliJar=<path-to-mcheli-ce-1.5.1.jar>' `
+  '-PmcheliModularUiJar=<path-to-modularui-3.1.6.jar>' `
   '-PgameStagesJar=<path-to-GameStages-2.0.123.jar>' `
   '-PwartechJar=<path-to-WarTech-Reforged-2.0.0.jar>' `
   '-PhbmJar=<path-to-NTM-CE-2.6.1.0.jar>'
@@ -102,11 +103,5 @@ release record.
 
 ## Current status
 
-The current checkout is dirty and contains pre-existing feature and
-documentation work. The latest ownership candidate passed all 142 tests across
-40 suites and `reobfJar` under Gradle 4.10.3 / Forge 14.23.5.2847 using JDK
-17.0.20 with Java module opens and the exact local API inputs. Its SHA-256 is
-`0B98C5D794E974285187312AC35A8EF0F4EFD18BD04A77D74DB1C9CAFB6240D0`.
-Forge 14.23.5.2864 remains unavailable as a ForgeGradle 2.3 build target, and
-the candidate has not been staged or launched on the current runtime. Do not
-deploy until the exact-runtime gate and disposable-world smoke test are complete.
+See the [implementation ledger](docs/agent/IMPLEMENTATION_STATE.md) for the
+current candidate, runtime evidence, and open release gates.

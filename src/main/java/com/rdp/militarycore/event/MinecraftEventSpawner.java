@@ -7,6 +7,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import com.rdp.militarycore.integration.WarTechProvider;
+import com.rdp.militarycore.integration.HbmMissileDefense;
 import com.rdp.militarycore.network.FactionNetworkNode;
 import com.rdp.militarycore.network.FactionNetworkRole;
 
@@ -15,8 +17,12 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 public final class MinecraftEventSpawner {
+    public static final String SITE_STRIKE_OPERATION_TAG = "RdpSiteStrikeOperation";
+    public static final String SITE_STRIKE_SITE_TAG = "RdpSiteStrikeSite";
+
     public List<Entity> spawn(WorldServer world, ScheduledEventDefinition event,
                               TargetSelector.Target target) throws EventSpawnException {
         if (world == null || world.isRemote) {
@@ -56,6 +62,37 @@ public final class MinecraftEventSpawner {
             return spawnWarTechNetwork(world, event, spawnOrigin);
         }
         return spawn(world, event, target);
+    }
+
+    public Entity spawnSiteIskander(WorldServer world, Vec3d origin, Vec3d target, String faction,
+                                    UUID entityId, UUID operationId, UUID siteId)
+            throws EventSpawnException {
+        if (world == null || world.isRemote || origin == null || target == null || entityId == null
+                || operationId == null || siteId == null || !WarTechProvider.verified()) {
+            throw new EventSpawnException("The pinned WarTech Iskander provider is unavailable.");
+        }
+        try {
+            if (!WarTechProvider.hasFlightCapacity(world)) {
+                throw new EventSpawnException("WarTech has no bounded native flight-ticket capacity.");
+            }
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            throw new EventSpawnException("WarTech missile flight-admission API is unavailable.", unavailable);
+        }
+        Entity missile = createWarTechEntity(
+                "com.wartec.wartecmod.port.entity.LegacyEntityTypes$IskanderMissile", world);
+        setPosition(missile, origin);
+        missile.setUniqueId(entityId);
+        setOwnerTeam(missile, faction);
+        invokeRequired(missile, "setGuidanceTarget", new Class<?>[]{double.class, double.class, double.class},
+                new Object[]{target.x, target.y, target.z});
+        invokeRequired(missile, "setArmed", new Class<?>[]{boolean.class}, new Object[]{true});
+        missile.getEntityData().setUniqueId(SITE_STRIKE_OPERATION_TAG, operationId);
+        missile.getEntityData().setUniqueId(SITE_STRIKE_SITE_TAG, siteId);
+        if (!isClearSiteLaunch(world, missile)) {
+            throw new EventSpawnException("The registered site has no safe loaded Iskander launch position.");
+        }
+        spawnEntities(world, missile);
+        return missile;
     }
 
     private List<Entity> spawnWarTechArtillery(WorldServer world,
@@ -259,6 +296,22 @@ public final class MinecraftEventSpawner {
                 && world.getBlockState(ground).isSideSolid(world, ground, EnumFacing.UP);
     }
 
+    private static boolean isClearSiteLaunch(WorldServer world, Entity entity) {
+        AxisAlignedBB bounds = entity.getEntityBoundingBox();
+        BlockPos min = new BlockPos(Math.floor(bounds.minX), Math.floor(bounds.minY),
+                Math.floor(bounds.minZ));
+        BlockPos max = new BlockPos(Math.floor(bounds.maxX), Math.floor(bounds.maxY),
+                Math.floor(bounds.maxZ));
+        BlockPos feet = new BlockPos(entity.posX, entity.posY, entity.posZ);
+        return world.isAreaLoaded(min, max, false)
+                && world.getWorldBorder().contains(feet)
+                && world.getWorldBorder().contains(min)
+                && world.getWorldBorder().contains(max)
+                && world.getCollisionBoxes(entity, bounds).isEmpty()
+                && world.getEntitiesWithinAABBExcludingEntity(entity, bounds).isEmpty()
+                && !world.containsAnyLiquid(bounds);
+    }
+
     private List<Entity> spawnHbmMissile(WorldServer world, ScheduledEventDefinition event,
                                           TargetSelector.Target target)
             throws EventSpawnException {
@@ -273,6 +326,7 @@ public final class MinecraftEventSpawner {
                     (float) event.getSpawnOrigin().z,
                     (int) Math.floor(target.getPosition().x),
                     (int) Math.floor(target.getPosition().z));
+            HbmMissileDefense.recordOrigin(missile, event.getFactionId());
             return spawnEntities(world, missile);
         } catch (ClassNotFoundException | NoSuchMethodException | InstantiationException
                  | IllegalAccessException | InvocationTargetException exception) {

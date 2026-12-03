@@ -99,7 +99,7 @@ dependencies {
 
         compileOnly files(coreJar, customNpcsJar, techgunsJar, mcheliJar,
                 modularUiJar, gameStagesJar, wartechJar, hbmJar)
-        testCompile files(coreJar)
+        testCompile files(coreJar, mcheliJar, modularUiJar)
     }
 }
 

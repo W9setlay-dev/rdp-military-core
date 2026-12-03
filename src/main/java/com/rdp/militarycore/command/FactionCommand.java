@@ -59,7 +59,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|launch|nuclear|mission|conflict|policy|config|site|service|ai|lifecycle|diagnostics|adapter status>";
+        return "/faction <status|events|launch|strike|nuclear|mission|membership|conflict|policy|config|site|service|ai|lifecycle|diagnostics|adapter status>";
     }
 
     @Override
@@ -71,6 +71,10 @@ public final class FactionCommand extends CommandBase {
     public void execute(MinecraftServer server, ICommandSender sender, String[] args)
             throws CommandException {
         if (args.length == 0) throw new WrongUsageException(getUsage(sender));
+        if ("membership".equals(args[0])) {
+            membership(server, sender, args);
+            return;
+        }
         if ("conflict".equals(args[0])) {
             rducConflict(sender, args);
             return;
@@ -128,6 +132,34 @@ public final class FactionCommand extends CommandBase {
                 throw new CommandException("Expected site UUIDs.");
             }
             send(sender, simulation().registeredSites().nuclear((WorldServer) sender.getEntityWorld(), origin, target, sender));
+            return;
+        }
+        if ("strike".equals(args[0])) {
+            if (!(sender.getEntityWorld() instanceof WorldServer)) {
+                throw new WrongUsageException("/faction strike <source-site-uuid> <strike-id> <target-site-uuid>");
+            }
+            if (args.length == 3 && "status".equals(args[1])) {
+                requirePermission(sender, 2);
+                try {
+                    send(sender, simulation().registeredSites().strikeStatus((WorldServer) sender.getEntityWorld(),
+                            UUID.fromString(args[2])));
+                } catch (IllegalArgumentException invalid) {
+                    throw new CommandException("Expected a site UUID.");
+                }
+                return;
+            }
+            if (args.length != 4) {
+                throw new WrongUsageException("/faction strike <source-site-uuid> <strike-id> <target-site-uuid>");
+            }
+            try {
+                Entity source = sender.getCommandSenderEntity();
+                send(sender, simulation().registeredSites().strike((WorldServer) sender.getEntityWorld(),
+                        UUID.fromString(args[1]), args[2], UUID.fromString(args[3]),
+                        source instanceof EntityPlayer ? (EntityPlayer) source : null,
+                        !(source instanceof EntityPlayer) && sender.canUseCommand(2, "faction")));
+            } catch (IllegalArgumentException invalid) {
+                throw new CommandException("Expected source and target site UUIDs.");
+            }
             return;
         }
         if ("launch".equals(args[0])) {
@@ -437,6 +469,11 @@ public final class FactionCommand extends CommandBase {
     @Override
     public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender,
                                           String[] args, BlockPos targetPosition) {
+        if (args.length == 2 && "membership".equals(args[0])) {
+            return sender.canUseCommand(4, getName())
+                    ? getListOfStringsMatchingLastWord(args, "status", "apply", "withdraw", "approve")
+                    : getListOfStringsMatchingLastWord(args, "status", "apply", "withdraw");
+        }
         if (args.length == 2 && "native".equals(args[0]) && sender.canUseCommand(2, getName())) {
             return getListOfStringsMatchingLastWord(args, "capabilities", "vehicles", "vehicle");
         }
@@ -445,7 +482,10 @@ public final class FactionCommand extends CommandBase {
             return getListOfStringsMatchingLastWord(args, "helicopter", "plane", "ship");
         }
         if (args.length == 2 && "site".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
-            return getListOfStringsMatchingLastWord(args, "list", "inspect", "describe", "readiness");
+            return getListOfStringsMatchingLastWord(args, "list", "inspect", "describe", "readiness", "defense");
+        }
+        if (args.length == 2 && "strike".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
+            return getListOfStringsMatchingLastWord(args, "status");
         }
         if (args.length == 2 && "service".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
             return sender.canUseCommand(4, getName()) ? getListOfStringsMatchingLastWord(args, "request", "status", "link", "cancel")
@@ -453,10 +493,10 @@ public final class FactionCommand extends CommandBase {
         }
         if (args.length == 1) {
             return sender.canUseCommand(2, getName())
-                    ? getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "config",
-                    "site", "service", "lifecycle", "diagnostics", "doctor", "adapter", "entity", "entities",
+                    ? getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "membership", "config",
+                    "strike", "site", "service", "lifecycle", "diagnostics", "doctor", "adapter", "entity", "entities",
                     "operations", "incidents", "access", "native")
-                    : getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "access");
+                    : getListOfStringsMatchingLastWord(args, "status", "events", "launch", "strike", "mission", "access", "membership");
         }
         if (args.length == 2 && "nuclear".equals(args[0]) && sender.canUseCommand(4, getName())) {
             return getListOfStringsMatchingLastWord(args, "status", "launch");
@@ -705,6 +745,71 @@ public final class FactionCommand extends CommandBase {
         }
     }
 
+    private void membership(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
+        String usage = "/faction membership <status|apply <faction>|withdraw|approve <online-player> <faction>>";
+        if (args.length < 2) throw new WrongUsageException(usage);
+        if ("approve".equals(args[1])) {
+            requirePermission(sender, 4);
+            if (args.length != 4) throw new WrongUsageException(usage);
+            EntityPlayerMP player = getPlayer(server, sender, args[2]);
+            String faction = membershipFaction(args[3]);
+            if (!FactionPlayerCapability.get(player).approveFactionApplication(faction)) {
+                throw new CommandException("That player has no pending application for " + faction + ".");
+            }
+            LOGGER.info("Faction application for {} accepted for {} by {}", player.getUniqueID(), faction,
+                    sender.getName());
+            send(player, "Your faction application was accepted. You are now a member of " + faction + ".");
+            if (sender != player) send(sender, "Approved the application of " + player.getName() + " to " + faction + ".");
+            return;
+        }
+
+        EntityPlayerMP player = getCommandSenderAsPlayer(sender);
+        IFactionData data = FactionPlayerCapability.get(player);
+        if (args.length == 2 && "status".equals(args[1])) {
+            send(sender, data.getFactionId() == null ? "Faction membership unassigned."
+                    : "Faction membership " + data.getFactionId() + ".");
+            String pending = data.getPendingFactionId();
+            if (pending != null) send(sender, "Pending application for " + pending + ".");
+            return;
+        }
+        if (args.length == 2 && "withdraw".equals(args[1])) {
+            send(sender, data.withdrawFactionApplication() ? "Faction application withdrawn."
+                    : "No pending faction application.");
+            return;
+        }
+        if (args.length == 3 && "apply".equals(args[1])) {
+            String faction = membershipFaction(args[2]);
+            try {
+                data.applyToFaction(faction);
+            } catch (IllegalStateException failure) {
+                throw new CommandException(failure.getMessage());
+            }
+            send(sender, "Application for " + faction + " is pending operator approval.");
+            return;
+        }
+        throw new WrongUsageException(usage);
+    }
+
+    private String membershipFaction(String value) throws CommandException {
+        SimulationRuntime runtime = simulation();
+        ConfigSnapshot config = core.getV2Config().current();
+        if (config == null || !runtime.isLoaded()) {
+            throw new CommandException("Military faction state is unavailable.");
+        }
+        SimulationData data = runtime.data();
+        if (data.getReadError() != null || data.requiresMigration()) {
+            throw new CommandException("Military faction state requires recovery or migration.");
+        }
+        String normalized = config.normalizeFactionId(value);
+        String key = normalized.startsWith("rdp:") ? normalized.substring(4) : normalized;
+        if (!config.factions.containsKey(key)) throw new CommandException("Unknown faction " + value + ".");
+        String faction = "rdp:" + key;
+        if (data.getFactionStatus(faction) == SimulationData.FactionStatus.EXTINCT) {
+            throw new CommandException("Faction " + faction + " is unavailable.");
+        }
+        return faction;
+    }
+
     private void mission(ICommandSender sender, String action) throws CommandException {
         if (!(sender.getCommandSenderEntity() instanceof EntityPlayerMP)) {
             throw new CommandException("Missions require a server player");
@@ -793,6 +898,30 @@ public final class FactionCommand extends CommandBase {
                 runtime.siteReadiness(UUID.fromString(args[2])).forEach(row -> send(sender, row));
                 return;
             }
+            if ("defense".equals(action)) {
+                if (args.length != 4 || (!"arm".equals(args[3]) && !"warn".equals(args[3]))) {
+                    throw new WrongUsageException("/faction site defense <site-uuid> <arm|warn>");
+                }
+                UUID id = UUID.fromString(args[2]);
+                SimulationData.Site site = data.getSite(id);
+                if (site == null) throw new CommandException("Unknown registered site");
+                boolean arm = "arm".equals(args[3]);
+                if (arm) {
+                    WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(site.bounds.dimension);
+                    String hold = runtime.registeredSites().defenseHold(site, world);
+                    String ballistic = runtime.registeredSites().ballisticDefenseHold(site, world);
+                    if (hold != null && ballistic != null) {
+                        throw new CommandException("Defense mode rejected. WarTech " + hold + ". HBMCE " + ballistic);
+                    }
+                }
+                runtime.submit(() -> data.setSiteDefenseArmed(id, site.owner, arm))
+                        .whenComplete((changed, failure) -> {
+                            if (failure != null) send(sender, "Defense mode rejected. " + failure.getMessage());
+                            else if (!changed) send(sender, "Defense mode rejected because site authority or readiness changed.");
+                            else send(sender, "Site defense " + (arm ? "ARMED" : "WARNINGS ONLY") + " at " + id);
+                        });
+                return;
+            }
             if ("import-city".equals(action) && args.length == 5) {
                 ConfigSnapshot config = core.getV2Config().current();
                 ConfigSnapshot.Facility facility = config == null ? null : config.facilities.get(args[2]);
@@ -876,6 +1005,10 @@ public final class FactionCommand extends CommandBase {
                             + (repair.mission == null ? "" : " mission " + repair.mission)
                             + (repair.reason.isEmpty() ? "" : " reason " + repair.reason)
                             + (repair.receipt.isEmpty() ? "" : " Rewriter receipt " + repair.receipt));
+                }
+                if (sender.getEntityWorld() instanceof WorldServer) {
+                    runtime.registeredSites().warTechRepairStatus((WorldServer) sender.getEntityWorld(), site.id)
+                            .forEach(row -> send(sender, row));
                 }
                 data.getZones(site.id).forEach(zone -> send(sender,
                         zone.id + " " + zone.kind + " " + zone.bounds.min + " to " + zone.bounds.max));
@@ -996,7 +1129,7 @@ public final class FactionCommand extends CommandBase {
                 + "<minX> <minY> <minZ> <maxX> <maxY> <maxZ> | transfer <uuid> <expected-owner> <new-faction>"
                 + " | build <manual-template-id> <minX> <minY> <minZ> confirm"
                 + " | record-condition <site> <operator-receipt> <condition> <stock-loss>"
-                + " | record-supply <site> <operator-receipt> <units>");
+                + " | record-supply <site> <operator-receipt> <units> | defense <site-uuid> <arm|warn>");
     }
 
     private SimulationRuntime simulation() throws CommandException {

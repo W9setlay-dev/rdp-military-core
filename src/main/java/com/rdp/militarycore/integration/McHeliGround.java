@@ -44,7 +44,7 @@ public final class McHeliGround {
 
     private McHeliGround() {}
 
-    enum Duty { PARKED, TURRET, FRONTLINE, AIR_PATROL }
+    enum Duty { PARKED, TURRET, FRONTLINE, AIR_PATROL, FPV }
 
     private static MCH_ItemAircraft item(RcSiteConfig.Slot slot) {
         Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(slot.type));
@@ -52,6 +52,7 @@ public final class McHeliGround {
     }
 
     static String diagnose(RcSiteConfig.Slot slot) {
+        if (slot.duty == Duty.FPV) return McHeliFpvCombat.diagnose(slot);
         if (!McHeliVehicleProvider.isVerified()) return "Verified McHeliCE provider required";
         if (!AccessGuarded.class.isAssignableFrom(MCH_EntityAircraft.class)
                 || !GunnerGuarded.class.isAssignableFrom(MCH_EntityGunner.class)) {
@@ -106,6 +107,10 @@ public final class McHeliGround {
         vehicle.setCommonStatus(3, false);
         vehicle.setCommonStatus(4, false);
         vehicle.setFuel(Math.min(slot.initialPower, vehicle.getMaxFuel()));
+        if (slot.duty == Duty.FPV && !McHeliFpvCombat.loadoutMatches(vehicle)) {
+            vehicle.setDead();
+            return null;
+        }
         NBTTagCompound assignment = new NBTTagCompound();
         assignment.setString("Duty", slot.duty.name());
         assignment.setLong("Pad", pos.toLong());
@@ -147,6 +152,10 @@ public final class McHeliGround {
     public static Entity mountedVehicle(Entity mount) { return parent(mount); }
 
     public static boolean mayUse(Entity entity, EntityPlayer player) {
+        if (ParkedVehicleAccess.mcheliAssigned(entity)
+                && Duty.FPV.name().equals(entity.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty"))) {
+            return false;
+        }
         SimulationRuntime runtime = runtime(entity);
         if (runtime == null || !ParkedVehicleAccess.permitted(entity, player)) return false;
         SimulationData.Asset asset = runtime.activeAsset(entity);
@@ -192,13 +201,20 @@ public final class McHeliGround {
             }
         }
         if (duty == Duty.PARKED) return;
-        SimulationData.Site site = site(vehicle, duty != Duty.AIR_PATROL);
-        if (site == null || vehicle.isDestroyed() || !McHeliVehicleProvider.isVerified()) {
-            if (duty == Duty.AIR_PATROL) {
+        boolean autonomousAircraft = duty == Duty.AIR_PATROL || duty == Duty.FPV;
+        SimulationData.Site site = site(vehicle, !autonomousAircraft);
+        boolean providerVerified = duty == Duty.FPV
+                ? McHeliVehicleProvider.isFpvVerified() : McHeliVehicleProvider.isVerified();
+        if (site == null || vehicle.isDestroyed() || !providerVerified) {
+            if (autonomousAircraft) {
                 McHeliAir.tick(vehicle, assignment, null);
                 return;
             }
             stop(vehicle, assignment, "SITE_UNAVAILABLE");
+            return;
+        }
+        if (duty == Duty.FPV) {
+            McHeliAir.tick(vehicle, assignment, site);
             return;
         }
         int seat = assignment.getInteger("GunnerSeat");
@@ -357,6 +373,7 @@ public final class McHeliGround {
                 + " fuel=" + aircraft.getFuel() + " pilot=" + (aircraft.getRiddenByEntity() == null ? "-"
                         : aircraft.getRiddenByEntity().getUniqueID())
                 + " gunner=" + (gunner == null ? "-" : gunner.getUniqueID())
-                + " rounds=" + (finiteGun(weapon) ? weapon.getAmmo() + weapon.getRestAllAmmoNum() : 0);
+                + " rounds=" + (finiteGun(weapon) ? weapon.getAmmo() + weapon.getRestAllAmmoNum() : 0)
+                + McHeliFpvCombat.status(aircraft);
     }
 }

@@ -1,6 +1,7 @@
 package com.rdp.militarycore.integration;
 
 import com.norwood.mcheli.aircraft.MCH_EntityAircraft;
+import com.norwood.mcheli.weapon.MCH_WeaponInfo;
 import com.norwood.mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.entity.Entity;
 
@@ -42,17 +43,32 @@ public final class McHeliVehicleObservation {
         }
         output.add("Native inventory occupied=" + occupied + " sampledSlots=" + sampled + " totalSlots=" + slots
                 + "; includes provider utility slots; cargo custody unverified");
+        if (McHeliVehicleProvider.canObserveLabHardpoints()) {
+            output.add("Native hardpoints stored=" + vehicle.getHardpointPayloads().tagCount()
+                    + " unmapped=" + vehicle.getUnmappedPayloadCount()
+                    + " externalMass=" + vehicle.getExternalPayloadMass()
+                    + " revision=" + vehicle.getPayloadLoadoutRevision());
+        }
         output.add("Native equipment sets=" + sets + " page=" + page + "/" + pages
                 + "; ammunition and cooldowns do not prove firing capability");
         int start = (page - 1) * PAGE_SIZE;
         int end = (int) Math.min((long) start + PAGE_SIZE, sets);
         for (int index = start; index < end; index++) {
             MCH_WeaponSet weapon = vehicle.getWeapon(index);
-            output.add(weapon == null ? "Equipment set=" + index + " UNKNOWN native state unavailable"
-                    : "Equipment set=" + index + " name=" + weapon.getName()
+            if (weapon == null) {
+                output.add("Equipment set=" + index + " UNKNOWN native state unavailable");
+                continue;
+            }
+            String status = "Equipment set=" + index + " name=" + weapon.getName()
                     + " magazine=" + weapon.getAmmo() + "/" + weapon.getMagSize()
                     + " reserve=" + weapon.getRestAllAmmoNum() + " maxAmmo=" + weapon.getMaxAmmo()
-                    + " cooldown=" + weapon.cooldown + " reloadCooldown=" + weapon.reloadCooldown);
+                    + " cooldown=" + weapon.cooldown + " reloadCooldown=" + weapon.reloadCooldown;
+            if (McHeliVehicleProvider.canObserveInterceptionFlags()) {
+                MCH_WeaponInfo info = weapon.getInfo();
+                if (info != null) status += " canLockMissile=" + info.canLockMissile
+                        + " canBeIntercepted=" + info.canBeIntercepted;
+            }
+            output.add(status);
         }
         return output;
     }

@@ -9,6 +9,14 @@ public interface IFactionData extends INBTSerializable<NBTTagCompound> {
 
     void setFactionId(String factionId);
 
+    String getPendingFactionId();
+
+    void applyToFaction(String factionId);
+
+    boolean withdrawFactionApplication();
+
+    boolean approveFactionApplication(String factionId);
+
     int getReputation(String factionId);
 
     void setReputation(String factionId, int reputation);

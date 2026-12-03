@@ -1,5 +1,15 @@
 # Master contract requirements and evidence
 
+## Lab release candidate
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| AFA-M1, AFA-A01 through A04 | PARTIAL | Reduced Cleanroom on the current Lab McHeliCE archive observed helicopter and fixed-wing relocation and cold reopen in separate runs. Concurrency and additional activity types remain open. |
+| AFA-M2, AFA-A19 | RUNTIME_VERIFIED for save compatibility | A Zodiac enrolled under the previous archive reopened with the current archive, preserving ownership and UUID. Naval navigation remains open. |
+| AFA-M6, AFA-A05 through A08 | PARTIAL | Read-only inspection checked stable ammunition and the hardpoint summary. Native use, reloading and player handoff remain open. |
+| AFA-M18, AFA-A23 | TEST_VERIFIED | Pending membership, withdrawal, exact-match approval and committed membership round-trip through player capability serialization. |
+| Build and package | TEST_VERIFIED | Java 8 full-pack build and reobfuscation passed all 210 tests. The staged archive retained all 310 installed runtime classes. |
+
 ## AFA equipment observation — 2026-12-01
 
 | Requirement | Status | Evidence and remaining work |

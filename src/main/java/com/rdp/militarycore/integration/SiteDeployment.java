@@ -2,7 +2,6 @@ package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
-import com.rdp.militarycore.ai.adapters.ProviderArchive;
 import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.config.V3Profile.SiteSettings;
 import com.rdp.militarycore.simulation.SimulationData;
@@ -150,6 +149,23 @@ final class SiteDeployment {
                 lastStatus = problem;
                 return false;
             }
+            BlockPos post = slot.frontline == null ? null : provider.position(placement, slot.frontline, size);
+            if (slot.duty == McHeliGround.Duty.AIR_PATROL || slot.duty == McHeliGround.Duty.FPV) {
+                if (slot.duty == McHeliGround.Duty.FPV && McHeliAir.helipad(world, site, pos) == null) {
+                    lastStatus = "FPV deployment requires a registered Wingman HELIPAD marker at " + pos.down();
+                    return false;
+                }
+                if (!McHeliAir.validRoute(world, site, pos, post)) {
+                    lastStatus = slot.duty == McHeliGround.Duty.FPV
+                            ? "FPV deployment requires a loaded route 8 to 32 blocks above the pad"
+                            : "McHeliCE air patrol requires a loaded route 8 to 32 blocks above the pad";
+                    return false;
+                }
+            } else if (post != null && (!site.bounds.contains(post) || !world.isBlockLoaded(post)
+                    || Math.abs(post.getY() - pos.getY()) > 1 || post.distanceSq(pos) > 32 * 32)) {
+                lastStatus = "McHeliCE frontline post must be loaded, inside the site and near the parking pad";
+                return false;
+            }
             if (existing == null) {
                 runtime.submit(() -> data.prepareDeployment(id, site.id, site.bounds.dimension, revision));
                 return false;
@@ -164,17 +180,6 @@ final class SiteDeployment {
                 return false;
             }
             EnumFacing direction = provider.facing(placement, slot.facing);
-            BlockPos post = slot.frontline == null ? null : provider.position(placement, slot.frontline, size);
-            if (slot.duty == McHeliGround.Duty.AIR_PATROL) {
-                if (!McHeliAir.validRoute(world, site, pos, post)) {
-                    lastStatus = "McHeliCE air patrol requires a loaded route 8 to 32 blocks above the pad";
-                    return false;
-                }
-            } else if (post != null && (!site.bounds.contains(post) || !world.isBlockLoaded(post)
-                    || Math.abs(post.getY() - pos.getY()) > 1 || post.distanceSq(pos) > 32 * 32)) {
-                lastStatus = "McHeliCE frontline post must be loaded, inside the site and near the parking pad";
-                return false;
-            }
             entity = slot.duty != null ? McHeliGround.create(world, slot, pos, post, direction)
                     : slot.vehicle ? Vehicle.create(world, slot, site.owner)
                     : EntityList.createEntityByIDFromName(new ResourceLocation(slot.type), world);
@@ -368,7 +373,9 @@ final class SiteDeployment {
             if (destination == null) continue;
             if (actor.siteId.equals(recipient.siteId)) {
                 if (other.getDistanceSq(witness) > range * range) continue;
-            } else if (!linked || !radio.mapping.link.equals(destination.mapping.link) || !destination.powered(world)
+            } else if (!linked || radio.mapping.autonomy != RcSiteConfig.Autonomy.LINKED
+                    || destination.mapping.autonomy != RcSiteConfig.Autonomy.LINKED
+                    || !radio.mapping.link.equals(destination.mapping.link) || !destination.powered(world)
                     || !withinRadioRange(radio.dimension, radio.anchor, range, destination.dimension,
                     destination.anchor, destination.mapping.reportRange)
                     || !withinRadioCoverage(witness.posX, witness.posY, witness.posZ, radio.anchor, range)
@@ -380,6 +387,18 @@ final class SiteDeployment {
                     now + Math.min(radio.mapping.reportTicks, destination.mapping.reportTicks));
             if (++delivered >= policy.reportRecipientLimit) break;
         }
+    }
+
+    boolean linksDefense(WorldServer world, SimulationData.Site leftSite, RcSiteConfig.Site leftMapping,
+                         SimulationData.Site rightSite, RcSiteConfig.Site rightMapping) {
+        if (!settings.get().crossSiteReports || leftMapping.autonomy != RcSiteConfig.Autonomy.LINKED
+                || rightMapping.autonomy != RcSiteConfig.Autonomy.LINKED || leftMapping.link.isEmpty()
+                || !leftMapping.link.equals(rightMapping.link)) return false;
+        Radio left = radios.get(leftSite.id);
+        Radio right = radios.get(rightSite.id);
+        return left != null && right != null && left.powered(world) && right.powered(world)
+                && withinRadioRange(left.dimension, left.anchor, left.mapping.reportRange,
+                right.dimension, right.anchor, right.mapping.reportRange);
     }
 
     private SimulationData.Asset activeTechguns(Entity entity) {
@@ -442,9 +461,9 @@ final class SiteDeployment {
 
     static final class Vehicle {
         private static final String PREFIX = "com.wartec.wartecmod.port.entity.";
-        private static final java.nio.file.Path SOURCE = ProviderArchive.sourceOf("wartecmod");
-        private static final boolean VERIFIED = ProviderArchive.matches(SOURCE,
-                "6bbe1a31bb3efce6af35e4501e38c4cbad31cf137f70ef0173950658becda4e0");
+        private static final boolean VERIFIED = WarTechProvider.verified();
+
+        static boolean verified() { return VERIFIED; }
 
         static boolean available(RcSiteConfig.Slot slot) {
             if (!VERIFIED) return false;

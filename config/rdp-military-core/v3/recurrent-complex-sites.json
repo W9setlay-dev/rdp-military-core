@@ -7,6 +7,7 @@
       "faction": "rdp:rduc",
       "facility": "rpuc_forward_base",
       "natural": true,
+      "autonomy": "LINKED",
       "dimensions": [0],
       "anchors": {
         "radio": [13, 1, 13],
@@ -42,10 +43,33 @@
           "members": ["rduc_guard", "rduc_guard_north"]
         }
       ],
+      "wartech": [
+        {
+          "id": "rduc_forward_radar",
+          "type": "RADAR_9S18",
+          "offset": [21, 1, 11],
+          "facing": "north",
+          "initialPower": 1200000
+        },
+        {
+          "id": "rduc_forward_osa",
+          "type": "OSA",
+          "offset": [5, 1, 11],
+          "facing": "north",
+          "initialPower": 1200000,
+          "interceptors": 4
+        }
+      ],
+      "defense": {
+        "network": "rduc_forward_defense",
+        "territoryRadius": 96,
+        "linkRange": 128,
+        "pads": ["rduc_forward_radar", "rduc_forward_osa"]
+      },
       "reports": {
         "range": 48,
         "ticks": 200,
-        "link": "rduc-military"
+        "link": "rduc-forward"
       }
     },
     {
@@ -56,7 +80,37 @@
       "dimensions": [0],
       "anchors": {
         "archive": [1, 1, 1],
-        "actor": [2, 1, 1]
+        "actor": [2, 1, 1],
+        "radio": [8, 1, 8]
+      },
+      "autonomy": "LINKED",
+      "reports": {
+        "range": 48,
+        "ticks": 200,
+        "link": "rduc-forward"
+      },
+      "wartech": [
+        {
+          "id": "rduc_outpost_radar",
+          "type": "RADAR_9S18",
+          "offset": [3, 1, 3],
+          "facing": "north",
+          "initialPower": 1200000
+        },
+        {
+          "id": "rduc_outpost_osa",
+          "type": "OSA",
+          "offset": [12, 1, 12],
+          "facing": "north",
+          "initialPower": 1200000,
+          "interceptors": 4
+        }
+      ],
+      "defense": {
+        "network": "rduc_forward_defense",
+        "territoryRadius": 96,
+        "linkRange": 128,
+        "pads": ["rduc_outpost_radar", "rduc_outpost_osa"]
       }
     },
     {
@@ -64,6 +118,7 @@
       "faction": "rdp:rduc",
       "facility": "rpuc_airfield",
       "natural": true,
+      "autonomy": "LOCAL",
       "dimensions": [0],
       "anchors": {
         "radio": [13, 1, 13]
@@ -108,6 +163,16 @@
           "gunnerSeat": 1,
           "rounds": 120,
           "fuel": 480
+        },
+        {
+          "id": "rduc_frontline_fpv",
+          "type": "mcheli:fpvof34",
+          "duty": "FPV",
+          "offset": [16, 1, 56],
+          "frontline": [16, 15, 70],
+          "facing": "south",
+          "rounds": 1,
+          "fuel": 120
         }
       ],
       "wartech": [
@@ -178,6 +243,16 @@
         "linkRange": 512,
         "pads": ["rpuc_air_radar", "rpuc_air_buk", "rpuc_air_osa"]
       },
+      "strikes": [
+        {
+          "id": "iskander",
+          "provider": "WARTECH_ISKANDER",
+          "initialStock": 1,
+          "maxLaunches": 1,
+          "cooldownTicks": 24000,
+          "maxRange": 512
+        }
+      ],
       "reports": {
         "range": 64,
         "ticks": 200,
@@ -189,6 +264,7 @@
       "faction": "rdp:chaos_insurgency",
       "facility": "chaos_insurgency_factory",
       "natural": true,
+      "autonomy": "LINKED",
       "dimensions": [0],
       "anchors": {
         "radio": [8, 1, 8]
@@ -217,6 +293,29 @@
           }
         }
       ],
+      "wartech": [
+        {
+          "id": "chaos_factory_radar",
+          "type": "RADAR_9S18",
+          "offset": [3, 1, 20],
+          "facing": "south",
+          "initialPower": 1200000
+        },
+        {
+          "id": "chaos_factory_osa",
+          "type": "OSA",
+          "offset": [11, 1, 20],
+          "facing": "south",
+          "initialPower": 1200000,
+          "interceptors": 4
+        }
+      ],
+      "defense": {
+        "network": "chaos_forward_defense",
+        "territoryRadius": 96,
+        "linkRange": 128,
+        "pads": ["chaos_factory_radar", "chaos_factory_osa"]
+      },
       "reports": {
         "range": 48,
         "ticks": 200,
@@ -267,9 +366,39 @@
       "faction": "rdp:chaos_insurgency",
       "facility": "chaos_insurgency_factory",
       "natural": true,
+      "autonomy": "LINKED",
       "dimensions": [0],
       "anchors": {
-        "nuclear_target": [8, 1, 8]
+        "nuclear_target": [8, 1, 8],
+        "radio": [1, 1, 1]
+      },
+      "reports": {
+        "range": 48,
+        "ticks": 200,
+        "link": "chaos-industrial"
+      },
+      "wartech": [
+        {
+          "id": "chaos_outpost_radar",
+          "type": "RADAR_9S18",
+          "offset": [3, 1, 3],
+          "facing": "south",
+          "initialPower": 1200000
+        },
+        {
+          "id": "chaos_outpost_osa",
+          "type": "OSA",
+          "offset": [12, 1, 12],
+          "facing": "south",
+          "initialPower": 1200000,
+          "interceptors": 4
+        }
+      ],
+      "defense": {
+        "network": "chaos_forward_defense",
+        "territoryRadius": 96,
+        "linkRange": 128,
+        "pads": ["chaos_outpost_radar", "chaos_outpost_osa"]
       }
     },
     {

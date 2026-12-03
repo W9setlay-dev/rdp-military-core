@@ -74,11 +74,15 @@ The detailed architecture and event schema are documented in
 | Command | Description |
 | --- | --- |
 | `/faction status` | Shows the player's faction, personal reputation, faction-wide reputation, GameStages, faction-unlocked stages, and the faction's block/entity claim totals in the player's current dimension. |
+| `/faction membership <status\|apply <faction>\|withdraw>` | Shows membership and lets an unassigned player apply to a configured faction or withdraw their pending application. |
+| `/faction membership approve <online-player> <faction>` | Lets a permission-level-4 operator approve the online player's matching pending application. |
 | `/faction events` | Lists loaded event definition IDs and whether each has scheduled or active occurrences. |
-| `/faction native vehicle <dimension> <entity-uuid> [page]` | Operator-only read of a loaded McHeliCE vehicle's current fuel, bounded inventory occupancy, ammunition and cooldowns. Does not load a dimension or grant service/control authority. |
+| `/faction native vehicle <dimension> <entity-uuid> [page]` | Operator inspection of a loaded McHeliCE vehicle's fuel, inventory occupancy, ammunition and cooldowns. The supported Lab archive also reports stored and unmapped hardpoints, external mass, and loadout revision. |
 
-These subcommands are read-only. Status is player-only; event and native vehicle status can also be
-requested from the server console.
+Membership applications and accepted affiliations use the player's Forge save data.
+Players can have one pending application at a time. An operator can review and approve
+it when the applicant is online. Event and native vehicle reports are also available
+from the server console.
 
 ## Event definitions
 

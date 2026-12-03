@@ -17,15 +17,20 @@ public final class McHeliVehicleProvider {
     public static final String PROVIDER_CLASS = MCH_EntityAircraft.class.getName();
     public static final String PROVIDER_SHA256 = NativeActorProviders.MCHELI_PROVIDER_SHA256;
 
-    // Registry and read-only equipment state are qualified separately from movement and crew control.
+    private static final String INTERCEPTION_LAB_SHA256 =
+            "542ea20d11639fd05fdda23db260e97e71910f0c2936dccd060c8fd9dd1d58ac";
     private static final String LAB_REGISTRY_SHA256 =
             "eaa3be682f1fd2961709edf87cc239bba05a031b04e55ffdb65139826ec91cab";
 
     private McHeliVehicleProvider() {}
 
     public static String verifiedHash(Entity entity) {
-        if (!(entity instanceof MCH_EntityAircraft) || !isVerified()) return null;
-        return PROVIDER_SHA256;
+        if (!(entity instanceof MCH_EntityAircraft)) return null;
+        MCH_EntityAircraft aircraft = (MCH_EntityAircraft) entity;
+        if (isFpvVerified() && McHeliFpvCombat.supportsType("mcheli:" + aircraft.getTypeName())) {
+            return LAB_REGISTRY_SHA256;
+        }
+        return isVerified() ? PROVIDER_SHA256 : null;
     }
 
     public static AircraftProfile aircraftProfile(Entity entity) {
@@ -39,7 +44,7 @@ public final class McHeliVehicleProvider {
         } else {
             return null;
         }
-        if (!isVerified()) return null;
+        if (verifiedHash(entity) == null) return null;
         MCH_EntityAircraft aircraft = (MCH_EntityAircraft) entity;
         MCH_AircraftInfo info = aircraft.getAcInfo();
         String definition = aircraft.getTypeName();
@@ -50,23 +55,35 @@ public final class McHeliVehicleProvider {
     }
 
     public static boolean isVerified() {
-        return ArchiveEvidence.MOVEMENT;
+        return ArchiveEvidence.HASH != null;
+    }
+
+    public static boolean isFpvVerified() {
+        return ArchiveEvidence.FPV;
     }
 
     static boolean canReadRegistry() {
-        return ArchiveEvidence.REGISTRY;
+        return canObserveState();
     }
 
     static boolean canObserveState() {
-        return ArchiveEvidence.OBSERVATION;
+        return isVerified() || canObserveInterceptionFlags();
+    }
+
+    static boolean canObserveLabHardpoints() {
+        return NativeActorProviders.MCHELI_LAB_SHA256.equals(ArchiveEvidence.HASH) || canObserveInterceptionFlags();
+    }
+
+    static boolean canObserveInterceptionFlags() {
+        return ArchiveEvidence.INTERCEPTION_LAB;
     }
 
     // Forge fixes the provider archive for the life of this process.
     private static final class ArchiveEvidence {
         private static final Path SOURCE = ProviderArchive.sourceOf("mcheli");
-        private static final boolean MOVEMENT = ProviderArchive.matches(SOURCE, PROVIDER_SHA256);
-        private static final boolean REGISTRY = MOVEMENT || ProviderArchive.matches(SOURCE, LAB_REGISTRY_SHA256);
-        private static final boolean OBSERVATION = REGISTRY;
+        private static final String HASH = NativeActorProviders.verifiedMcHeliArchive(SOURCE);
+        private static final boolean INTERCEPTION_LAB = ProviderArchive.matches(SOURCE, INTERCEPTION_LAB_SHA256);
+        private static final boolean FPV = ProviderArchive.matches(SOURCE, LAB_REGISTRY_SHA256);
     }
 
     public static String readiness(Entity entity) {
@@ -82,8 +99,10 @@ public final class McHeliVehicleProvider {
     public static String status() {
         Path source = ProviderArchive.sourceOf("mcheli");
         if (source == null) return "McHeli provider missing";
-        return isVerified() ? "McHeliCE 1.5.1 provider verified"
-                : canReadRegistry() ? "McHeliCE Lab registry supported; Military vehicle control disabled for this archive"
+        if (isVerified()) return "McHeliCE 1.5.1 standard vehicle provider verified";
+        return isFpvVerified()
+                ? "McHeliCE FPV provider verified; standard vehicle control disabled for this archive"
+                : canReadRegistry() ? "McHeliCE registry supported; vehicle control disabled for this archive"
                 : "McHeli provider hash is unverified; vehicle control disabled";
     }
 }

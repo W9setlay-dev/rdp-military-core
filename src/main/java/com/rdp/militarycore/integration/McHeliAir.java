@@ -39,6 +39,7 @@ public final class McHeliAir {
     private static final class SiteSortie extends WingmanEntry {
         final MCH_EntityAircraft aircraft;
         final UUID site;
+        final boolean fpv;
         final long started;
         private long lastProgress;
         private long returningSince = -1;
@@ -46,9 +47,10 @@ public final class McHeliAir {
         private AutonomousState lastPhase;
 
         SiteSortie(MCH_EntityAircraft aircraft, UUID site, MissionOrder mission,
-                   MarkerRegistry.MarkerInfo pad, AutonomousState initialPhase) {
+                   MarkerRegistry.MarkerInfo pad, AutonomousState initialPhase, boolean fpv) {
             this.aircraft = aircraft;
             this.site = site;
+            this.fpv = fpv;
             started = aircraft.world.getTotalWorldTime();
             lastProgress = started;
             lastPosition = aircraft.getPositionVector();
@@ -56,6 +58,10 @@ public final class McHeliAir {
             if (initialPhase == AutonomousState.RTB) returningSince = started;
             order = mission;
             assignedParkingId = pad.id;
+            if (fpv) {
+                strikePassesRemaining = mission.strikePasses;
+                weaponType = "bomb";
+            }
             autoTargetX = pad.pos.getX() + .5;
             autoTargetY = pad.pos.getY() + 1;
             autoTargetZ = pad.pos.getZ() + .5;
@@ -91,8 +97,9 @@ public final class McHeliAir {
 
     static boolean assigned(MCH_EntityAircraft aircraft) {
         return aircraft instanceof MCH_EntityHeli && ParkedVehicleAccess.mcheliAssigned(aircraft)
-                && McHeliGround.Duty.AIR_PATROL.name().equals(
-                        aircraft.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty"));
+                && (McHeliGround.Duty.AIR_PATROL.name().equals(
+                        aircraft.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty"))
+                || McHeliFpvCombat.assigned(aircraft));
     }
 
     public static void relinquishToPlayer(Entity entity) {
@@ -101,8 +108,13 @@ public final class McHeliAir {
         if (entry instanceof SiteSortie && ((SiteSortie) entry).aircraft == entity) {
             NBTTagCompound assignment = entity.getEntityData().getCompoundTag(ASSIGNMENT);
             release((SiteSortie) entry);
-            assignment.setBoolean("ResumeAirSortie", true);
-            setState(assignment, "PLAYER", "CONTROL_HANDOFF");
+            if (((SiteSortie) entry).fpv) {
+                assignment.setBoolean("FpvSortieAttempted", true);
+                setState(assignment, "PLAYER", "FPV_CONTROL_HANDOFF");
+            } else {
+                assignment.setBoolean("ResumeAirSortie", true);
+                setState(assignment, "PLAYER", "CONTROL_HANDOFF");
+            }
         }
     }
 
@@ -117,7 +129,9 @@ public final class McHeliAir {
     static boolean onMission(MCH_EntityAircraft aircraft) {
         WingmanEntry entry = WingmanRegistry.get(aircraft.getUniqueID());
         return entry instanceof SiteSortie && ((SiteSortie) entry).aircraft == aircraft
-                && !externallyControlled(aircraft)
+                && (((SiteSortie) entry).fpv
+                    ? !(aircraft.getRiddenByEntity() instanceof EntityPlayer) && aircraft.getUavStation() == null
+                    : !externallyControlled(aircraft))
                 && entry.order != null && entry.autoState == AutonomousState.ON_STATION;
     }
 
@@ -145,7 +159,104 @@ public final class McHeliAir {
                 && RegisteredSites.loaded(world, new SiteBounds(site.bounds.dimension, min, max));
     }
 
+    private static void tickFpv(MCH_EntityAircraft aircraft, NBTTagCompound assignment, SimulationData.Site site) {
+        WorldServer world = (WorldServer) aircraft.world;
+        WingmanEntry active = WingmanRegistry.get(aircraft.getUniqueID());
+        SiteSortie sortie = active instanceof SiteSortie && ((SiteSortie) active).aircraft == aircraft
+                && ((SiteSortie) active).fpv ? (SiteSortie) active : null;
+        Entity operator = aircraft.getRiddenByEntity();
+        if (operator instanceof EntityPlayer || aircraft.getUavStation() != null) {
+            if (sortie != null) release(sortie);
+            if (sortie != null) assignment.setBoolean("FpvSortieAttempted", true);
+            setState(assignment, "PLAYER", "FPV_CONTROL_HANDOFF");
+            return;
+        }
+        if (site == null || aircraft.isDead || aircraft.isDestroyed()
+                || !McHeliFpvCombat.isManaged(aircraft)
+                || !("rdp:rduc".equals(site.owner) || "rdp:chaos_insurgency".equals(site.owner))) {
+            finish(sortie, assignment, "FPV_SITE_OR_PROVIDER_UNAVAILABLE");
+            return;
+        }
+        if (!McHeliFpvCombat.armOnce(aircraft, assignment)) {
+            finish(sortie, assignment, "FPV_PAYLOAD_UNAVAILABLE");
+            return;
+        }
+
+        BlockPos pad = BlockPos.fromLong(assignment.getLong("Pad"));
+        BlockPos post = BlockPos.fromLong(assignment.getLong("Post"));
+        MarkerRegistry.MarkerInfo marker = helipad(world, site, pad);
+        boolean loaded = validRoute(world, site, pad, post);
+        boolean parked = marker != null && parkedAt(aircraft, pad);
+        boolean alert = SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site);
+        long now = world.getTotalWorldTime();
+
+        if (sortie != null) {
+            if (!site.id.equals(sortie.site) || !loaded || marker == null
+                    || !marker.id.equals(sortie.assignedParkingId) || !marker.baseId.equals(sortie.order.baseId)) {
+                finish(sortie, assignment, "FPV_ROUTE_UNAVAILABLE");
+                return;
+            }
+            if (sortie.returning() && parked) {
+                release(sortie);
+                assignment.setString("FpvLastSortie", assignment.getBoolean("FpvPayloadReleased")
+                        ? "NATIVE_PAYLOAD_RELEASED_RETURNED" : "NATIVE_NO_PAYLOAD_RETURNED");
+                setState(assignment, "SUSPENDED", assignment.getString("FpvLastSortie"));
+                return;
+            }
+            BlockPos position = aircraft.getPosition();
+            if (!canReturn(world, site, position, pad)) {
+                finish(sortie, assignment, "FPV_RECOVERY_REQUIRED");
+                return;
+            }
+            BlockPos projected = new BlockPos(aircraft.posX + aircraft.motionX * 5,
+                    aircraft.posY + aircraft.motionY * 5, aircraft.posZ + aircraft.motionZ * 5);
+            boolean outside = !inAirspace(world, site, position) || !inAirspace(world, site, projected);
+            boolean lowFuel = aircraft.getFuel() <= reserve(aircraft.getMaxFuel());
+            sortie.observe(now);
+            int progressLimit = sortie.autoState == AutonomousState.VTOL_TAKEOFF
+                    ? TAKEOFF_PROGRESS_TICKS : NO_PROGRESS_TICKS;
+            boolean stalled = now - sortie.lastProgress >= progressLimit;
+            if (sortie.returning()) {
+                if (stalled || now - sortie.returningSince >= MAX_RETURN_TICKS) {
+                    finish(sortie, assignment, "FPV_RETURN_TIMED_OUT");
+                    return;
+                }
+            } else if (!alert || lowFuel || outside || stalled || now - sortie.started >= MAX_SORTIE_TICKS) {
+                sortie.returnToPad(now, outside ? "site airspace boundary"
+                        : lowFuel ? "site fuel reserve" : stalled ? "flight stalled" : "frontline engagement ended");
+            }
+            setState(assignment, "CORE_WINGMAN", sortie.autoState.name());
+            return;
+        }
+
+        if (active != null) {
+            setState(assignment, "EXTERNAL_WINGMAN", "FPV_FLIGHT_ORDER_CONFLICT");
+            return;
+        }
+        if (assignment.getBoolean("FpvSortieAttempted")) {
+            setState(assignment, "SUSPENDED", parked
+                    ? (assignment.getBoolean("FpvPayloadReleased")
+                        ? "NATIVE_PAYLOAD_RELEASED_RETURNED" : "RECONCILE_NEEDED")
+                    : "RECONCILE_NEEDED");
+        } else if (marker == null || !loaded) {
+            setState(assignment, "SUSPENDED", marker == null ? "HELIPAD_REQUIRED" : "ROUTE_UNAVAILABLE");
+        } else if (!parked) {
+            setState(assignment, "SUSPENDED", "RECOVERY_REQUIRED");
+        } else if (!alert) {
+            setState(assignment, "SUSPENDED", "NO_FRONTLINE_TARGET");
+        } else if (aircraft.getFuel() <= reserve(aircraft.getMaxFuel()) + MINIMUM_FUEL) {
+            setState(assignment, "SUSPENDED", "LOW_FUEL");
+        } else {
+            aircraft.throttleDown = false;
+            launch(aircraft, assignment, site.id, marker, post, AutonomousState.VTOL_TAKEOFF);
+        }
+    }
+
     static void tick(MCH_EntityAircraft aircraft, NBTTagCompound assignment, SimulationData.Site site) {
+        if ("FPV".equals(assignment.getString("Duty"))) {
+            tickFpv(aircraft, assignment, site);
+            return;
+        }
         WorldServer world = (WorldServer) aircraft.world;
         WingmanEntry active = WingmanRegistry.get(aircraft.getUniqueID());
         SiteSortie sortie = active instanceof SiteSortie && ((SiteSortie) active).aircraft == aircraft
@@ -178,7 +289,7 @@ public final class McHeliAir {
         BlockPos post = BlockPos.fromLong(assignment.getLong("Post"));
         boolean alert = SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site);
         if (!alert) assignment.setBoolean("SortieAttempted", false);
-        MarkerRegistry.MarkerInfo marker = helipad(world, pad);
+        MarkerRegistry.MarkerInfo marker = helipad(world, site, pad);
         boolean loaded = validRoute(world, site, pad, post);
         boolean parked = marker != null && parkedAt(aircraft, pad);
         long now = world.getTotalWorldTime();
@@ -257,7 +368,12 @@ public final class McHeliAir {
     private static void launch(MCH_EntityAircraft aircraft, NBTTagCompound assignment, UUID site,
                                MarkerRegistry.MarkerInfo marker, BlockPos post, AutonomousState phase) {
         MissionOrder order = new MissionOrder();
-        order.missionTypes.add(MissionType.RECON);
+        boolean fpv = McHeliFpvCombat.assigned(aircraft);
+        order.missionTypes.add(fpv ? MissionType.STRIKE : MissionType.RECON);
+        if (fpv) {
+            order.weapons.add("bomb");
+            order.strikePasses = 1;
+        }
         order.baseId = marker.baseId;
         order.targetX = post.getX() + .5;
         order.targetZ = post.getZ() + .5;
@@ -267,9 +383,9 @@ public final class McHeliAir {
         UUID id = aircraft.getUniqueID();
         synchronized (WingmanRegistry.class) {
             if (WingmanRegistry.get(id) != null) return;
-            WingmanRegistry.put(id, new SiteSortie(aircraft, site, order, marker, phase));
+            WingmanRegistry.put(id, new SiteSortie(aircraft, site, order, marker, phase, fpv));
         }
-        assignment.setBoolean("SortieAttempted", true);
+        assignment.setBoolean(fpv ? "FpvSortieAttempted" : "SortieAttempted", true);
         assignment.removeTag("ResumeAirSortie");
         aircraft.throttleDown = false;
         setState(assignment, "CORE_WINGMAN", phase.name());
@@ -301,7 +417,7 @@ public final class McHeliAir {
         assignment.setString("State", state);
     }
 
-    private static boolean canReturn(WorldServer world, SimulationData.Site site, BlockPos position, BlockPos pad) {
+    static boolean canReturn(WorldServer world, SimulationData.Site site, BlockPos position, BlockPos pad) {
         SiteBounds bounds = site.bounds;
         if (position.getX() < bounds.min.getX() - RETURN_MARGIN
                 || position.getX() > bounds.max.getX() + RETURN_MARGIN
@@ -316,14 +432,21 @@ public final class McHeliAir {
                         Math.max(position.getZ(), pad.getZ()))));
     }
 
-    private static MarkerRegistry.MarkerInfo helipad(WorldServer world, BlockPos pad) {
+    static MarkerRegistry.MarkerInfo helipad(WorldServer world, SimulationData.Site site, BlockPos pad) {
+        if (site == null) return null;
         BlockPos markerPos = pad.down();
         if (!world.isBlockLoaded(markerPos)) return null;
         TileEntity tile = world.getTileEntity(markerPos);
         if (!(tile instanceof WingmanMarkerTileEntity)) return null;
         WingmanMarkerTileEntity marker = (WingmanMarkerTileEntity) tile;
-        if (marker.getMarkerType() != MarkerType.HELIPAD || marker.getBaseId().isEmpty()
-                || marker.getMarkerId().isEmpty()) return null;
+        if (marker.getMarkerType() != MarkerType.HELIPAD) return null;
+        if (marker.getBaseId().isEmpty()) {
+            marker.setBaseId(siteMarkerBaseId(site.id, site.bounds.dimension,
+                    site.bounds.min.getX(), site.bounds.min.getZ()));
+        }
+        if (marker.getMarkerId().isEmpty()) {
+            marker.setMarkerId(siteMarkerId(markerPos));
+        }
         MarkerRegistry.MarkerInfo registered = MarkerRegistry.findByBase(world, marker.getBaseId(), MarkerType.HELIPAD);
         if (registered == null) {
             MarkerRegistry.register(world, markerPos, marker);
@@ -331,5 +454,23 @@ public final class McHeliAir {
         }
         return registered != null && markerPos.equals(registered.pos)
                 && marker.getMarkerId().equals(registered.id) ? registered : null;
+    }
+
+    static String siteMarkerBaseId(String siteId, int dimension, int minX, int minZ) {
+        return "rdp_" + siteId + "_d" + coordinateToken(dimension)
+                + "_x" + coordinateToken(minX) + "_z" + coordinateToken(minZ);
+    }
+
+    static String siteMarkerBaseId(UUID siteId, int dimension, int minX, int minZ) {
+        return siteMarkerBaseId(siteId.toString(), dimension, minX, minZ);
+    }
+
+    static String siteMarkerId(BlockPos markerPos) {
+        return "fpv_helipad_x" + coordinateToken(markerPos.getX())
+                + "_y" + coordinateToken(markerPos.getY()) + "_z" + coordinateToken(markerPos.getZ());
+    }
+
+    private static String coordinateToken(int coordinate) {
+        return coordinate < 0 ? "m" + -(long) coordinate : "p" + coordinate;
     }
 }

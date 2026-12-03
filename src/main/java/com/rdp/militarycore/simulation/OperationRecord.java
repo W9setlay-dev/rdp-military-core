@@ -67,12 +67,12 @@ public final class OperationRecord {
         this.changedAt = changedAt;
         this.phase = phase;
         this.reason = reason;
-        if ((aviation != null) != (AviationRelocation.SOURCE.equals(sourceOwner)
+        if ((aviation == null) == (AviationRelocation.SOURCE.equals(sourceOwner)
                 && AviationRelocation.TEMPLATE.equals(template))) {
             throw new IllegalArgumentException("Operation and aviation relocation disagree");
         }
         this.aviation = aviation;
-        if ((service != null) != (ServiceRequest.SOURCE.equals(sourceOwner) && ServiceRequest.TEMPLATE.equals(template))) {
+        if ((service == null) == (ServiceRequest.SOURCE.equals(sourceOwner) && ServiceRequest.TEMPLATE.equals(template))) {
             throw new IllegalArgumentException("Operation and facility service request disagree");
         }
         this.service = service;

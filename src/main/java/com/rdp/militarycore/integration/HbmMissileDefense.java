@@ -1,0 +1,229 @@
+package com.rdp.militarycore.integration;
+
+import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.ai.adapters.ProviderArchive;
+import com.rdp.militarycore.simulation.SimulationData;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.event.world.ExplosionEvent;
+
+import java.util.UUID;
+
+/**
+ * Authorizes HBMCE engagements while leaving launcher and projectile effects
+ * with HBMCE.
+ */
+public final class HbmMissileDefense {
+    public static final String LAUNCH_PAD = "com.hbm.tileentity.bomb.TileEntityLaunchPadBase";
+    public static final String INTERCEPTOR = "com.hbm.entity.missile.EntityMissileAntiBallistic";
+    public static final String SHA256 = "43b0a3f71e58cca548d3ff1aa01faf45ad2eaa5477adfcaa9d161300b589266d";
+    private static final ResourceLocation ROUND = new ResourceLocation("hbm", "missile_anti_ballistic");
+    private static final String ENGAGEMENT = "RdpHbmDefense";
+    private static final String ORIGIN = "RdpHbmMissileOrigin";
+    private static final String RADAR = "com.hbm.tileentity.machine.TileEntityMachineRadarNT";
+    private static final ThreadLocal<Entity> EXPLODING = new ThreadLocal<>();
+
+    private HbmMissileDefense() {
+    }
+
+    public static boolean verified() {
+        return Archive.VERIFIED;
+    }
+
+    static String hold(WorldServer world, SimulationData.Site site) {
+        if (!verified())
+            return "pinned HBMCE provider unavailable";
+        if (world == null || !RegisteredSites.loaded(world, site.bounds))
+            return "site unavailable in loaded world";
+        boolean radar = false;
+        boolean launcher = false;
+        for (TileEntity tile : world.loadedTileEntityList) {
+            if (tile.isInvalid() || !site.bounds.contains(tile.getPos()))
+                continue;
+            try {
+                if (!radar && RADAR.equals(tile.getClass().getName())) {
+                    Class<?> type = tile.getClass();
+                    radar = type.getField("scanMissiles").getBoolean(tile)
+                            && !type.getField("jammed").getBoolean(tile)
+                            && type.getField("power").getLong(tile) >= type.getField("consumption").getInt(null);
+                }
+                if (!launcher && Archive.PAD.isInstance(tile) && hasInterceptor(tile)) {
+                    launcher = Boolean.TRUE.equals(Archive.PAD.getMethod("canLaunch").invoke(tile));
+                }
+            } catch (ReflectiveOperationException unavailable) {
+                return "pinned HBMCE readiness unavailable";
+            }
+            if (radar && launcher && Archive.BALLISTIC != null)
+                return null;
+        }
+        return "operational HBMCE radar or loaded ABM pad unavailable";
+    }
+
+    public static boolean permitsLaunch(TileEntity pad, Entity target) {
+        if (!(pad.getWorld() instanceof WorldServer) || !verified())
+            return true;
+        RegisteredSites sites = sites();
+        if (sites == null)
+            return true;
+        WorldServer world = (WorldServer) pad.getWorld();
+        SimulationData.Site site = sites.nativeMissileSite(world, pad.getPos());
+        if (site == null || !hasInterceptor(pad))
+            return true;
+        return targetAllowed(world, sites, site, target) && hold(world, site) == null;
+    }
+
+    public static void recordLaunch(TileEntity pad, Entity missile) {
+        if (!(pad.getWorld() instanceof WorldServer) || !verified())
+            return;
+        RegisteredSites sites = sites();
+        if (sites == null)
+            return;
+        SimulationData.Site site = sites.nativeMissileSite((WorldServer) pad.getWorld(), pad.getPos());
+        if (site == null)
+            return;
+        if (interceptor(missile)) {
+            Entity target = tracking(missile);
+            NBTTagCompound engagement = new NBTTagCompound();
+            engagement.setLong("Pad", pad.getPos().toLong());
+            engagement.setUniqueId("Site", site.id);
+            engagement.setString("Faction", site.owner);
+            if (target != null)
+                engagement.setUniqueId("Target", target.getUniqueID());
+            missile.getEntityData().setTag(ENGAGEMENT, engagement);
+        } else if (isBallistic(missile)) {
+            recordOrigin(missile, site.owner);
+        }
+    }
+
+    public static void recordOrigin(Entity missile, String owner) {
+        missile.getEntityData().setString(ORIGIN, owner);
+    }
+
+    public static boolean managed(Entity missile) {
+        return missile.getEntityData().hasKey(ENGAGEMENT, 10);
+    }
+
+    public static Entity beginExplosion(Entity interceptor) {
+        Entity previous = EXPLODING.get();
+        if (managed(interceptor))
+            EXPLODING.set(interceptor);
+        return previous;
+    }
+
+    public static void endExplosion(Entity previous) {
+        if (previous == null)
+            EXPLODING.remove();
+        else
+            EXPLODING.set(previous);
+    }
+
+    static void filterExplosion(ExplosionEvent.Detonate event) {
+        Entity interceptor = EXPLODING.get();
+        if (interceptor == null || interceptor.world != event.getWorld())
+            return;
+        Entity target = tracking(interceptor);
+        event.getAffectedEntities().removeIf(entity -> entity != target && isBallistic(entity));
+    }
+
+    public static Entity authorizedTarget(Entity missile) {
+        if (!(missile.world instanceof WorldServer))
+            return null;
+        RegisteredSites sites = sites();
+        if (sites == null)
+            return null;
+        WorldServer world = (WorldServer) missile.world;
+        NBTTagCompound launch = missile.getEntityData().getCompoundTag(ENGAGEMENT);
+        if (!launch.hasUniqueId("Target") || !launch.hasUniqueId("Site"))
+            return null;
+        BlockPos pad = BlockPos.fromLong(launch.getLong("Pad"));
+        SimulationData.Site site = sites.nativeMissileSite(world, pad);
+        if (site == null || !site.id.equals(launch.getUniqueId("Site"))
+                || !site.owner.equals(launch.getString("Faction")))
+            return null;
+        UUID id = launch.getUniqueId("Target");
+        Entity target = tracking(missile);
+        if (target == null || !id.equals(target.getUniqueID()) || !target.isAddedToWorld()) {
+            target = world.getEntityFromUuid(id);
+        }
+        return targetAllowed(world, sites, site, target) ? target : null;
+    }
+
+    private static boolean targetAllowed(WorldServer world, RegisteredSites sites, SimulationData.Site site,
+            Entity target) {
+        if (!sites.permitsNativeMissileDefense(world, site) || !isBallistic(target) || target.isDead
+                || target.world != world || !target.isAddedToWorld())
+            return false;
+        String faction = target.getEntityData().getString(ORIGIN);
+        if (faction.isEmpty()) {
+            try {
+                EntityLivingBase thrower = (EntityLivingBase) Archive.BALLISTIC.getMethod("getThrower").invoke(target);
+                if (thrower != null && thrower.world == world)
+                    faction = SiteOperations.faction(FactionCore.INSTANCE, thrower);
+            } catch (ReflectiveOperationException unavailable) {
+                return false;
+            }
+        }
+        if (faction == null || !faction.matches("rdp:[a-z][a-z0-9_]{0,47}")
+                || !FactionCore.INSTANCE.areHostile(site.owner, faction))
+            return false;
+        try {
+            int x = Archive.BALLISTIC.getField("targetX").getInt(target);
+            int z = Archive.BALLISTIC.getField("targetZ").getInt(target);
+            return SiteOperations.covers(site, x + 0.5D, z + 0.5D, 0);
+        } catch (ReflectiveOperationException unavailable) {
+            return false;
+        }
+    }
+
+    private static RegisteredSites sites() {
+        FactionCore core = FactionCore.INSTANCE;
+        return core == null || core.getSimulation() == null ? null : core.getSimulation().registeredSites();
+    }
+
+    private static boolean hasInterceptor(TileEntity pad) {
+        try {
+            IItemHandler inventory = (IItemHandler) pad.getClass().getField("inventory").get(pad);
+            return ROUND.equals(inventory.getStackInSlot(0).getItem().getRegistryName());
+        } catch (ReflectiveOperationException unavailable) {
+            return false;
+        }
+    }
+
+    private static boolean isBallistic(Entity missile) {
+        return Archive.BALLISTIC != null && Archive.BALLISTIC.isInstance(missile);
+    }
+
+    private static boolean interceptor(Entity missile) {
+        return INTERCEPTOR.equals(missile.getClass().getName());
+    }
+
+    private static Entity tracking(Entity missile) {
+        try {
+            return (Entity) missile.getClass().getField("tracking").get(missile);
+        } catch (ReflectiveOperationException unavailable) {
+            return null;
+        }
+    }
+
+    private static final class Archive {
+        static final boolean VERIFIED = ProviderArchive.matches(ProviderArchive.sourceOf("hbm"), SHA256);
+        static final Class<?> BALLISTIC = providerClass("com.hbm.entity.missile.EntityMissileBaseNT");
+        static final Class<?> PAD = providerClass(LAUNCH_PAD);
+
+        private static Class<?> providerClass(String name) {
+            if (!VERIFIED)
+                return null;
+            try {
+                return Class.forName(name);
+            } catch (ClassNotFoundException | LinkageError unavailable) {
+                return null;
+            }
+        }
+    }
+}

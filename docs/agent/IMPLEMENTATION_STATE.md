@@ -1,5 +1,107 @@
 # Persistent faction confrontation implementation state
 
+## RDP V3 Lab release worktree
+
+Release work continues in `D:\Forge Modding\RDP-Military-Core-Release` on
+`codex/rdp-military-core-release` from AFA commit `353337a`. The starting
+full-pack build passed 208 tests. The candidate adds player faction
+applications, backed by the existing Forge player capability. Applications
+survive save and clone, and permission level 4 is required to approve an
+online applicant. Approval checks the exact pending faction and canonicalizes
+aliases. Older capability snapshots require no migration.
+
+The old and current Lab McHeliCE archives share the existing persisted
+enrollment lineage. Reduced Cleanroom observed AH-1Z and Cessna 172
+relocations through native movement and physical parking, and reopened the
+completed orders. The same Zodiac enrolled under the old archive reopened
+under the current Lab archive with the same UUID and faction. The test
+observer kept the routes loaded. Fixed-wing runs that reached the edge of
+the ticking area stopped with `aircraft_tick_paused`. The passing replay
+covered the full landing circuit. The current Lab provider also reports
+stored and unmapped hardpoints, payload mass, and the live revision through
+the operator observation command.
+
+The active Lab preflight found 275 enabled archives, 8,612 config files, and
+no duplicated declared mod IDs. The initial disposable profile matched those
+config hashes and differed only in the Military Core archive. Its build
+retained all 310 installed runtime classes and the Mixin registration.
+The active Lab Chunk Rewriter archive
+`F6A4FF9AC14A8642628DA022228807FB3B1A97C2956F999658AF0396F4EF3084`
+exposes the known job API and lacks committed placement enumeration.
+
+Current evidence and candidate builds are under `build/release-evidence`.
+Release acceptance still requires the open AFA and inherited rows, including
+physical cargo settlement, native outcome receipts, placement discovery,
+multiplayer, copied-save verification, and representative performance.
+
+## Ground and defense continuation — 2026-12-03
+
+The isolated release checkout preserves the existing membership and vehicle
+changes. It also reconciles the AFA working source behind the newer installed
+Military Core JAR, including WarTech site operations and FPV classes. The
+candidate retains every runtime class from the current installed JAR. The Java 8
+full-pack build reobfuscated and passed 219 tests with zero failures, errors or
+skips, including validation of a read-only snapshot of the current Lab site
+configuration. The site arming regression covers default warning mode, owner
+validation, restart, ownership transfer and disarm.
+
+- Operators use `/faction site defense <site-uuid> <arm|warn>`. The arming check
+  requires a loaded, operational managed launcher and linked native radar.
+  `/faction site readiness <site-uuid>` reports the effective mode and hold
+  reason. Existing saves start in warning mode. Ownership transfer clears
+  arming in the same snapshot. The managed vehicle and registered defense-site
+  WarTech block launch gates require a live, identified hostile target and
+  covered airspace. The block gate leaves native detection and engagement
+  execution with WarTech.
+  The disposable WarTech fixture rejected arming while its radar and launcher
+  were unavailable, armed once they became operational, retained arming across
+  restart, and returned to warning mode on operator command.
+- `/faction native vehicle` reads `canLockMissile` and `canBeIntercepted` on
+  McHeliCE archive `542EA20D11639FD05FDDA23DB260E97E71910F0C2936DCCD060C8FD9DD1D58AC`.
+  Cleanroom repeatedly read an AH-1Z's native hardpoints, ammunition and
+  interception flags, then saved and reopened cleanly. A second disposable test
+  loaded the Lab AIM-9X definition on an F-35A and read both flags as true.
+  The archive qualifies for observation.
+  Control admission still requires its separate provider replay.
+- Checkpoint troops retry adjacent native navigation anchors after obstructions
+  and rejected or interrupted paths. The CustomNPCs checkpoint hook filters
+  unauthorized targets before the provider enters native combat. In a fresh
+  reduced Cleanroom world, Meridian completed contact, withdrawal and capture
+  without repositioning troops. After reopening, native engineer movement
+  completed relay commissioning and supply delivery.
+
+The staged candidate is `build/release-evidence/rdp-military-core-ground-defense-candidate.jar`
+with SHA-256 `E8393F477AA6C8AABB279256A8841958C4DAECDE5892C3DEBA02CCFF2C2DFEA4`.
+Its 375 internal entries match the earlier reconciled runtime trial build by
+content. Build, disposable evidence and trial scripts are under `build/release-evidence`.
+The ground release is gated on the all-provider matrix, including physical
+custody and native outcome receipts, plus exact full-pack multiplayer, save and
+performance acceptance. The installed Lab instance was read only.
+
+### HBMCE faction defense continuation
+
+The site defense command accepts either operational WarTech equipment or a
+powered local HBMCE radar configured for missile scans and a ready ABM pad. On
+the pinned HBMCE archive, an ABM pad inside a registered site holds launches in
+warning mode and requires a live, identified hostile ballistic entity with a
+destination inside that site. Direct coordinate commands hold the ABM round.
+The managed interceptor stores its original site, owner and target UUID. Site
+disarm, ownership change, or loss of target permission ends that flight. Both
+native proximity damage and the resulting explosion exclude other HBMCE
+missile entities from damage.
+
+The exact HBMCE candidate passed 219 tests and a disposable Cleanroom probe for
+warning mode, friendly and unknown targets, coverage, native ammunition use,
+projectile identity, and in-flight disarm. An instrumented terminal replay
+placed the interceptor beside hostile and friendly missiles. The native update
+damaged the authorized hostile missile while the nearby friendly missile kept
+its health. The probe saved and shut down cleanly.
+The candidate is `build/release-evidence/rdp-military-core-hbm-defense-candidate.jar`
+with SHA-256 `08CCB89CF29BD944052BB09FE8C49194FEA4BC1EA7806DACC74014AE43FA7513`.
+Automatic warning delivery, unassisted radar-to-terminal flight, durable
+shared provider reservations and outcomes, and full-pack player acceptance
+remain open.
+
 ## AFA native equipment observation continuation — 2026-12-01
 
 The active continuation is `D:\Forge Modding\RDP-Military-Core-AFA`, branch

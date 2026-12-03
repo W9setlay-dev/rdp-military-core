@@ -246,7 +246,7 @@ final class NuclearEscalation {
             return "Nuclear submission held because the journal could not be confirmed.";
         }
 
-        LaunchObservation attempt = new LaunchObservation(world, silo.silo.up(2), target.target, orderId);
+        LaunchObservation attempt = new LaunchObservation(world, silo.silo.up(2), target.target, orderId, originSite.owner);
         observing = attempt;
         try {
             Object reply = hbm.launch.invoke(tile, target.target.getX(), target.target.getZ());
@@ -297,6 +297,7 @@ final class NuclearEscalation {
             }
             attempt.missile = entity;
             entity.getEntityData().setUniqueId(RECEIPT, attempt.id);
+            HbmMissileDefense.recordOrigin(entity, attempt.faction);
         } catch (IllegalAccessException error) {
             LOG.error("Could not verify HBM missile target for {}", attempt.id, error);
         }
@@ -333,14 +334,16 @@ final class NuclearEscalation {
         final BlockPos spawn;
         final BlockPos target;
         final UUID id;
+        final String faction;
         Entity missile;
         boolean ambiguous;
 
-        LaunchObservation(WorldServer world, BlockPos spawn, BlockPos target, UUID id) {
+        LaunchObservation(WorldServer world, BlockPos spawn, BlockPos target, UUID id, String faction) {
             this.world = world;
             this.spawn = spawn;
             this.target = target;
             this.id = id;
+            this.faction = faction;
         }
     }
 

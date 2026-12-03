@@ -126,6 +126,18 @@ public final class SimulationData {
         return site != null && canOperate(site);
     }
 
+    public boolean setSiteDefenseArmed(UUID id, String owner, boolean armed) throws IOException {
+        requireWritable();
+        Site site = requireSite(id);
+        if (!site.owner.equals(owner) || (armed && !serviceAvailable(id))) return false;
+        if (site.defenseArmed == armed) return true;
+        State next = new State(state);
+        next.sites.put(id, new Site(id, site.bounds, site.archetype, site.owner, site.stock,
+                site.condition, site.authoredTemplate, site.repairCell, armed));
+        commit(next, true);
+        return true;
+    }
+
     public boolean serviceAvailable(UUID siteId) {
         Site site = state.sites.get(siteId);
         CheckpointRecord checkpoint = checkpointForService(siteId);
@@ -2599,13 +2611,14 @@ public final class SimulationData {
         public final SiteCondition condition;
         public final String authoredTemplate;
         public final BlockPos repairCell;
+        public final boolean defenseArmed;
 
         public Site(UUID id, SiteBounds bounds, String archetype, String owner, int stock) {
-            this(id, bounds, archetype, owner, stock, SiteCondition.PLACED, "", null);
+            this(id, bounds, archetype, owner, stock, SiteCondition.PLACED, "", null, false);
         }
 
         private Site(UUID id, SiteBounds bounds, String archetype, String owner, int stock, SiteCondition condition,
-                     String authoredTemplate, BlockPos repairCell) {
+                     String authoredTemplate, BlockPos repairCell, boolean defenseArmed) {
             this.id = Objects.requireNonNull(id, "id");
             this.bounds = Objects.requireNonNull(bounds, "bounds");
             if (!archetype.matches("[a-z][a-z0-9_]{0,63}") || stock < 0) {
@@ -2623,6 +2636,7 @@ public final class SimulationData {
                 throw new IllegalArgumentException("Invalid station maintenance cell");
             }
             this.repairCell = repairCell == null ? null : repairCell.toImmutable();
+            this.defenseArmed = defenseArmed;
         }
 
         private boolean sameFootprint(Site other) {
@@ -2631,12 +2645,13 @@ public final class SimulationData {
         }
 
         private Site withState(String newOwner, int newStock, SiteCondition newCondition) {
-            return new Site(id, bounds, archetype, newOwner, newStock, newCondition, authoredTemplate, repairCell);
+            return new Site(id, bounds, archetype, newOwner, newStock, newCondition, authoredTemplate, repairCell,
+                    owner.equals(newOwner) && defenseArmed);
         }
 
         private Site withAuthoredTemplate(String template, BlockPos repairCell) {
             if (template.isEmpty()) throw new IllegalArgumentException("Authored template required");
-            return new Site(id, bounds, archetype, owner, stock, condition, template, repairCell);
+            return new Site(id, bounds, archetype, owner, stock, condition, template, repairCell, defenseArmed);
         }
 
         private NBTTagCompound write() {
@@ -2649,6 +2664,7 @@ public final class SimulationData {
             tag.setString("Condition", condition.name());
             if (!authoredTemplate.isEmpty()) tag.setString("AuthoredTemplate", authoredTemplate);
             if (repairCell != null) tag.setLong("RepairCell", repairCell.toLong());
+            if (defenseArmed) tag.setBoolean("DefenseArmed", true);
             return tag;
         }
     }
@@ -3328,11 +3344,15 @@ public final class SimulationData {
                 if (row.hasKey("RepairCell") && !row.hasKey("RepairCell", 4)) {
                     throw new IllegalArgumentException("Invalid site maintenance cell record");
                 }
+                if (row.hasKey("DefenseArmed") && !row.hasKey("DefenseArmed", 1)) {
+                    throw new IllegalArgumentException("Invalid site defense arming record");
+                }
                 Site site = new Site(requireUuid(row, "Id"), SiteBounds.read(row),
                         row.getString("Archetype"), row.getString("Owner"), requireInt(row, "Stock"),
                         version == 2 ? SiteCondition.PLACED : SiteCondition.valueOf(row.getString("Condition")),
                         row.getString("AuthoredTemplate"),
-                        row.hasKey("RepairCell") ? BlockPos.fromLong(row.getLong("RepairCell")) : null);
+                        row.hasKey("RepairCell") ? BlockPos.fromLong(row.getLong("RepairCell")) : null,
+                        row.getBoolean("DefenseArmed"));
                 putUnique(loaded.sites, site.id, site);
             }
             if (root.hasKey("Checkpoints")) {

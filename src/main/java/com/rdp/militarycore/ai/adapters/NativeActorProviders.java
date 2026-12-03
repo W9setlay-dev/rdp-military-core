@@ -22,6 +22,8 @@ public final class NativeActorProviders {
     public static final String MCHELI_CREW_CLASS = "com.norwood.mcheli.mob.MCH_EntityGunner";
     public static final String MCHELI_PROVIDER_SHA256 =
             "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
+    public static final String MCHELI_LAB_SHA256 =
+            "eaa3be682f1fd2961709edf87cc239bba05a031b04e55ffdb65139826ec91cab";
     private static final ResourceLocation CALL_OF_THE_HIVE = new ResourceLocation("srparasites", "coth");
     private static final int CUSTOM_NPC_FLYING_NAVIGATION = 1;
     private static final String JETPACK_FLIGHT_TAG = "RdpMilitaryJetpackFlight";
@@ -199,7 +201,9 @@ public final class NativeActorProviders {
         Map<String, String> result = new HashMap<>();
         sources.forEach((className, path) -> {
             String sha256 = PINS.get(className).sha256;
-            if (ProviderArchive.matches(path, sha256)) {
+            boolean verifiedArchive = MCHELI_CREW_CLASS.equals(className)
+                    ? verifiedMcHeliArchive(path) != null : ProviderArchive.matches(path, sha256);
+            if (verifiedArchive) {
                 result.put(className, sha256);
             } else if (CUSTOM_NPC_CLASS.equals(className) && ProviderArchive.matches(path, CUSTOM_NPC_SERVER_COMPAT)) {
                 // The pinned server counterpart only changes the CustomArmor slot comparator in Util.class.
@@ -210,6 +214,10 @@ public final class NativeActorProviders {
             }
         });
         return Collections.unmodifiableMap(result);
+    }
+
+    public static String verifiedMcHeliArchive(Path archive) {
+        return ProviderArchive.matchedHash(archive, MCHELI_PROVIDER_SHA256, MCHELI_LAB_SHA256);
     }
 
     private static final class Pin {

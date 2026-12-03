@@ -4,6 +4,7 @@ import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SiteBounds;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
+import org.junit.Assume;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -35,6 +36,70 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void autonomyDefaultsConservativelyAndLinkedDefenseRequiresPoweredRadioConfiguration() throws Exception {
+        RcSiteConfig manual = read(site("Manual", ""));
+        assertTrue(manual.errors.toString(), manual.errors.isEmpty());
+        assertEquals(RcSiteConfig.Autonomy.MANUAL, manual.sites.get("Manual").autonomy);
+
+        String linked = ",\"autonomy\":\"LINKED\",\"anchors\":{\"radio\":[1,1,1]},"
+                + "\"reports\":{\"range\":32,\"link\":\"forward\"},"
+                + "\"wartech\":[{\"id\":\"radar\",\"type\":\"RADAR_9S18\","
+                + "\"offset\":[4,1,4],\"facing\":\"north\"}],"
+                + "\"defense\":{\"network\":\"forward\",\"pads\":[\"radar\"]}";
+        RcSiteConfig enabled = read(site("Linked", linked));
+        assertTrue(enabled.errors.toString(), enabled.errors.isEmpty());
+        assertEquals(RcSiteConfig.Autonomy.LINKED, enabled.sites.get("Linked").autonomy);
+
+        RcSiteConfig invalid = read(site("NoRadio", linked.replace(
+                ",\"anchors\":{\"radio\":[1,1,1]},\"reports\":{\"range\":32,\"link\":\"forward\"}", "")));
+        assertTrue(invalid.sites.isEmpty());
+        assertEquals(1, invalid.errors.size());
+    }
+
+    @Test
+    public void linkedDefenseRequiresBothAutonomyAndVerifiedRadioWhileLocalDefenseStaysLocal() {
+        assertTrue(SiteOperations.canCoordinate(RcSiteConfig.Autonomy.LOCAL,
+                RcSiteConfig.Autonomy.LOCAL, true, false));
+        assertFalse(SiteOperations.canCoordinate(RcSiteConfig.Autonomy.MANUAL,
+                RcSiteConfig.Autonomy.MANUAL, true, false));
+        assertTrue(SiteOperations.canCoordinate(RcSiteConfig.Autonomy.LINKED,
+                RcSiteConfig.Autonomy.LINKED, false, true));
+        assertFalse(SiteOperations.canCoordinate(RcSiteConfig.Autonomy.LINKED,
+                RcSiteConfig.Autonomy.LINKED, false, false));
+        assertFalse(SiteOperations.canCoordinate(RcSiteConfig.Autonomy.LOCAL,
+                RcSiteConfig.Autonomy.LINKED, false, true));
+    }
+
+    @Test
+    public void nativeDefenseRequiresEnabledAutonomyAndAvailableSiteServices() {
+        assertTrue(SiteOperations.shouldDeployDefense(true, RcSiteConfig.Autonomy.LOCAL, true));
+        assertTrue(SiteOperations.shouldDeployDefense(true, RcSiteConfig.Autonomy.LINKED, true));
+        assertFalse(SiteOperations.shouldDeployDefense(false, RcSiteConfig.Autonomy.LOCAL, true));
+        assertFalse(SiteOperations.shouldDeployDefense(true, RcSiteConfig.Autonomy.MANUAL, true));
+        assertFalse(SiteOperations.shouldDeployDefense(true, RcSiteConfig.Autonomy.LINKED, false));
+    }
+
+    @Test
+    public void siteStrikesRequireFinitePinnedWarTechStockAndRejectHbmProvider() throws Exception {
+        String iskander = ",\"strikes\":[{\"id\":\"iskander\",\"provider\":\"WARTECH_ISKANDER\","
+                + "\"initialStock\":1,\"maxLaunches\":1,\"cooldownTicks\":24000,\"maxRange\":512}]";
+        RcSiteConfig valid = read(factionSite("RducSite", "rdp:rduc", iskander));
+        assertTrue(valid.errors.toString(), valid.errors.isEmpty());
+        RcSiteConfig.Strike strike = valid.sites.get("RducSite").strikes.get("iskander");
+        assertEquals("WARTECH_ISKANDER", strike.provider);
+        assertEquals(1, strike.initialStock);
+        assertEquals(1, strike.maxLaunches);
+        assertEquals(512, strike.maxRange);
+
+        RcSiteConfig invalid = read(factionSite("HbmSite", "rdp:rduc",
+                iskander.replace("WARTECH_ISKANDER", "HBM_GENERIC")) + ","
+                + factionSite("UnboundedStock", "rdp:chaos_insurgency",
+                iskander.replace("\"initialStock\":1,\"maxLaunches\":1", "\"initialStock\":1,\"maxLaunches\":2")));
+        assertTrue(invalid.sites.isEmpty());
+        assertEquals(2, invalid.errors.size());
+    }
+
+    @Test
     public void manualOnlyAirfieldMappingDoesNotRequireCampaignOrEnableNaturalGeneration() throws Exception {
         RcSiteConfig config = read(manualSite("RDP_Snow_Airbase", false, ",\"optionalTemplate\":true"));
 
@@ -50,6 +115,37 @@ public class RcSiteConfigTest {
         assertEquals(java.util.Collections.singleton(0), site.dimensions);
         assertTrue(site.slots.isEmpty());
         assertTrue(site.anchors.isEmpty());
+    }
+
+    @Test
+    public void disabledUnassignedNavalMappingsArePreservedButNotActivated() throws Exception {
+        String naval = "{\"id\":\"rdp_sea_lha\",\"faction\":null,\"facility\":\"naval_transport\","
+                + "\"natural\":false,\"manual\":true,\"optionalTemplate\":true,\"dimensions\":[0],"
+                + "\"naval\":{\"templates\":[\"rdp_sea_lha.rcst\",\"rdp_sea_lha_ocean.rcst\"],"
+                + "\"commissioning\":\"DISABLED\",\"factionAssignment\":\"UNASSIGNED\"}}";
+        RcSiteConfig config = read(naval);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        assertFalse(config.sites.containsKey("rdp_sea_lha"));
+        assertEquals(1, config.disabledNavalMappings.size());
+        assertEquals("rdp_sea_lha", config.disabledNavalMappings.get(0).id);
+        assertEquals(2, config.disabledNavalMappings.get(0).templates.size());
+
+        RcSiteConfig enabled = read(naval.replace("\"commissioning\":\"DISABLED\"", "\"commissioning\":\"ENABLED\""));
+        assertTrue(enabled.sites.isEmpty());
+        assertTrue(enabled.disabledNavalMappings.isEmpty());
+        assertEquals(1, enabled.errors.size());
+    }
+
+    @Test
+    public void activeInstanceSiteOverrideParsesWhenPathIsProvided() throws Exception {
+        String path = System.getenv("RDP_MILITARY_RC_CONFIG");
+        Assume.assumeTrue(path != null && !path.trim().isEmpty());
+        RcSiteConfig config = RcSiteConfig.load(java.nio.file.Paths.get(path));
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        assertEquals(10, config.sites.size());
+        assertTrue(config.sites.get("RDP_Snow_Airbase").optionalTemplate);
+        assertEquals(3, config.disabledNavalMappings.size());
     }
 
     @Test
@@ -142,11 +238,12 @@ public class RcSiteConfigTest {
         assertEquals("rpuc_forward_base", site.archetype);
         assertTrue(site.natural);
         assertEquals(java.util.Collections.singleton(0), site.dimensions);
-        assertEquals("rduc-military", site.link);
+        assertEquals(RcSiteConfig.Autonomy.LINKED, site.autonomy);
+        assertEquals("rduc-forward", site.link);
         assertEquals(48, site.reportRange);
         assertEquals(200, site.reportTicks);
         assertFalse(site.anchors.isEmpty());
-        assertEquals(2, site.slots.size());
+        assertEquals(4, site.slots.size());
         assertEquals("rduc_guard", site.slots.get(0).id);
         assertEquals("rduc_guard_north", site.slots.get(1).id);
         assertEquals("guard", site.slots.get(0).role);
@@ -156,6 +253,9 @@ public class RcSiteConfigTest {
         assertEquals("rduc_ground_troops", site.squads.get(0).id);
         assertEquals(new java.util.LinkedHashSet<>(java.util.Arrays.asList("rduc_guard", "rduc_guard_north")),
                 site.squads.get(0).members);
+        assertEquals("RADAR_9S18", site.slots.get(2).type);
+        assertEquals("OSA", site.slots.get(3).type);
+        assertEquals(2, site.defense.pads.size());
         assertTrue(site.launches.isEmpty());
         assertNull(site.nuclear);
     }
@@ -174,7 +274,12 @@ public class RcSiteConfigTest {
         assertEquals(java.util.Collections.singleton(0), site.dimensions);
         assertEquals(new BlockPos(1, 1, 1), site.anchors.get("archive"));
         assertEquals(new BlockPos(2, 1, 1), site.anchors.get("actor"));
-        assertTrue(site.slots.isEmpty());
+        assertEquals(RcSiteConfig.Autonomy.LINKED, site.autonomy);
+        assertEquals(new BlockPos(8, 1, 8), site.anchors.get("radio"));
+        assertEquals(2, site.slots.size());
+        assertEquals("RADAR_9S18", site.slots.get(0).type);
+        assertEquals("OSA", site.slots.get(1).type);
+        assertEquals(2, site.defense.pads.size());
     }
 
     @Test
@@ -252,7 +357,11 @@ public class RcSiteConfigTest {
         assertTrue(config.errors.toString(), config.errors.isEmpty());
         RcSiteConfig.Site site = config.sites.get("basemilitar");
         assertNotNull(site);
-        assertEquals(11, site.slots.size());
+        assertEquals(12, site.slots.size());
+        assertEquals(RcSiteConfig.Autonomy.LOCAL, site.autonomy);
+        assertEquals(1, site.strikes.size());
+        assertEquals("WARTECH_ISKANDER", site.strikes.get("iskander").provider);
+        assertEquals(1, site.strikes.get("iskander").initialStock);
         assertEquals("rduc_airfield_guard", site.slots.get(0).id);
         assertEquals("techguns:armysoldier", site.slots.get(0).type);
         assertEquals("GRAD", site.slots.get(1).type);
@@ -275,6 +384,13 @@ public class RcSiteConfigTest {
         assertEquals(1, patrol.gunnerSeat);
         assertEquals(new BlockPos(11, 15, 70), patrol.frontline);
         assertTrue(site.offsets().contains(patrol.frontline));
+        RcSiteConfig.Slot fpv = site.slots.get(11);
+        assertEquals(McHeliGround.Duty.FPV, fpv.duty);
+        assertEquals("mcheli:fpvof34", fpv.type);
+        assertEquals(-1, fpv.gunnerSeat);
+        assertEquals(1, fpv.ammunition);
+        assertEquals(new BlockPos(16, 1, 56), fpv.offset);
+        assertEquals(new BlockPos(16, 15, 70), fpv.frontline);
         assertEquals(3, site.defense.pads.size());
         assertTrue(site.defense.pads.contains("rpuc_air_radar"));
         assertTrue(site.defense.pads.contains("rpuc_air_buk"));
@@ -287,6 +403,44 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void fpvDutyRequiresAnExactSmallUavModelAndOneCrewlessPayload() throws Exception {
+        String validSlot = ",\"mcheli\":[{\"id\":\"fpv\",\"type\":\"mcheli:fpvskyrusoriz\","
+                + "\"offset\":[11,1,56],\"facing\":\"north\",\"duty\":\"FPV\","
+                + "\"frontline\":[11,9,60],\"fuel\":120,\"rounds\":1}]";
+        RcSiteConfig valid = read(factionSite("FpvSite", "rdp:rduc", validSlot));
+        assertTrue(valid.errors.toString(), valid.errors.isEmpty());
+        RcSiteConfig.Slot fpv = valid.sites.get("FpvSite").slots.get(0);
+        assertEquals(McHeliGround.Duty.FPV, fpv.duty);
+        assertEquals("mcheli:fpvskyrusoriz", fpv.type);
+        assertEquals(1, fpv.ammunition);
+        assertEquals(-1, fpv.gunnerSeat);
+
+        RcSiteConfig of34 = read(factionSite("Of34Site", "rdp:rduc",
+                validSlot.replace("mcheli:fpvskyrusoriz", "mcheli:fpvof34")));
+        assertTrue(of34.errors.toString(), of34.errors.isEmpty());
+        assertEquals("mcheli:fpvof34", of34.sites.get("Of34Site").slots.get(0).type);
+
+        RcSiteConfig invalidRounds = read(factionSite("TooMuchAmmo", "rdp:rduc",
+                validSlot.replace("\"rounds\":1", "\"rounds\":2")));
+        assertTrue(invalidRounds.sites.isEmpty());
+        assertEquals(1, invalidRounds.errors.size());
+
+        RcSiteConfig unsupportedModel = read(factionSite("UnsupportedFpv", "rdp:rduc",
+                validSlot.replace("mcheli:fpvskyrusoriz", "mcheli:ah-1z")));
+        assertTrue(unsupportedModel.sites.isEmpty());
+        assertEquals(1, unsupportedModel.errors.size());
+    }
+
+    @Test
+    public void siteHelipadIdsAreStableAndUniquePerPlacement() {
+        String firstBase = McHeliAir.siteMarkerBaseId("basemilitar", 0, 100, -50);
+        String secondBase = McHeliAir.siteMarkerBaseId("basemilitar", 0, 140, -50);
+        assertEquals("rdp_basemilitar_dp0_xp100_zm50", firstBase);
+        assertFalse(firstBase.equals(secondBase));
+        assertEquals("fpv_helipad_xm16_yp0_zp56", McHeliAir.siteMarkerId(new BlockPos(-16, 0, 56)));
+    }
+
+    @Test
     public void packagedChaosFactoryHasRoutineSiteGuards() throws Exception {
         Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
         RcSiteConfig config = RcSiteConfig.load(configPath);
@@ -295,10 +449,14 @@ public class RcSiteConfigTest {
         RcSiteConfig.Site site = config.sites.get("factory");
         assertNotNull(site);
         assertEquals("rdp:chaos_insurgency", site.faction);
-        assertEquals(2, site.slots.size());
+        assertEquals(4, site.slots.size());
         assertEquals("chaos_factory_guard", site.slots.get(0).id);
         assertEquals("chaos_factory_guard_east", site.slots.get(1).id);
-        for (RcSiteConfig.Slot slot : site.slots) {
+        assertEquals(RcSiteConfig.Autonomy.LINKED, site.autonomy);
+        assertEquals("RADAR_9S18", site.slots.get(2).type);
+        assertEquals("OSA", site.slots.get(3).type);
+        assertEquals(2, site.defense.pads.size());
+        for (RcSiteConfig.Slot slot : site.slots.subList(0, 2)) {
             assertEquals("techguns:armysoldier", slot.type);
             assertEquals("guard", slot.role);
             assertNotNull(slot.routine);
@@ -431,6 +589,11 @@ public class RcSiteConfigTest {
 
     private static String site(String id, String extra) {
         return "{\"id\":\"" + id + "\",\"faction\":\"rdp:rpuc\",\"facility\":\"rpuc_manufacturing\","
+                + "\"natural\":true,\"dimensions\":[0]" + extra + "}";
+    }
+
+    private static String factionSite(String id, String faction, String extra) {
+        return "{\"id\":\"" + id + "\",\"faction\":\"" + faction + "\",\"facility\":\"rpuc_airfield\","
                 + "\"natural\":true,\"dimensions\":[0]" + extra + "}";
     }
 

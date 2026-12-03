@@ -34,6 +34,26 @@ public class CheckpointTest {
     private long now = 100;
 
     @Test
+    public void defenseArmingPersistsAndOwnershipTransferClearsIt() throws Exception {
+        SimulationData data = open();
+        register(data, target, -8, DEFENSE, 3);
+        assertFalse(data.getSite(target).defenseArmed);
+        assertFalse(data.setSiteDefenseArmed(target, CHALLENGE, true));
+        assertTrue(data.setSiteDefenseArmed(target, DEFENSE, true));
+
+        data = open();
+        assertTrue(data.getSite(target).defenseArmed);
+        assertTrue(data.transferSite(target, DEFENSE, CHALLENGE, now));
+        data = open();
+        assertEquals(CHALLENGE, data.getSite(target).owner);
+        assertFalse(data.getSite(target).defenseArmed);
+        assertFalse(data.setSiteDefenseArmed(target, DEFENSE, true));
+        assertTrue(data.setSiteDefenseArmed(target, CHALLENGE, true));
+        assertTrue(data.setSiteDefenseArmed(target, CHALLENGE, false));
+        assertFalse(open().getSite(target).defenseArmed);
+    }
+
+    @Test
     public void captureAndSupplySettlementSurviveReopen() throws Exception {
         SimulationData data = open();
         setup(data);

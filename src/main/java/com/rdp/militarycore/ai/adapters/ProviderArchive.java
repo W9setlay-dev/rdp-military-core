@@ -24,17 +24,20 @@ public final class ProviderArchive {
     }
 
     public static boolean matchesAny(Path archive, String... sha256) {
-        if (archive == null) return false;
+        return matchedHash(archive, sha256) != null;
+    }
+
+    static String matchedHash(Path archive, String... sha256) {
+        if (archive == null) return null;
         try {
             String actual = digest(archive);
             for (String expected : sha256) {
-                if (expected.equals(actual)) return true;
+                if (expected.equals(actual)) return actual;
             }
-            return false;
         } catch (IOException failure) {
             LogManager.getLogger("rdp_military_ai").warn("Could not verify provider {}", archive, failure);
-            return false;
         }
+        return null;
     }
 
     private static String digest(Path archive) throws IOException {

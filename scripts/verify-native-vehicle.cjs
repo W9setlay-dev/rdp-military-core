@@ -10,6 +10,8 @@ if (!fixture || !['present', 'missing', 'reopen'].includes(mode)) {
     throw Error('Usage: node verify-native-vehicle.cjs <disposable-fixture> [present|missing|reopen] [log-label]');
 }
 const root = resolve(fixture);
+const expectHardpoints = process.env.RDP_EXPECT_HARDPOINTS === '1';
+const emptyHardpoints = /Native hardpoints (?:stored|mounted)=0 unmapped=0 externalMass=0\.0 revision=\d+/;
 const log = createWriteStream(resolve(root, 'observation-' + label + '.log'), {flags: 'wx'});
 const launcher = existsSync(resolve(root, 'cleanroom-0.6.12-alpha.jar'))
     ? 'cleanroom-0.6.12-alpha.jar' : 'forge-2864.jar';
@@ -56,12 +58,18 @@ const inspect = 'faction native vehicle 0 ' + id;
         }
         await expect(/model=ah-1z destroyed=false fuel=80\//, inspect);
         await expect(/Native inventory occupied=.*sampledSlots=.*totalSlots=/);
+        if (expectHardpoints) await expect(emptyHardpoints);
         const weapon = await expect(/Equipment set=0 .*magazine=\d+\/\d+ reserve=\d+ maxAmmo=\d+ cooldown=/);
+        if (process.env.RDP_EXPECT_INTERCEPTION_FLAGS === '1'
+                && !/canLockMissile=(true|false) canBeIntercepted=(true|false)/.test(weapon)) {
+            throw Error('Missing native interception flags');
+        }
         const counts = /magazine=(\d+)\/\d+ reserve=(\d+)/.exec(weapon);
         if (Number(counts[1]) + Number(counts[2]) !== 10) throw Error('Native ammunition does not match the seeded ten units');
         await expect(/Choose page 1 through/, inspect + ' 999999');
         await expect(/Choose page 1 through/, inspect + ' 0');
         await expect(/model=ah-1z destroyed=false fuel=80\//, inspect);
+        if (expectHardpoints) await expect(emptyHardpoints);
         const replay = await expect(/Equipment set=0 .*magazine=\d+\/\d+ reserve=\d+ maxAmmo=\d+ cooldown=/);
         const ammo = line => /magazine=\d+\/\d+ reserve=\d+ maxAmmo=\d+/.exec(line)[0];
         if (ammo(weapon) !== ammo(replay)) throw Error('Read-only inspection changed native ammunition');

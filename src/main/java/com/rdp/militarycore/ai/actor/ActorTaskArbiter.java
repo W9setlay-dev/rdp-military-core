@@ -28,6 +28,11 @@ import java.util.function.BooleanSupplier;
 
 /** Rotates only confirmed actors. An owned path is identified by its native object identity. */
 public final class ActorTaskArbiter {
+    private static final BlockPos[] CHECKPOINT_OFFSETS = {
+            BlockPos.ORIGIN, new BlockPos(1, 0, 0), new BlockPos(0, 0, 1),
+            new BlockPos(-1, 0, 0), new BlockPos(0, 0, -1)
+    };
+
     private final Map<UUID, Candidate> rotation = new LinkedHashMap<>();
     private final Map<Integer, Integer> activePaths = new HashMap<>();
 
@@ -52,6 +57,7 @@ public final class ActorTaskArbiter {
         if (!leased) restoreIdleTasks(actor);
         actor.leased = leased;
         actor.destination = destination;
+        actor.checkpointOffset = 0;
     }
 
     private static void suspendIdleTasks(Candidate actor) {
@@ -171,9 +177,10 @@ public final class ActorTaskArbiter {
             pause(actor, "ROUTINE_PAUSED_BY_SITE_ROLE_OR_ORDER");
             return false;
         }
-        if (entity.getAttackTarget() != null || entity.isRiding() || entity.isInWater()
+        Entity attackTarget = entity.getAttackTarget();
+        if (attackTarget != null || entity.isRiding() || entity.isInWater()
                 || entity.isBurning() || entity.isAIDisabled() || actor.nativeBusy.getAsBoolean()) {
-            pause(actor, "NATIVE_ACTIVITY");
+            pause(actor, attackTarget == null ? "NATIVE_ACTIVITY" : "NATIVE_ATTACK_TARGET " + attackTarget.getUniqueID());
             restoreIdleTasks(actor);
             return false;
         }
@@ -183,7 +190,7 @@ public final class ActorTaskArbiter {
                 pause(actor, "CHECKPOINT_HOLD");
                 return false;
             }
-            return move(config, actor, tick, canStart, actor.destination, "CHECKPOINT_ORDER", true);
+            return moveCheckpoint(config, actor, tick, canStart);
         }
         long time = world.getWorldTime();
         FactionExperienceLedger experience = data.getSiteExperience(site.id);
@@ -196,11 +203,46 @@ public final class ActorTaskArbiter {
                     entity.getPosition().getY(), Math.max(site.bounds.min.getZ(), Math.min(site.bounds.max.getZ(), anchor.getZ())));
         }
         String phase = report ? "INVESTIGATING_REPORT" : ordinaryDuty ? "DUTY" : duty ? "MAINTENANCE_DUTY" : "REST";
-        return move(config, actor, tick, canStart, anchor, phase, !report);
+        return move(config, actor, tick, canStart, anchor, phase, !report, 2.25);
+    }
+
+    private boolean moveCheckpoint(AiDirectorConfig config, Candidate actor, long tick, boolean canStart) {
+        EntityLiving entity = actor.entity;
+        BlockPos anchor = actor.destination.add(CHECKPOINT_OFFSETS[actor.checkpointOffset]);
+        if (actor.path != null && !atAnchor(entity, anchor, checkpointArrivalDistance(actor)) && (tick >= actor.deadline
+                || entity.getNavigator().noPath() || entity.getNavigator().getPath() != actor.path)) {
+            release(actor);
+            advanceCheckpointOffset(actor);
+            anchor = actor.destination.add(CHECKPOINT_OFFSETS[actor.checkpointOffset]);
+        }
+        if (!routineAnchorClear((WorldServer) entity.world, entity, anchor)) {
+            pause(actor, "WAITING_FOR_CLEAR_ANCHOR CHECKPOINT_ORDER " + anchor);
+            actor.nextEvaluation = tick + config.intervalTicks;
+            advanceCheckpointOffset(actor);
+            return false;
+        }
+        boolean attempted = move(config, actor, tick, canStart, anchor, "CHECKPOINT_ORDER", false,
+                checkpointArrivalDistance(actor));
+        if (attempted && actor.path == null) {
+            advanceCheckpointOffset(actor);
+        }
+        return attempted;
+    }
+
+    private static void advanceCheckpointOffset(Candidate actor) {
+        actor.checkpointOffset = (actor.checkpointOffset + 1) % CHECKPOINT_OFFSETS.length;
+    }
+
+    private static double checkpointArrivalDistance(Candidate actor) {
+        return actor.checkpointOffset == 0 ? 2.25 : 0.5625;
+    }
+
+    private static boolean atAnchor(EntityLiving entity, BlockPos anchor, double distanceSquared) {
+        return anchor.distanceSq(entity.posX - 0.5, entity.posY, entity.posZ - 0.5) <= distanceSquared;
     }
 
     private boolean move(AiDirectorConfig config, Candidate actor, long tick, boolean canStart,
-                         BlockPos anchor, String phase, boolean checkAnchor) {
+                         BlockPos anchor, String phase, boolean checkAnchor, double arrivalDistanceSquared) {
         EntityLiving entity = actor.entity;
         PathNavigate nav = entity.getNavigator();
         WorldServer world = (WorldServer) entity.world;
@@ -209,7 +251,7 @@ public final class ActorTaskArbiter {
             actor.nextEvaluation = tick + config.intervalTicks;
             return false;
         }
-        boolean atAnchor = anchor.distanceSq(entity.posX - 0.5, entity.posY, entity.posZ - 0.5) <= 2.25;
+        boolean atAnchor = atAnchor(entity, anchor, arrivalDistanceSquared);
         if (actor.path != null) {
             if (nav.getPath() == actor.path && !nav.noPath() && !atAnchor && anchor.equals(actor.target)
                     && tick < actor.deadline && pathAreaLoaded(world, entity, anchor)) {
@@ -299,6 +341,7 @@ public final class ActorTaskArbiter {
         final List<EntityAITasks.EntityAITaskEntry> suspendedIdle = new ArrayList<>();
         boolean leased;
         BlockPos destination;
+        int checkpointOffset;
         UUID reportSubject;
         BlockPos reportPosition;
         long reportUntil;

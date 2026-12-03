@@ -203,7 +203,14 @@ public final class SimulationRuntime {
             rows.add("Checkpoint relay " + (checkpointServiceReady(siteId) ? "OPERATIONAL"
                     : "SUSPENDED or unconfirmed in the loaded world"));
         }
-        rows.addAll(registeredSites.nativeIndustrialReadiness(checkpointWorld(site.bounds.dimension), site));
+        WorldServer world = checkpointWorld(site.bounds.dimension);
+        rows.addAll(registeredSites.nativeIndustrialReadiness(world, site));
+        String defenseHold = registeredSites.defenseHold(site, world);
+        rows.add("WarTech defense " + (site.defenseArmed && defenseHold == null ? "ARMED" : "WARNINGS ONLY")
+                + (defenseHold == null ? ": operational launcher and linked radar" : ": " + defenseHold));
+        String ballisticHold = registeredSites.ballisticDefenseHold(site, world);
+        rows.add("HBMCE defense " + (site.defenseArmed && ballisticHold == null ? "ARMED" : "WARNINGS ONLY")
+                + (ballisticHold == null ? ": operational radar and loaded ABM pad" : ": " + ballisticHold));
         return rows;
     }
 
@@ -843,12 +850,15 @@ public final class SimulationRuntime {
         return row != null && row.relay.equals(pos);
     }
 
+    public boolean deniesCheckpointTarget(EntityLivingBase actor, EntityLivingBase target) {
+        return data != null && actor instanceof EntityLiving && belongsToServer(actor.world)
+                && server.isCallingFromMinecraftThread() && decisions.deniesTarget(actor, target);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onCheckpointTarget(LivingSetAttackTargetEvent event) {
         EntityLivingBase actor = event.getEntityLiving();
-        if (data != null && actor instanceof EntityLiving && belongsToServer(actor.world)
-                && server.isCallingFromMinecraftThread() && event.getTarget() != null
-                && decisions.deniesTarget(actor, event.getTarget())) {
+        if (deniesCheckpointTarget(actor, event.getTarget())) {
             ((EntityLiving) actor).setAttackTarget(null);
         }
     }

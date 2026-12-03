@@ -2,8 +2,10 @@ package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.claims.ClaimRegistry;
+import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.config.V3Profile.SiteSettings;
+import com.rdp.militarycore.event.MinecraftEventSpawner;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.ai.config.AiDirectorConfig;
 import com.rdp.militarycore.integration.RecurrentComplexProvider.Placement;
@@ -40,6 +42,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -117,6 +120,37 @@ public final class RegisteredSites {
         return HbmOilGarrisonControl.inspect(world, site, runtime.data().serviceAvailable(site.id));
     }
 
+    public String defenseHold(SimulationData.Site site, WorldServer world) {
+        return operations.defenseHold(site, world);
+    }
+
+    public String ballisticDefenseHold(SimulationData.Site site, WorldServer world) {
+        if (!settings.nativeDefense) return "disabled by profile";
+        if (!runtime.data().serviceAvailable(site.id)) return "site service unavailable";
+        return HbmMissileDefense.hold(world, site);
+    }
+
+    public SimulationData.Site nativeMissileSite(WorldServer world, BlockPos position) {
+        if (!runtime.belongsToServer(world) || !runtime.isLoaded()) return null;
+        return runtime.data().findSite(world.provider.getDimension(), position);
+    }
+
+    public boolean permitsNativeMissileDefense(WorldServer world, SimulationData.Site site) {
+        return runtime.belongsToServer(world) && runtime.isLoaded() && settings.nativeDefense
+                && runtime.data().getReadError() == null && !runtime.data().requiresMigration()
+                && site != null && site.defenseArmed && runtime.data().serviceAvailable(site.id);
+    }
+
+    public boolean permitsBlockInterception(WorldServer world, BlockPos launcher, String team, Entity target) {
+        if (!runtime.belongsToServer(world)) return false;
+        SimulationData.Site site = runtime.data().findSite(world.provider.getDimension(), launcher);
+        if (site == null || config.sites.values().stream().noneMatch(mapping -> mapping.defense != null
+                && mapping.archetype.equals(site.archetype) && mapping.dimensions.contains(site.bounds.dimension))) {
+            return true;
+        }
+        return SiteDeployment.Vehicle.verified() && operations.permitsBlock(site, world, team, target);
+    }
+
     public Vec3d resolveAirDefenseNetworkOrigin(WorldServer world, Vec3d target, String faction) {
         if (world == null || world.isRemote || target == null || faction == null
                 || !FactionIds.RDUC.equals(faction) || !runtime.isLoaded()
@@ -136,7 +170,7 @@ public final class RegisteredSites {
         List<SimulationData.Site> candidates = new ArrayList<>();
         for (SimulationData.Site site : runtime.data().getSites()) {
             if (!faction.equals(site.owner) || site.bounds.dimension != dimension
-                    || !archetypes.contains(site.archetype) || !runtime.data().canUseSite(site.id)
+                    || !archetypes.contains(site.archetype) || !site.defenseArmed || defenseHold(site, world) != null
                     || site.bounds.min.getY() >= site.bounds.max.getY()) {
                 continue;
             }
@@ -206,10 +240,120 @@ public final class RegisteredSites {
         return operations.command(world, site, event, player, admin);
     }
 
+    public String strike(WorldServer world, UUID source, String strike, UUID target,
+                         EntityPlayer player, boolean admin) {
+        return operations.strike(world, source, strike, target, player, admin);
+    }
+
+    public String strikeStatus(WorldServer world, UUID site) {
+        return operations.strikeStatus(world, site);
+    }
+
+    public boolean isManagedWarTechDefense(Entity entity) {
+        if (entity == null || !entity.getClass().getName()
+                .startsWith("com.wartec.wartecmod.port.entity.")) return false;
+        SimulationData.Asset asset = runtime.activeAsset(entity);
+        return asset != null && asset.registryId != null && asset.registryId.startsWith("wartecmod:");
+    }
+
+    public boolean authorizeWarTechRepair(Entity vehicle, EntityPlayer player) {
+        if (!isManagedWarTechDefense(vehicle) || !WarTechProvider.verified()) return false;
+        SimulationData.Asset asset = runtime.activeAsset(vehicle);
+        SimulationData.Site site = asset == null ? null : runtime.data().getSite(asset.siteId);
+        if (site == null || !site.owner.equals(asset.owner) || asset.dimension != site.bounds.dimension
+                || !site.bounds.contains(vehicle.getPosition()) || !runtime.data().canUseSite(site.id)
+                || !site.owner.equals(SiteDeployment.Vehicle.team(vehicle))
+                || player == null || !player.isEntityAlive() || player.isSpectator()) return false;
+        return player.canUseCommand(2, "faction")
+                || runtime.data().hasSiteGrant(site.id, player.getUniqueID(), SiteAction.REPAIR);
+    }
+
+    public void recordWarTechRepair(Entity vehicle, EntityPlayer player, float healthBefore,
+                                    float healthAfter, int materialConsumed) {
+        if (!isManagedWarTechDefense(vehicle) || !WarTechProvider.verified()
+                || healthAfter <= healthBefore || materialConsumed < 0) return;
+        SimulationData.Asset asset = runtime.activeAsset(vehicle);
+        SimulationData.Site site = asset == null ? null : runtime.data().getSite(asset.siteId);
+        if (site == null || !site.owner.equals(asset.owner) || !site.bounds.contains(vehicle.getPosition())) return;
+        WorldServer world = (WorldServer) vehicle.world;
+        UUID receiptId = UUID.randomUUID();
+        Journal journal = Journal.get(world);
+        NBTTagCompound receipt = journal.operation(site.id,
+                "wartech-repair:" + asset.id + ":" + receiptId, true);
+        receipt.setString("Phase", "NATIVE_REPAIR_OBSERVED");
+        receipt.setUniqueId("Asset", asset.id);
+        if (player != null) receipt.setUniqueId("Operator", player.getUniqueID());
+        receipt.setString("ProviderSHA256", WarTechProvider.SHA256);
+        receipt.setLong("Tick", world.getTotalWorldTime());
+        receipt.setFloat("HealthBefore", healthBefore);
+        receipt.setFloat("HealthAfter", healthAfter);
+        receipt.setString("Material", "minecraft:iron_ingot");
+        receipt.setInteger("MaterialConsumed", materialConsumed);
+        journal.markDirty();
+        try {
+            journal.flush(world);
+        } catch (IllegalStateException failure) {
+            LOG.error("Could not persist WarTech site-repair receipt {} for asset {}", receiptId, asset.id, failure);
+        }
+    }
+
+    public List<String> warTechRepairStatus(WorldServer world, UUID siteId) {
+        if (world == null || world.isRemote || runtime.data().getSite(siteId) == null) {
+            return java.util.Collections.emptyList();
+        }
+        List<NBTTagCompound> receipts = Journal.get(world).operations(siteId, "wartech-repair:");
+        receipts.sort(Comparator.comparingLong((NBTTagCompound row) -> row.getLong("Tick")).reversed());
+        List<String> result = new ArrayList<>();
+        for (NBTTagCompound row : receipts.subList(0, Math.min(8, receipts.size()))) {
+            result.add("WarTech repair " + row.getString("Phase") + " asset " + row.getUniqueId("Asset")
+                    + " health " + row.getFloat("HealthBefore") + "->" + row.getFloat("HealthAfter")
+                    + " iron " + row.getInteger("MaterialConsumed") + " tick " + row.getLong("Tick"));
+        }
+        return result;
+    }
+
+    public void observeWarTechStrikeImpact(Entity missile) {
+        if (!(missile.world instanceof WorldServer) || !WarTechProvider.verified()
+                || !missile.getClass().getName()
+                .startsWith("com.wartec.wartecmod.port.entity.LegacyEntityTypes$IskanderMissile")) return;
+        NBTTagCompound data = missile.getEntityData();
+        if (!data.hasUniqueId(MinecraftEventSpawner.SITE_STRIKE_OPERATION_TAG)
+                || !data.hasUniqueId(MinecraftEventSpawner.SITE_STRIKE_SITE_TAG)) return;
+        WorldServer world = (WorldServer) missile.world;
+        UUID siteId = data.getUniqueId(MinecraftEventSpawner.SITE_STRIKE_SITE_TAG);
+        UUID operationId = data.getUniqueId(MinecraftEventSpawner.SITE_STRIKE_OPERATION_TAG);
+        Journal journal = Journal.get(world);
+        NBTTagCompound operation = journal.operation(siteId, "site-strike:" + operationId, false);
+        if (!operation.hasUniqueId("Entity") || !missile.getUniqueID().equals(operation.getUniqueId("Entity"))
+                || !operation.hasUniqueId("Operation") || !operationId.equals(operation.getUniqueId("Operation"))
+                || !operation.hasUniqueId("OriginSite") || !siteId.equals(operation.getUniqueId("OriginSite"))
+                || !("NATIVE_ENTITY_PRESENT".equals(operation.getString("Phase"))
+                || "RESERVED".equals(operation.getString("Phase")))) return;
+        operation.setString("Phase", "NATIVE_IMPACT_OBSERVED");
+        operation.setLong("ImpactTick", world.getTotalWorldTime());
+        operation.setDouble("ImpactX", missile.posX);
+        operation.setDouble("ImpactY", missile.posY);
+        operation.setDouble("ImpactZ", missile.posZ);
+        NBTTagCompound ledger = journal.operation(siteId,
+                "site-strike-ledger:" + operation.getString("Strike"), false);
+        ledger.setString("LastPhase", "NATIVE_IMPACT_OBSERVED");
+        journal.markDirty();
+        try {
+            journal.flush(world);
+        } catch (IllegalStateException failure) {
+            LOG.error("Could not persist native WarTech impact observation for operation {}", operationId, failure);
+        }
+    }
+
     public String nuclear(WorldServer world, UUID origin, UUID target, net.minecraft.command.ICommandSender sender) {
         if (target == null) return nuclear.status(world, origin);
         if (!settings.nuclearEscalation) return "Nuclear escalation is disabled by the active profile.";
         return nuclear.launch(world, origin, target, sender);
+    }
+
+    @SubscribeEvent
+    public void onDefenseExplosion(net.minecraftforge.event.world.ExplosionEvent.Detonate event) {
+        HbmMissileDefense.filterExplosion(event);
     }
 
     @SubscribeEvent
@@ -462,9 +606,14 @@ public final class RegisteredSites {
             resourceConfigurationFailures.clear();
             registeredResourceAccounts.clear();
             status = "RC site mappings " + accepted.size() + ", Techguns ownership mappings "
-                    + structureBindings.size() + ", optional templates unavailable " + unavailableTemplates.size();
+                    + structureBindings.size() + ", optional templates unavailable " + unavailableTemplates.size()
+                    + ", disabled unassigned naval mappings " + candidate.disabledNavalMappings.size();
             for (String id : unavailableTemplates) {
                 LOG.warn("Optional Recurrent Complex template {} is unavailable; its site mapping is disabled", id);
+            }
+            for (RcSiteConfig.DisabledNavalMapping mapping : candidate.disabledNavalMappings) {
+                LOG.info("Optional naval mapping {} remains disabled and unassigned: {}",
+                        mapping.id, mapping.templates);
             }
         }
     }
@@ -1084,6 +1233,17 @@ public final class RegisteredSites {
             String key = site + "/" + event;
             if (create && !operations.hasKey(key, 10)) operations.setTag(key, new NBTTagCompound());
             return operations.getCompoundTag(key);
+        }
+
+        List<NBTTagCompound> operations(UUID site, String prefix) {
+            String keyPrefix = site + "/" + prefix;
+            List<NBTTagCompound> result = new ArrayList<>();
+            for (String key : operations.getKeySet()) {
+                if (key.startsWith(keyPrefix) && operations.hasKey(key, 10)) {
+                    result.add(operations.getCompoundTag(key).copy());
+                }
+            }
+            return result;
         }
 
         @Override public void readFromNBT(NBTTagCompound tag) {
