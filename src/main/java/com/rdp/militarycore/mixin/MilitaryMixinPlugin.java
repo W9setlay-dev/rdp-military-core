@@ -83,6 +83,10 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".MixinWarTechSiteDefense")) {
             return hasNativeMethod(targetClassName, "eligible", "(Lnet/minecraft/entity/Entity;)Z");
         }
+        if (mixinClassName.endsWith(".MixinWarTechDefenseFlight")) {
+            return hasNativeMethod(targetClassName, "tick",
+                    "(Lcom/wartec/wartecmod/port/entity/EntityWarTechMissile;I)V");
+        }
         if (mixinClassName.endsWith(".MixinWarTechSiteRepair")) {
             return hasNativeMethod(targetClassName, "tryRepairDefense",
                     "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/item/ItemStack;)Z");

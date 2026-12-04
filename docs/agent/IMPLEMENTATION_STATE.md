@@ -1,5 +1,31 @@
 # Persistent faction confrontation implementation state
 
+## WarTech interception authority in flight
+
+Registered faction batteries bind native mobile and block interceptors
+to their launching site, faction and target UUID. Guidance checks
+current site ownership, defense status, coverage and target hostility.
+When authority ends, the interceptor releases its reservation and stops
+without a terminal impact. A stale numeric entity ID is rebound to the
+recorded UUID only after the target passes the current authority check.
+
+A disposable Cleanroom fixture used the exact Lab McHeliCE and WarTech
+archives and the Lab AIM-9X addon definition. Native WarTech classified
+the AIM-9X, and the faction gate authorized a hostile target and
+excluded a friendly one. The fixture verified recovery from a stale
+target ID and an in-flight stand-down after changing the relationship
+to neutral. Calling the provider's terminal callback in a separate case
+removed the hostile missile while the nearby friendly missile survived.
+Automatic launch, unassisted terminal flight and damage to McHeliCE
+airframes still require verification.
+
+The reviewed-source Java 8 build passed 226 tests and reobfuscation.
+The dedicated startup check using all 256 Lab archives stopped before
+world load when Hotbar Lock attempted to load the client-only GuiScreen
+class. See
+`build/release-evidence/wartech-flight-authority-terminal/resume-console.log`
+and `build/release-evidence/full-lab-release-smoke/release-survival-console.log`.
+
 ## Native guard defense and Lab helicopter compatibility
 
 Verified enrolled guards and infantry join a bounded local defense scan.

@@ -413,9 +413,12 @@ final class SiteOperations {
     }
 
     boolean permitsBlock(SimulationData.Site site, WorldServer world, String team, Entity target) {
+        return permitsFlight(site, world, team, target) && !HbmMissileDefense.hasActiveInterceptor(world, target, site.owner);
+    }
+
+    boolean permitsFlight(SimulationData.Site site, WorldServer world, String team, Entity target) {
         if (!settings.get().nativeDefense || target == null || target.world != world || target.isDead
                 || !target.isAddedToWorld() || !site.owner.equals(team) || !hostile(site.owner, target)) return false;
-        if (HbmMissileDefense.hasActiveInterceptor(world, target, site.owner)) return false;
         ActiveSite point = active.get(site.id);
         if (!currentForDefense(point, world) || point.mapping.defense == null) {
             return false;

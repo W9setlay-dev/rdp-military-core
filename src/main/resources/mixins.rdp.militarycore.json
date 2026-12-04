@@ -25,6 +25,7 @@
     "MixinWarTechParkedVehicle",
     "MixinWarTechSiteDefense",
     "MixinWarTechBlockDefense",
+    "MixinWarTechDefenseFlight",
     "MixinWarTechSiteRepair",
     "MixinWarTechSiteStrikeImpact",
     "MixinWarTechFactionImpactBlocks",

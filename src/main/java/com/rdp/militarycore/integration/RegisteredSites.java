@@ -147,11 +147,27 @@ public final class RegisteredSites {
     public boolean permitsBlockInterception(WorldServer world, BlockPos launcher, String team, Entity target) {
         if (!runtime.belongsToServer(world)) return false;
         SimulationData.Site site = runtime.data().findSite(world.provider.getDimension(), launcher);
-        if (site == null || config.sites.values().stream().noneMatch(mapping -> mapping.defense != null
-                && mapping.archetype.equals(site.archetype) && mapping.dimensions.contains(site.bounds.dimension))) {
+        if (!configuredDefenseSite(site)) {
             return true;
         }
         return SiteDeployment.Vehicle.verified() && operations.permitsBlock(site, world, team, target);
+    }
+
+    boolean configuredDefenseSite(SimulationData.Site site) {
+        return site != null && config.sites.values().stream().anyMatch(mapping -> mapping.defense != null
+                && mapping.archetype.equals(site.archetype) && mapping.dimensions.contains(site.bounds.dimension));
+    }
+
+    SimulationData.Site defenseVehicleSite(WorldServer world, Entity launcher) {
+        if (!runtime.belongsToServer(world) || !runtime.isLoaded() || !ParkedVehicleAccess.managed(launcher)) return null;
+        SimulationData.Asset asset = runtime.activeAsset(launcher);
+        return asset == null ? null : runtime.data().getSite(asset.siteId);
+    }
+
+    boolean permitsDefenseFlight(WorldServer world, UUID siteId, String faction, Entity target) {
+        if (!runtime.belongsToServer(world) || !runtime.isLoaded()) return false;
+        SimulationData.Site site = runtime.data().getSite(siteId);
+        return configuredDefenseSite(site) && operations.permitsFlight(site, world, faction, target);
     }
 
     public Vec3d resolveAirDefenseNetworkOrigin(WorldServer world, Vec3d target, String faction) {
