@@ -1,5 +1,27 @@
 # Persistent faction confrontation implementation state
 
+## Native guard defense and Lab helicopter compatibility
+
+Verified enrolled guards and infantry join a bounded local defense scan.
+The same site target policy covers manually enrolled Techguns guards,
+CustomNPCs and deployment slots. In a disposable Cleanroom world, an
+enrolled Techguns Army Soldier inflicted native damage on a zombie and
+a Scape and Run Parasites Stage I Beckon inside its site. The two
+targets were stationary fixture spawns.
+
+The standard McHeliCE vehicle and crew adapters accept the exact
+currently installed Lab archive with SHA-256
+`542ea20d11639fd05fdda23db260e97e71910f0c2936dccd060c8fd9dd1d58ac`.
+In a reduced Cleanroom pack with that archive, an enrolled RDUC AH-1Z and
+native gunner took off, flew between two registered helipads and parked.
+The operation, vehicle and pilot remained available after a cold restart.
+Replaying the same request returned the original completion receipt.
+
+The Java 8 full-pack build passed 226 tests and reobfuscation. The native
+checks are in `build/release-evidence/guard-combat-smoke/guard-fixture-console.log`
+and `build/release-evidence/mcheli-current-flight/release-helicopter*.log`.
+Full-pack runtime acceptance remains open.
+
 ## Structure policy and defense candidate
 
 The optional V3 profile field `structure_combat` declares block-damage

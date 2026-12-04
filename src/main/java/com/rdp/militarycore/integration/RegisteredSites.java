@@ -400,12 +400,12 @@ public final class RegisteredSites {
 
     public boolean permitsTroopTarget(net.minecraft.entity.Entity troop, net.minecraft.entity.Entity target) {
         boolean siteBound = troop.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE);
-        if (!siteBound && !isCustomNpc(troop)) return true;
-        if (!runtime.belongsToServer(troop.world)) return false;
+        if (!runtime.belongsToServer(troop.world)) return !siteBound && !isCustomNpc(troop);
         SimulationData.Asset actor = runtime.activeAsset(troop);
         boolean enrolledCustomNpc = actor != null && "customnpcs:customnpc".equals(actor.registryId)
                 && runtime.isVerifiedCustomNpc(troop);
-        if (!siteBound && !enrolledCustomNpc) return true;
+        boolean enrolledGuard = actor != null && localCombatRole(actor) && runtime.data().getActor(actor.id) != null;
+        if (!siteBound && !enrolledCustomNpc && !enrolledGuard) return true;
         if (target == null || !target.isEntityAlive() || target.world != troop.world
                 || NativeActorProviders.hasCallOfTheHive(troop)) return false;
         SimulationData.Site site = actor == null ? null : runtime.data().getSite(actor.siteId);
@@ -429,7 +429,7 @@ public final class RegisteredSites {
         boolean selfDefense = civilianActor && actorAtHome && isRecentCivilianAggressor(actor.id, troop, target);
         if (civilianTarget && !civilianActor) return false;
         if (!playerTarget && targetFaction == null && !civilianActor) {
-            return actorAtHome && !civilianActor && site.bounds.contains(target.getPosition())
+            return actorAtHome && site.bounds.contains(target.getPosition())
                     && SiteCombat.isEnvironmentalThreat(target);
         }
         if (playerTarget && !civilianActor) {
@@ -457,6 +457,10 @@ public final class RegisteredSites {
 
     private static boolean isCivilian(SimulationData.Asset asset) {
         return "civilian".equals(asset.role) || "rdp:civilian_settlements".equals(asset.owner);
+    }
+
+    private static boolean localCombatRole(SimulationData.Asset asset) {
+        return "guard".equals(asset.role) || "infantry".equals(asset.role);
     }
 
     private boolean isRecentCivilianAggressor(UUID actor, Entity defender, Entity target) {
@@ -877,13 +881,12 @@ public final class RegisteredSites {
     public void troopTarget(net.minecraftforge.event.entity.living.LivingSetAttackTargetEvent event) {
         net.minecraft.entity.EntityLivingBase actor = event.getEntityLiving();
         if (!runtime.ownsWorld(actor.world) || event.getTarget() == null
-                || !(actor instanceof net.minecraft.entity.EntityLiving)
-                || !(actor.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE) || isCustomNpc(actor))) return;
+                || !(actor instanceof EntityLiving)) return;
         net.minecraft.entity.EntityLiving troop = (net.minecraft.entity.EntityLiving) actor;
         net.minecraft.entity.EntityLivingBase target = event.getTarget();
         if (runtime.belongsToServer(troop.world)) {
             if (!permitsTroopTarget(troop, target)) troop.setAttackTarget(null);
-        } else {
+        } else if (troop.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE) || isCustomNpc(troop)) {
             ((WorldServer) troop.world).getMinecraftServer().addScheduledTask(() -> {
                 if (runtime.belongsToServer(troop.world) && !troop.isDead && troop.getAttackTarget() == target
                         && !permitsTroopTarget(troop, target)) troop.setAttackTarget(null);
@@ -958,10 +961,9 @@ public final class RegisteredSites {
             net.minecraft.util.math.AxisAlignedBB area = player.getEntityBoundingBox().grow(16D, 8D, 16D);
             for (net.minecraft.entity.EntityLiving defender : world.getEntitiesWithinAABB(
                     net.minecraft.entity.EntityLiving.class, area, entity -> entity != null
-                            && entity.isEntityAlive() && entity.getAttackTarget() == null
-                            && (isCustomNpc(entity) || entity.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE)))) {
+                            && entity.isEntityAlive() && entity.getAttackTarget() == null)) {
                 SimulationData.Asset asset = runtime.activeAsset(defender);
-                if (asset == null || !("guard".equals(asset.role) || "infantry".equals(asset.role))
+                if (asset == null || !localCombatRole(asset) || runtime.data().getActor(asset.id) == null
                         || isCustomNpc(defender) && !runtime.isVerifiedCustomNpc(defender)
                         || !defender.canEntityBeSeen(player)) continue;
                 if (permitsTroopTarget(defender, player)) defender.setAttackTarget(player);
@@ -969,22 +971,10 @@ public final class RegisteredSites {
         }
     }
 
-    @SubscribeEvent
-    public void trackLocalDefender(net.minecraftforge.event.entity.EntityJoinWorldEvent event) {
-        if (!(event.getWorld() instanceof WorldServer) || !runtime.ownsWorld(event.getWorld())
-                || !(event.getEntity() instanceof EntityLiving)) return;
-        WorldServer world = (WorldServer) event.getWorld();
-        EntityLiving entity = (EntityLiving) event.getEntity();
-        if (!entity.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE) && !isCustomNpc(entity)) return;
-        if (!runtime.belongsToServer(world)) {
-            world.getMinecraftServer().addScheduledTask(() -> enqueueDefender(world, entity));
-        } else {
-            enqueueDefender(world, entity);
-        }
-    }
-
-    private void enqueueDefender(WorldServer world, EntityLiving entity) {
-        if (!runtime.belongsToServer(world) || entity.isDead) return;
+    public void trackLocalDefender(EntityLiving entity, SimulationData.Asset asset) {
+        if (!localCombatRole(asset) || !(entity.world instanceof WorldServer) || entity.isDead) return;
+        WorldServer world = (WorldServer) entity.world;
+        if (!runtime.belongsToServer(world)) return;
         LinkedHashMap<UUID, EntityLiving> queue = localDefenders.computeIfAbsent(world, ignored -> new LinkedHashMap<>());
         if (queue.size() < 4096) queue.put(entity.getUniqueID(), entity);
     }
@@ -1008,7 +998,7 @@ public final class RegisteredSites {
             if (defender.isDead || !defender.isAddedToWorld() || defender.world != world) continue;
             queue.put(defender.getUniqueID(), defender);
             SimulationData.Asset asset = runtime.activeAsset(defender);
-            if (asset == null || !("guard".equals(asset.role) || "infantry".equals(asset.role))) continue;
+            if (asset == null || !localCombatRole(asset)) continue;
             EntityLivingBase target = defender.getAttackTarget();
             if (target != null) {
                 if (permitsTroopTarget(defender, target)) {

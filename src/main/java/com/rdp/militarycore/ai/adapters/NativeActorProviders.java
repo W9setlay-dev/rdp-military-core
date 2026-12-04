@@ -24,6 +24,8 @@ public final class NativeActorProviders {
             "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
     public static final String MCHELI_LAB_SHA256 =
             "eaa3be682f1fd2961709edf87cc239bba05a031b04e55ffdb65139826ec91cab";
+    public static final String MCHELI_INTERCEPTION_SHA256 =
+            "542ea20d11639fd05fdda23db260e97e71910f0c2936dccd060c8fd9dd1d58ac";
     private static final ResourceLocation CALL_OF_THE_HIVE = new ResourceLocation("srparasites", "coth");
     private static final int CUSTOM_NPC_FLYING_NAVIGATION = 1;
     private static final String JETPACK_FLIGHT_TAG = "RdpMilitaryJetpackFlight";
@@ -217,7 +219,8 @@ public final class NativeActorProviders {
     }
 
     public static String verifiedMcHeliArchive(Path archive) {
-        return ProviderArchive.matchedHash(archive, MCHELI_PROVIDER_SHA256, MCHELI_LAB_SHA256);
+        return ProviderArchive.matchedHash(archive, MCHELI_PROVIDER_SHA256, MCHELI_LAB_SHA256,
+                MCHELI_INTERCEPTION_SHA256);
     }
 
     private static final class Pin {

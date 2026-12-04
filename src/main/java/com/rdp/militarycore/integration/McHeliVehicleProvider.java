@@ -17,8 +17,6 @@ public final class McHeliVehicleProvider {
     public static final String PROVIDER_CLASS = MCH_EntityAircraft.class.getName();
     public static final String PROVIDER_SHA256 = NativeActorProviders.MCHELI_PROVIDER_SHA256;
 
-    private static final String INTERCEPTION_LAB_SHA256 =
-            "542ea20d11639fd05fdda23db260e97e71910f0c2936dccd060c8fd9dd1d58ac";
     private static final String LAB_REGISTRY_SHA256 =
             "eaa3be682f1fd2961709edf87cc239bba05a031b04e55ffdb65139826ec91cab";
 
@@ -106,7 +104,8 @@ public final class McHeliVehicleProvider {
     private static final class ArchiveEvidence {
         private static final Path SOURCE = ProviderArchive.sourceOf("mcheli");
         private static final String HASH = NativeActorProviders.verifiedMcHeliArchive(SOURCE);
-        private static final boolean INTERCEPTION_LAB = ProviderArchive.matches(SOURCE, INTERCEPTION_LAB_SHA256);
+        private static final boolean INTERCEPTION_LAB =
+                NativeActorProviders.MCHELI_INTERCEPTION_SHA256.equals(HASH);
         private static final boolean FPV = ProviderArchive.matches(SOURCE, LAB_REGISTRY_SHA256);
     }
 

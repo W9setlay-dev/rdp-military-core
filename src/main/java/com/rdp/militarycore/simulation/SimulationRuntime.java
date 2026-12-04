@@ -1067,6 +1067,7 @@ public final class SimulationRuntime {
                             LOGGER.error("Could not restore CustomNPC flight mode for actor {}", id, failure);
                         }
                         actorTasks.track((EntityLiving) entity, actorProviders.nativeBusy(entity));
+                        registeredSites.trackLocalDefender((EntityLiving) entity, data.getAsset(id));
                     }
                 } else if (active.containsKey(id) && !retired.containsKey(id)) {
                     absences.put(id, active.get(id));
