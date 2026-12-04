@@ -415,6 +415,7 @@ final class SiteOperations {
     boolean permitsBlock(SimulationData.Site site, WorldServer world, String team, Entity target) {
         if (!settings.get().nativeDefense || target == null || target.world != world || target.isDead
                 || !target.isAddedToWorld() || !site.owner.equals(team) || !hostile(site.owner, target)) return false;
+        if (HbmMissileDefense.hasActiveInterceptor(world, target, site.owner)) return false;
         ActiveSite point = active.get(site.id);
         if (!currentForDefense(point, world) || point.mapping.defense == null) {
             return false;
@@ -441,6 +442,7 @@ final class SiteOperations {
         if (!currentForDefense(point, world) || !runtime.data().getSite(point.site.id).defenseArmed
                 || !point.site.owner.equals(asset.owner) || point.mapping.defense == null
                 || !livePad(point, vehicle) || !hostile(point.site.owner, target)) return false;
+        if (HbmMissileDefense.hasActiveInterceptor(world, target, point.site.owner)) return false;
         RcSiteConfig.Defense defense = point.mapping.defense;
         if (!configuredPad(point, vehicle) || !point.site.owner.equals(SiteDeployment.Vehicle.team(vehicle))) return false;
         boolean covered = false;
@@ -525,12 +527,18 @@ final class SiteOperations {
         FactionCore core = FactionCore.INSTANCE;
         if (core == null) return false;
         Entity controller = target.getControllingPassenger();
+        if (controller == null && net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) {
+            controller = McHeliVehicleProvider.combatController(target);
+        }
+        if (controller == null) controller = HbmMissileDefense.thrower(target);
+        if (controller != null && controller.world != target.world) return false;
         if (target instanceof EntityPlayer || controller instanceof EntityPlayer) {
             Entity player = target instanceof EntityPlayer ? target : controller;
             return runtime.isLoaded() && SiteCombat.hostile(core, runtime.data(), owner, player);
         }
         String id = faction(core, target);
         if (id == null && controller != null) id = faction(core, controller);
+        if (id == null) id = HbmMissileDefense.originFaction(target);
         if (id == null) id = SiteDeployment.Vehicle.team(target);
         return id != null && id.matches("rdp:[a-z][a-z0-9_]{0,47}") && core.areHostile(owner, id);
     }

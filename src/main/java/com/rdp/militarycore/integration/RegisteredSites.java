@@ -8,6 +8,7 @@ import com.rdp.militarycore.config.V3Profile.SiteSettings;
 import com.rdp.militarycore.event.MinecraftEventSpawner;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.ai.config.AiDirectorConfig;
+import com.rdp.militarycore.ai.adapters.NativeActorProviders;
 import com.rdp.militarycore.integration.RecurrentComplexProvider.Placement;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.MilitaryResourceData;
@@ -69,6 +70,8 @@ public final class RegisteredSites {
     private final Map<WorldServer, LinkedHashMap<UUID, Placement>> naturalSites = new HashMap<>();
     private final LinkedHashMap<UUID, TechgunsPlacement> pendingTechguns = new LinkedHashMap<>();
     private final LinkedHashMap<UUID, AggressorReceipt> civilianAggressors = new LinkedHashMap<>();
+    private final Map<WorldServer, LinkedHashMap<UUID, EntityLiving>> localDefenders = new HashMap<>();
+    private final Map<WorldServer, Map<UUID, Long>> localThreats = new HashMap<>();
     private final Set<UUID> techgunsInFlight = new HashSet<>();
     private final Set<String> resourceConfigurationFailures = new HashSet<>();
     private final Set<String> registeredResourceAccounts = new HashSet<>();
@@ -254,9 +257,15 @@ public final class RegisteredSites {
     public boolean permitsPlayerIncidentResponse(WorldServer world, PlayerIncident incident) {
         if (!runtime.belongsToServer(world) || !runtime.isLoaded() || runtime.data().requiresMigration()
                 || runtime.data().getReadError() != null || incident == null || incident.position == null
-                || incident.kind == PlayerIncident.Kind.RESTRICTED_ACCESS) return false;
+                || (incident.kind != PlayerIncident.Kind.HOSTILE_DAMAGE
+                    && incident.kind != PlayerIncident.Kind.UNAUTHORIZED_EXTRACTION)) return false;
         SimulationData.Site site = runtime.data().getSite(incident.site);
         EntityPlayer player = world.getPlayerEntityByUUID(incident.player);
+        com.rdp.militarycore.config.V3Profile profile = FactionCore.INSTANCE.getV3Profile();
+        long now = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
+        if (profile == null || now - incident.observedAt < profile.sites.warWarningTicks
+                || runtime.data().getStanding(incident.player, incident.faction).reputation
+                    > profile.sites.escalationHostileReputation) return false;
         return site != null && incident.faction.equals(site.owner) && site.bounds.dimension == world.provider.getDimension()
                 && runtime.data().canUseSite(site.id) && site.bounds.contains(incident.position)
                 && world.isBlockLoaded(incident.position, false)
@@ -397,7 +406,8 @@ public final class RegisteredSites {
         boolean enrolledCustomNpc = actor != null && "customnpcs:customnpc".equals(actor.registryId)
                 && runtime.isVerifiedCustomNpc(troop);
         if (!siteBound && !enrolledCustomNpc) return true;
-        if (target == null) return false;
+        if (target == null || !target.isEntityAlive() || target.world != troop.world
+                || NativeActorProviders.hasCallOfTheHive(troop)) return false;
         SimulationData.Site site = actor == null ? null : runtime.data().getSite(actor.siteId);
         boolean operating = actor != null && site != null && runtime.data().canUseSite(site.id)
                 && actor.owner.equals(site.owner);
@@ -418,6 +428,10 @@ public final class RegisteredSites {
                 && site.bounds.dimension == target.dimension && site.bounds.contains(target.getPosition());
         boolean selfDefense = civilianActor && actorAtHome && isRecentCivilianAggressor(actor.id, troop, target);
         if (civilianTarget && !civilianActor) return false;
+        if (!playerTarget && targetFaction == null && !civilianActor) {
+            return actorAtHome && !civilianActor && site.bounds.contains(target.getPosition())
+                    && SiteCombat.isEnvironmentalThreat(target);
+        }
         if (playerTarget && !civilianActor) {
             return operating && troop.world instanceof WorldServer && troop.dimension == site.bounds.dimension
                     && SiteCombat.withinOperatingArea(FactionCore.INSTANCE, runtime.data(), site,
@@ -429,7 +443,7 @@ public final class RegisteredSites {
                     localHostile, playerTarget, targetFaction != null, hostile, civilianTarget,
                     civilianActor, selfDefense);
         }
-        return permitsManagedCombatTarget(operating, false, targetFaction != null, hostile);
+        return localHostile;
     }
 
     static boolean permitsCustomNpcTarget(boolean authorizedCheckpoint, boolean operating, boolean actorAtHome,
@@ -921,6 +935,8 @@ public final class RegisteredSites {
         scans.remove(event.getWorld());
         naturalSites.remove(event.getWorld());
         if (event.getWorld() instanceof WorldServer) {
+            localDefenders.remove(event.getWorld());
+            localThreats.remove(event.getWorld());
             operations.unload((WorldServer) event.getWorld());
             nuclear.unload((WorldServer) event.getWorld());
             deployment.unload((WorldServer) event.getWorld());
@@ -953,9 +969,71 @@ public final class RegisteredSites {
         }
     }
 
+    @SubscribeEvent
+    public void trackLocalDefender(net.minecraftforge.event.entity.EntityJoinWorldEvent event) {
+        if (!(event.getWorld() instanceof WorldServer) || !runtime.ownsWorld(event.getWorld())
+                || !(event.getEntity() instanceof EntityLiving)) return;
+        WorldServer world = (WorldServer) event.getWorld();
+        EntityLiving entity = (EntityLiving) event.getEntity();
+        if (!entity.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE) && !isCustomNpc(entity)) return;
+        if (!runtime.belongsToServer(world)) {
+            world.getMinecraftServer().addScheduledTask(() -> enqueueDefender(world, entity));
+        } else {
+            enqueueDefender(world, entity);
+        }
+    }
+
+    private void enqueueDefender(WorldServer world, EntityLiving entity) {
+        if (!runtime.belongsToServer(world) || entity.isDead) return;
+        LinkedHashMap<UUID, EntityLiving> queue = localDefenders.computeIfAbsent(world, ignored -> new LinkedHashMap<>());
+        if (queue.size() < 4096) queue.put(entity.getUniqueID(), entity);
+    }
+
+    boolean hasLocalThreat(WorldServer world, SimulationData.Site site) {
+        Map<UUID, Long> threats = localThreats.get(world);
+        return threats != null && threats.getOrDefault(site.id, 0L) > world.getTotalWorldTime();
+    }
+
+    private void updateLocalMobDefense(WorldServer world) {
+        long now = world.getTotalWorldTime();
+        Map<UUID, Long> threats = localThreats.computeIfAbsent(world, ignored -> new HashMap<>());
+        if (now % 20 == 0) threats.values().removeIf(expires -> expires <= now);
+        LinkedHashMap<UUID, EntityLiving> queue = localDefenders.get(world);
+        if (queue == null) return;
+        int budget = Math.min(16, queue.size());
+        for (int i = 0; i < budget; i++) {
+            Iterator<EntityLiving> rows = queue.values().iterator();
+            EntityLiving defender = rows.next();
+            rows.remove();
+            if (defender.isDead || !defender.isAddedToWorld() || defender.world != world) continue;
+            queue.put(defender.getUniqueID(), defender);
+            SimulationData.Asset asset = runtime.activeAsset(defender);
+            if (asset == null || !("guard".equals(asset.role) || "infantry".equals(asset.role))) continue;
+            EntityLivingBase target = defender.getAttackTarget();
+            if (target != null) {
+                if (permitsTroopTarget(defender, target)) {
+                    if (SiteCombat.isEnvironmentalThreat(target)) threats.put(asset.siteId, now + 100);
+                    continue;
+                }
+                defender.setAttackTarget(null);
+            }
+            if (NativeActorProviders.hasCallOfTheHive(defender)) continue;
+            EntityLivingBase threat = world.getEntitiesWithinAABB(EntityLivingBase.class,
+                    defender.getEntityBoundingBox().grow(16D, 8D, 16D),
+                    candidate -> candidate != defender && SiteCombat.isEnvironmentalThreat(candidate)
+                            && permitsTroopTarget(defender, candidate) && defender.canEntityBeSeen(candidate))
+                    .stream().min(Comparator.comparingDouble(defender::getDistanceSq)).orElse(null);
+            if (threat != null) {
+                defender.setAttackTarget(threat);
+                if (defender.getAttackTarget() == threat) threats.put(asset.siteId, now + 100);
+            }
+        }
+    }
+
     public void tick(WorldServer world) {
         if (runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
         processPendingTechguns(world);
+        updateLocalMobDefense(world);
         if (world.getTotalWorldTime() % 20 == 0) updateLocalPlayerDefense(world);
         if (provider == null) return;
         try {

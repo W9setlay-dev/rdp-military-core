@@ -22,14 +22,17 @@ public final class McHeliVehicleCatalog {
         }
         if (category.isEmpty()) {
             return Collections.singletonList("McHeliCE definitions: helicopter=" + ContentRegistries.heli().size()
-                    + " plane=" + ContentRegistries.plane().size() + " ship=" + ContentRegistries.ship().size());
+                    + " plane=" + ContentRegistries.plane().size() + " ship=" + ContentRegistries.ship().size()
+                    + " tank=" + ContentRegistries.tank().size() + " vehicle=" + ContentRegistries.vehicle().size());
         }
         ContentRegistry<? extends MCH_AircraftInfo> registry;
         switch (category) {
             case "helicopter": registry = ContentRegistries.heli(); break;
             case "plane": registry = ContentRegistries.plane(); break;
             case "ship": registry = ContentRegistries.ship(); break;
-            default: throw new IllegalArgumentException("Expected helicopter, plane or ship");
+            case "tank": registry = ContentRegistries.tank(); break;
+            case "vehicle": registry = ContentRegistries.vehicle(); break;
+            default: throw new IllegalArgumentException("Expected helicopter, plane, ship, tank or vehicle");
         }
         if (selection.startsWith("id:")) {
             String key = selection.substring(3);

@@ -18,13 +18,16 @@ public final class V3Profile {
     public final int noticeCooldown;
     public final int noticeLifetime;
     public final SiteSettings sites;
+    public final StructureCombatConfig structureCombat;
 
-    private V3Profile(String name, String revision, int noticeCooldown, int noticeLifetime, SiteSettings sites) {
+    private V3Profile(String name, String revision, int noticeCooldown, int noticeLifetime, SiteSettings sites,
+                      StructureCombatConfig structureCombat) {
         this.name = name;
         this.revision = revision;
         this.noticeCooldown = noticeCooldown;
         this.noticeLifetime = noticeLifetime;
         this.sites = sites;
+        this.structureCombat = structureCombat;
     }
 
     public static V3Profile load(Path file) throws IOException {
@@ -34,7 +37,7 @@ public final class V3Profile {
         Set<String> keys = new java.util.HashSet<>(java.util.Arrays.asList(
                 "schema_version", "profile", "notice_cooldown_ticks", "notice_lifetime_ticks"));
         for (java.util.Map.Entry<String, JsonElement> entry : document.entrySet()) {
-            if ("sites".equals(entry.getKey())) continue;
+            if ("sites".equals(entry.getKey()) || "structure_combat".equals(entry.getKey())) continue;
             if (!keys.remove(entry.getKey())) throw new IOException("Unknown V3 profile field " + entry.getKey());
         }
         if (!keys.isEmpty()) throw new IOException("Missing V3 profile fields " + keys);
@@ -49,7 +52,8 @@ public final class V3Profile {
         JsonElement settings = document.get("sites");
         if (settings != null && !settings.isJsonObject()) throw new IOException("Expected sites object");
         return new V3Profile(profile.getAsString(), hash(bytes), cooldown, lifetime,
-                settings == null ? SiteSettings.DEFAULTS : new SiteSettings(settings.getAsJsonObject()));
+                settings == null ? SiteSettings.DEFAULTS : new SiteSettings(settings.getAsJsonObject()),
+                StructureCombatConfig.read(document.get("structure_combat")));
     }
 
     public static final class SiteSettings {

@@ -8,7 +8,11 @@ import com.rdp.militarycore.faction.MissionEligibility.Conflict;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityList;
+import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.passive.EntityTameable;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.WorldServer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.common.util.FakePlayer;
@@ -18,13 +22,16 @@ final class SiteCombat {
 
     static boolean frontlineAlert(FactionCore core, WorldServer world, SimulationData.Site site) {
         return core.getSimulation().checkpointEngaging(world, site.id)
-                || playerIncursion(core, world, site);
+                || playerIncursion(core, world, site)
+                || core.getSimulation().registeredSites().hasLocalThreat(world, site);
     }
 
     static boolean frontlineTarget(FactionCore core, WorldServer world, SimulationData.Site site, Entity target) {
         if (target instanceof EntityPlayer) return permitsPlayerEngagement(core, world, site, target);
         SimulationRuntime runtime = core.getSimulation();
-        return runtime.checkpointChallenger(world, site.id, target) || playerIncursion(core, world, site);
+        return runtime.checkpointChallenger(world, site.id, target)
+                || target.world == world && site.bounds.contains(target.getPosition())
+                && hostile(core, runtime.data(), site.owner, target);
     }
 
     private static boolean playerIncursion(FactionCore core, WorldServer world, SimulationData.Site site) {
@@ -73,8 +80,16 @@ final class SiteCombat {
                     && permitsPlayerConflict(FactionIds.RDUC.equals(owner), conflict.status, relation, standingHostile);
         }
         String affiliation = SiteOperations.faction(core, target);
-        return affiliation != null && !"rdp:civilian_settlements".equals(affiliation)
-                && core.areHostile(owner, affiliation);
+        if (affiliation != null) {
+            return !"rdp:civilian_settlements".equals(affiliation) && core.areHostile(owner, affiliation);
+        }
+        return isEnvironmentalThreat(target);
+    }
+
+    static boolean isEnvironmentalThreat(Entity target) {
+        if (target == null || (target instanceof EntityTameable && ((EntityTameable) target).isTamed())) return false;
+        ResourceLocation id = EntityList.getKey(target);
+        return target instanceof IMob || (id != null && "srparasites".equals(id.getNamespace()));
     }
 
     static boolean permitsPlayerConflict(boolean rduc, Conflict conflict, FactionRelation relation,

@@ -7,6 +7,7 @@
   "package": "com.rdp.militarycore.mixin",
   "plugin": "com.rdp.militarycore.mixin.MilitaryMixinPlugin",
   "mixins": [
+    "MixinFactionBlockWrites",
     "MixinMCHAirTargeting",
     "MixinMCHSiteGunner",
     "MixinMCHWingmanFpv",
@@ -26,6 +27,7 @@
     "MixinWarTechBlockDefense",
     "MixinWarTechSiteRepair",
     "MixinWarTechSiteStrikeImpact",
+    "MixinWarTechFactionImpactBlocks",
     "MixinWarTechLinkedMlrs",
     "MixinTechgunsCheckpointDamage",
     "MixinCustomNpcCheckpointTarget",
@@ -34,6 +36,7 @@
     "MixinHbmOilGarrison",
     "MixinHbmDefensePad",
     "MixinHbmGenericMissileImpact",
+    "MixinHbmFactionImpactBlocks",
     "MixinHbmDefenseInterception"
   ],
   "client": [],

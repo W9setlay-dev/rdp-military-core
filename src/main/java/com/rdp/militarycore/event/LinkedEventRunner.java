@@ -27,7 +27,7 @@ import java.util.UUID;
 
 /** Advances template cursors on the server thread. Native dispatch follows an acknowledged save. */
 final class LinkedEventRunner {
-    static final String EXECUTION_TAG = "RdpEventExecution";
+    static final String EXECUTION_TAG = EventExecution.NATIVE_TAG;
     static final String RECON_COMPLETED_TAG = "RdpEventReconCompleted";
     private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-events");
     private static final int MAX_PENDING = 128;
@@ -277,6 +277,11 @@ final class LinkedEventRunner {
         if (step.entityCount() > 16
                 || !(hbm ? HbmMissileDefense.verified() : WarTechProvider.verified())) {
             advance(runtime, world, event, template, step, false, "native_capability_unavailable", now);
+            return;
+        }
+        if (step.outcome() == EventTemplate.Outcome.IMPACT && !(mlrs
+                || hbm && "GENERIC".equals(action.getVariant()))) {
+            advance(runtime, world, event, template, step, false, "unscoped_native_payload", now);
             return;
         }
         if (event.player != null && step.outcome() == EventTemplate.Outcome.IMPACT && !step.ownedHbmPad && !mlrs) {

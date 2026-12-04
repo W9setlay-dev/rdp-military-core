@@ -369,6 +369,7 @@ final class SiteDeployment {
             if (!variant.equals(String.valueOf(type.getMethod("modernProfile").invoke(entity)))
                     || (Integer) type.getMethod("loadedCount").invoke(entity) <= 0
                     || (Integer) type.getMethod("getQueuedShots").invoke(entity) != 0
+                    || ((com.wartec.wartecmod.port.entity.EntityModernVehicle) entity).getLegacySelectedPayload() != 0
                     || !WarTechProvider.acceptsMlrsTarget(entity, target)) continue;
             if (selected == null || entity.getUniqueID().compareTo(selected.getUniqueID()) < 0) selected = entity;
         }

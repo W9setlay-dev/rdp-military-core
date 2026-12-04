@@ -75,6 +75,11 @@ public abstract class MixinWarTechLinkedMlrs implements WarTechProvider.LinkedMl
     private boolean rdpTrackShot(Entity shot, Operation<Boolean> original) {
         Entity launcher = (Entity) (Object) this;
         if (!launcher.getEntityData().hasUniqueId(RDP_ORDER)) return original.call(shot);
+        if (!WarTechProvider.isScopedImpact(shot)) {
+            rdpCancelQueue();
+            rdpClearOrder(launcher);
+            return false;
+        }
         JsonEventScheduler scheduler = FactionCore.INSTANCE.getEventScheduler();
         if (!scheduler.identifyAssignedShot(shot, launcher, launcher.getEntityData().getUniqueId(RDP_ORDER),
                 BlockPos.fromLong(launcher.getEntityData().getLong(RDP_TARGET)))

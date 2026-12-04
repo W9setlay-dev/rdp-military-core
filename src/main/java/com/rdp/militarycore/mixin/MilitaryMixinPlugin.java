@@ -90,6 +90,11 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".MixinWarTechSiteStrikeImpact")) {
             return hasNativeMethod(targetClassName, "moveToWithImpact", "(DDD)Z");
         }
+        if (mixinClassName.endsWith(".MixinWarTechFactionImpactBlocks")) {
+            return hasNativeMethod(targetClassName, "processBlocks",
+                    "(Lnet/minecraft/world/World;Lnet/minecraft/world/Explosion;Ljava/util/Set;"
+                            + "Lnet/minecraft/block/state/IBlockState;)V");
+        }
         if (mixinClassName.endsWith(".MixinWarTechLinkedMlrs")) {
             return hasNativeMethod(targetClassName, "beginSalvo", "(Lnet/minecraft/entity/player/EntityPlayer;I)Z")
                     && hasNativeMethod(targetClassName, "writeTarget", "(IIIII)V")
@@ -124,6 +129,10 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".MixinHbmGenericMissileImpact")) {
             return hasNativeMethod(targetClassName, "onMissileImpact",
                     "(Lnet/minecraft/util/math/RayTraceResult;)V");
+        }
+        if (mixinClassName.endsWith(".MixinHbmFactionImpactBlocks")) {
+            return hasNativeMethod(targetClassName, "process", "(Lcom/hbm/explosion/vanillant/ExplosionVNT;"
+                    + "Lnet/minecraft/world/World;DDDLjava/util/HashSet;)V");
         }
         if (mixinClassName.endsWith(".MixinHbmDefensePad")
                 || mixinClassName.endsWith(".MixinHbmDefenseInterception")) {

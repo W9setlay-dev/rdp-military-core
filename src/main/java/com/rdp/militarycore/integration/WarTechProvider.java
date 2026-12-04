@@ -61,6 +61,20 @@ public final class WarTechProvider {
         return VERIFIED;
     }
 
+    static boolean hasDefenseReservation(Entity target) {
+        return verified() && com.wartec.wartecmod.port.network.MissileTrackingService
+                .reservationInfo(target.world, target.getEntityId()).getBoolean("Assigned");
+    }
+
+    public static boolean isScopedImpact(Entity source) {
+        if (!verified() || !(source instanceof com.wartec.wartecmod.port.entity.EntityWarTechMissile)) return false;
+        com.wartec.wartecmod.port.entity.EntityWarTechMissile missile =
+                (com.wartec.wartecmod.port.entity.EntityWarTechMissile) source;
+        com.wartec.wartecmod.port.entity.ModernMissileProfile profile =
+                com.wartec.wartecmod.port.entity.ModernMissileProfile.of(missile.getMissileProfile());
+        return profile != null && profile.isMlrs() && missile.getVisualVariant() == 0;
+    }
+
     public static boolean hasFlightCapacity(World world) throws ReflectiveOperationException {
         if (!verified() || world == null || world.isRemote) return false;
         Class<?> loader = Class.forName("com.wartec.wartecmod.port.integration.MissileChunkLoader");

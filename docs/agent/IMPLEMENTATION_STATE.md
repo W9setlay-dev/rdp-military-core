@@ -1,5 +1,52 @@
 # Persistent faction confrontation implementation state
 
+## Structure policy and defense candidate
+
+The optional V3 profile field `structure_combat` declares block-damage
+authority for linked event templates. Operations without assignments
+preserve blocks in the covered native paths. Site objectives default to
+capture-only. Use the existing site capture flow for ownership and access
+handover.
+
+- `objectives` maps registered site UUIDs to `capture_only`, `bounded` or `war_zone`.
+- `areas` maps names to a policy, an acting faction (`attacker`), a
+  dimension, and inclusive `min` and `max` coordinates. A bounded area
+  names one registered `site` or `player` UUID. A war zone names a
+  faction `defender` or `player` UUID.
+- `assignments` maps names to `faction`, `template` and `area`. Each
+  faction and linked event template pair has at most one area. Faction
+  damage requires current hostility. A player area also requires current
+  formal war for that player and the operation's conflict revision.
+
+`/faction site damage-policy <event-uuid> <x> <y> <z>` explains the
+operation's authorization at a position in the current dimension. Spawn,
+legacy claims, Chunk Rewriter protection, and overlapping stricter
+objectives override the assigned area.
+
+The block-write checks cover linked HBMCE generic missile and WarTech HE
+MLRS impacts. The linked scheduler routes other explosive types to their
+unavailable branch. HBMCE and WarTech check existing interception
+reservations for the same target. Site guards scan for local hostile mobs
+and SRParasites. McHeliCE operator, aircraft, and projectile ownership feed
+the WarTech faction gate. The native vehicle catalog now lists tanks and
+ground vehicles alongside aircraft and ships.
+
+Java 8 `test reobfJar` passed 226 tests with zero failures, errors or skips.
+A disposable Cleanroom fixture called both native impact methods and
+observed bounded factory damage, eligible war-zone damage, and intact
+depot and neutral claim blocks. It exercised a live relationship change and
+an administrative depot handover. A separate HBMCE fixture observed native
+ammo use and hostile missile damage with a nearby friendly control.
+The fixture used assisted impact and interception setup. See
+`build/release-evidence/structure-operation-smoke/native-structure-console.log`
+and `build/release-evidence/hbm-coordination-smoke/reopen-console.log`.
+
+Release acceptance remains open for unassisted missions and interception,
+the full McHeliCE faction roster and damage paths, SRParasites combat
+scenarios, delayed block effects, Lost Cities objective registration,
+ordinary-player Survival and Hardcore, and full-pack multiplayer and
+performance. The live Lab requires those checks before updating.
+
 ## Lab faction integration candidate
 
 The Lab overlay adds incident and recon templates for RDUC and Chaos,

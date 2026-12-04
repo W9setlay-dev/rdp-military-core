@@ -15,6 +15,8 @@ import java.util.UUID;
 
 /** The durable cursor and native receipts for one template invocation. */
 public final class EventExecution {
+    public static final String NATIVE_TAG = "RdpEventExecution";
+
     public enum Phase {
         QUEUED, DISPATCHING, OBSERVING, COMPLETED, FAILED, CANCELLED, EXPIRED, RECONCILE_NEEDED;
 

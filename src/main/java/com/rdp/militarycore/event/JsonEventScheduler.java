@@ -534,6 +534,11 @@ public final class JsonEventScheduler {
         return linkedEvents.mayImpact(entity);
     }
 
+    public UUID nativeImpactOperation(Entity entity) {
+        return entity.getEntityData().hasUniqueId(LinkedEventRunner.EXECUTION_TAG) && permitsNativeImpact(entity)
+                ? entity.getEntityData().getUniqueId(LinkedEventRunner.EXECUTION_TAG) : null;
+    }
+
     public void observeNativeImpact(Entity entity) {
         linkedEvents.recordImpact(entity);
     }

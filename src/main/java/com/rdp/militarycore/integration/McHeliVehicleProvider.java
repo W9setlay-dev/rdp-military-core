@@ -78,6 +78,30 @@ public final class McHeliVehicleProvider {
         return ArchiveEvidence.INTERCEPTION_LAB;
     }
 
+    static Entity combatController(Entity target) {
+        if (!canObserveInterceptionFlags()) return null;
+        Entity operator = null;
+        Entity vehicle = target;
+        if (target instanceof com.norwood.mcheli.weapon.MCH_EntityBaseBullet) {
+            com.norwood.mcheli.weapon.MCH_EntityBaseBullet bullet =
+                    (com.norwood.mcheli.weapon.MCH_EntityBaseBullet) target;
+            operator = bullet.shootingEntity;
+            vehicle = bullet.shootingAircraft;
+            if (operator instanceof net.minecraft.entity.player.EntityPlayer || vehicle == null) return operator;
+        }
+        if (vehicle instanceof MCH_EntityAircraft) {
+            MCH_EntityAircraft aircraft = (MCH_EntityAircraft) vehicle;
+            Entity rider = aircraft.getRiddenByEntity();
+            if (rider != null) return rider;
+            if (aircraft.isUAV() && aircraft.getUavStation() != null) {
+                Entity remote = aircraft.getUavStation().getOperator();
+                if (remote != null) return remote;
+            }
+            if (vehicle != target) return vehicle;
+        }
+        return operator;
+    }
+
     // Forge fixes the provider archive for the life of this process.
     private static final class ArchiveEvidence {
         private static final Path SOURCE = ProviderArchive.sourceOf("mcheli");

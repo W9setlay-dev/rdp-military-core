@@ -10,6 +10,7 @@ import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.integration.GameStagesBridge;
+import com.rdp.militarycore.integration.StructureCombat;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.faction.MissionEligibility.Conflict;
 import com.rdp.militarycore.faction.MissionEligibility.Decision;
@@ -388,7 +389,7 @@ public final class FactionCommand extends CommandBase {
     private void nativeVehicles(ICommandSender sender, String[] args) throws CommandException {
         requirePermission(sender, 2);
         if (args.length > 4) {
-            throw new WrongUsageException("/faction native vehicles [helicopter|plane|ship [page|id:<registry-key>]]");
+            throw new WrongUsageException("/faction native vehicles [helicopter|plane|ship|tank|vehicle [page|id:<registry-key>]]");
         }
         if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) {
             send(sender, "McHeliCE unavailable; no native vehicle definitions");
@@ -503,10 +504,10 @@ public final class FactionCommand extends CommandBase {
         }
         if (args.length == 3 && "native".equals(args[0]) && "vehicles".equals(args[1])
                 && sender.canUseCommand(2, getName())) {
-            return getListOfStringsMatchingLastWord(args, "helicopter", "plane", "ship");
+            return getListOfStringsMatchingLastWord(args, "helicopter", "plane", "ship", "tank", "vehicle");
         }
         if (args.length == 2 && "site".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
-            return getListOfStringsMatchingLastWord(args, "list", "inspect", "describe", "readiness", "defense");
+            return getListOfStringsMatchingLastWord(args, "list", "inspect", "describe", "readiness", "defense", "damage-policy");
         }
         if (args.length == 2 && "strike".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
             return getListOfStringsMatchingLastWord(args, "status");
@@ -939,10 +940,25 @@ public final class FactionCommand extends CommandBase {
     private void site(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         String action = args[1];
         requirePermission(sender, "inspect".equals(action) || "describe".equals(action) || "list".equals(action)
-                || "city-status".equals(action) || "readiness".equals(action) ? 2 : 4);
+                || "city-status".equals(action) || "readiness".equals(action) || "damage-policy".equals(action) ? 2 : 4);
         SimulationRuntime runtime = simulation();
         SimulationData data = runtime.data();
         try {
+            if ("damage-policy".equals(action)) {
+                if (args.length != 6 || !(sender.getEntityWorld() instanceof WorldServer)) {
+                    throw new WrongUsageException("/faction site damage-policy <event-uuid> <x> <y> <z>");
+                }
+                WorldServer world = (WorldServer) sender.getEntityWorld();
+                UUID operation = UUID.fromString(args[2]);
+                BlockPos position = coordinates(args, 3);
+                StructureCombat.Decision decision = StructureCombat.decision(core, world, position, operation);
+                EventExecution event = data.getEventExecution(operation);
+                SimulationData.Site site = data.findSite(world.provider.getDimension(), position);
+                send(sender, decision.policy + (decision.allowed ? " allows " : " denies ")
+                        + (event == null ? "unknown operation" : event.faction + " operation " + event.template)
+                        + " at " + position + (site == null ? "" : " owned by " + site.owner) + ". " + decision.reason);
+                return;
+            }
             if ("readiness".equals(action)) {
                 if (args.length != 3) throw new WrongUsageException("/faction site readiness <site-uuid>");
                 runtime.siteReadiness(UUID.fromString(args[2])).forEach(row -> send(sender, row));
