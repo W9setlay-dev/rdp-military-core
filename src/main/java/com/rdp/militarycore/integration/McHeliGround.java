@@ -278,7 +278,8 @@ public final class McHeliGround {
     public static String patrolResult(Entity entity, UUID event) {
         if (!(entity instanceof MCH_EntityTank)) return "";
         NBTTagCompound assignment = entity.getEntityData().getCompoundTag(ASSIGNMENT);
-        return event.equals(assignment.getUniqueId("PatrolEvent")) ? assignment.getString("PatrolResult") : "";
+        if (!event.equals(assignment.getUniqueId("PatrolEvent"))) return "";
+        return ((MCH_EntityTank) entity).isDestroyed() ? "patrol_vehicle_destroyed" : assignment.getString("PatrolResult");
     }
 
     private static void controlPatrol(MCH_EntityTank vehicle, NBTTagCompound assignment, SimulationData.Site home) {
@@ -392,7 +393,8 @@ public final class McHeliGround {
             long now = world.getTotalWorldTime();
             if (progress == null || now >= progress.retryAt) {
                 java.util.List<BlockPos> points = GroundRoute.find(vehicle.getPosition(), destination,
-                        pos -> passable(vehicle, site.bounds, pos.getX() + .5, pos.getZ() + .5));
+                        pos -> passable(vehicle, site.bounds, pos.getX() + .5, pos.getZ() + .5),
+                        pos -> clearSegment(vehicle, site.bounds, pos));
                 progress = new RouteProgress(destination, points, now + 40);
                 ROUTES.put(vehicle, progress);
                 waypoint = nextWaypoint(vehicle, progress);
@@ -419,7 +421,7 @@ public final class McHeliGround {
         while ((waypoint = progress.waypoints.peekFirst()) != null) {
             double dx = waypoint.getX() + .5 - vehicle.posX;
             double dz = waypoint.getZ() + .5 - vehicle.posZ;
-            if (dx * dx + dz * dz > .45) return waypoint;
+            if (dx * dx + dz * dz > .16) return waypoint;
             progress.waypoints.removeFirst();
         }
         return null;

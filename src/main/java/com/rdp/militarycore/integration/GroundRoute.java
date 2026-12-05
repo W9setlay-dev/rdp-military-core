@@ -16,7 +16,8 @@ final class GroundRoute {
 
     private GroundRoute() {}
 
-    static List<BlockPos> find(BlockPos start, BlockPos destination, Predicate<BlockPos> passable) {
+    static List<BlockPos> find(BlockPos start, BlockPos destination, Predicate<BlockPos> passable,
+                               Predicate<BlockPos> reachableFromVehicle) {
         if (start.getY() != destination.getY() || start.distanceSq(destination) > 64 * 64) {
             return Collections.emptyList();
         }
@@ -28,7 +29,8 @@ final class GroundRoute {
             BlockPos current = pending.removeFirst();
             for (EnumFacing side : EnumFacing.HORIZONTALS) {
                 BlockPos next = current.offset(side);
-                if (previous.containsKey(next) || !passable.test(next)) continue;
+                if (previous.containsKey(next) || !passable.test(next)
+                        || current.equals(start) && !reachableFromVehicle.test(next)) continue;
                 previous.put(next, current);
                 if (next.equals(destination)) {
                     List<BlockPos> route = new ArrayList<>();

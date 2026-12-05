@@ -752,6 +752,12 @@ public final class SimulationRuntime {
         return asset != null && asset.status == SimulationData.AssetState.ACTIVE ? asset : null;
     }
 
+    public boolean observedAssetDestruction(WorldServer world, UUID id) {
+        requireServerThread();
+        Entity entity = loadedAssets.get(id);
+        return entity != null && entity.world == world && entity.isDead;
+    }
+
     EntityLiving loadedActor(UUID id) {
         Entity entity = loadedAssets.get(id);
         return entity instanceof EntityLiving && !entity.isDead && activeAsset(entity) != null

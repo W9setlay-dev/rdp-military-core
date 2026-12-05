@@ -16,11 +16,14 @@ public class GroundRouteTest {
         BlockPos destination = new BlockPos(4, 64, 0);
         BlockPos blocked = new BlockPos(2, 64, 0);
         List<BlockPos> route = GroundRoute.find(start, destination, pos ->
-                pos.getX() >= 0 && pos.getX() <= 4 && pos.getZ() >= 0 && pos.getZ() <= 1 && !pos.equals(blocked));
+                pos.getX() >= 0 && pos.getX() <= 4 && pos.getZ() >= 0 && pos.getZ() <= 1 && !pos.equals(blocked),
+                pos -> pos.getZ() != 0);
         assertFalse(route.isEmpty());
+        assertEquals(start.south(), route.get(0));
         assertEquals(destination, route.get(route.size() - 1));
         assertTrue(route.stream().anyMatch(pos -> pos.getZ() == 1));
-        assertTrue(GroundRoute.find(start, destination, pos ->
-                pos.getX() >= 0 && pos.getX() <= 4 && pos.getZ() >= 0 && pos.getZ() <= 1 && pos.getX() != 2).isEmpty());
+        assertTrue(GroundRoute.find(start, destination,
+                pos -> pos.getX() >= 0 && pos.getX() <= 4 && pos.getZ() >= 0 && pos.getZ() <= 1 && pos.getX() != 2,
+                pos -> true).isEmpty());
     }
 }

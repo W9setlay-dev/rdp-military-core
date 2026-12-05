@@ -252,11 +252,12 @@ public final class RegisteredSites {
         if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) return null;
         return runtime.data().getAssets().stream()
                 .filter(asset -> site.id.equals(asset.siteId) && site.owner.equals(asset.owner)
-                        && asset.status == SimulationData.AssetState.ACTIVE
-                        && !runtime.data().eventLauncherReserved("entity/" + asset.id))
+                        && asset.status == SimulationData.AssetState.ACTIVE)
                 .map(asset -> world.getEntityFromUuid(asset.id))
                 .filter(entity -> entity != null && McHeliGround.canStartPatrol(entity, definition, site))
-                .min(java.util.Comparator.comparing(Entity::getUniqueID)).orElse(null);
+                .min(java.util.Comparator.comparing((Entity entity) ->
+                        runtime.data().eventLauncherReserved("entity/" + entity.getUniqueID()))
+                        .thenComparing(Entity::getUniqueID)).orElse(null);
     }
 
     public Entity findAssignedMlrs(WorldServer world, SimulationData.Site site, String variant, BlockPos target)

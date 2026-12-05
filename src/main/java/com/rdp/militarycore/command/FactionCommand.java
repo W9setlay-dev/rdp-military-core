@@ -1393,7 +1393,17 @@ public final class FactionCommand extends CommandBase {
                 send(sender, describeEvent(execution));
                 send(sender, "Owner=" + execution.faction + " dimension=" + execution.dimension
                         + " origin=" + execution.originSite + " contact=" + execution.contactEntity
-                        + " participants=" + execution.receipts);
+                        + " receipts=" + execution.receipts);
+                if (execution.assignedLauncher != null && execution.assignedLauncher.startsWith("entity/")) {
+                    WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(execution.dimension);
+                    UUID participant = UUID.fromString(execution.assignedLauncher.substring("entity/".length()));
+                    Entity asset = world == null ? null : world.getEntityFromUuid(participant);
+                    if (asset == null) send(sender, "Participant " + participant + " unavailable in the loaded simulation");
+                    else send(sender, "Participant " + participant + " position=" + asset.getPosition()
+                            + " type=" + EntityList.getKey(asset) + " alive=" + asset.isEntityAlive()
+                            + (net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")
+                            ? com.rdp.militarycore.integration.McHeliGround.status(asset) : ""));
+                }
                 for (EventExecution.StepReceipt receipt : execution.previousSteps) {
                     send(sender, receipt.step + " " + receipt.outcome + " launcher=" + receipt.assignedLauncher
                             + " receipts=" + receipt.nativeReceipts);

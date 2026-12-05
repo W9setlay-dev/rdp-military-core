@@ -32,6 +32,7 @@ final class LinkedEventRunner {
     static final String RECON_COMPLETED_TAG = "RdpEventReconCompleted";
     private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-events");
     private static final int MAX_PENDING = 128;
+    private static final int CONTACT_RESTORE_TICKS = 100;
     private final Map<UUID, EventExecution> incoming = new LinkedHashMap<>();
     private final Map<UUID, UUID> impacts = new LinkedHashMap<>();
     private Map<String, EventTemplate> templates = Collections.emptyMap();
@@ -219,6 +220,13 @@ final class LinkedEventRunner {
                         ? EventExecution.Phase.CANCELLED : EventExecution.Phase.RECONCILE_NEEDED, "template_changed", now);
                 return;
             }
+            if (waitingForContact(runtime, world, event)) {
+                if (now < event.deadline) continue;
+                close(runtime, event, event.phase == EventExecution.Phase.QUEUED
+                        ? EventExecution.Phase.EXPIRED : EventExecution.Phase.RECONCILE_NEEDED,
+                        "contact_unavailable", now);
+                return;
+            }
             if (!stillAuthorized(runtime, world, event)) {
                 close(runtime, event, event.phase == EventExecution.Phase.QUEUED
                         ? EventExecution.Phase.CANCELLED : EventExecution.Phase.RECONCILE_NEEDED, "authority_changed", now);
@@ -234,7 +242,7 @@ final class LinkedEventRunner {
                 return;
             }
             if (event.phase == EventExecution.Phase.QUEUED && now >= event.dueAt
-                    && data.hasEventDispatchCapacity(event)) {
+                    && data.hasEventDispatchCapacity(event) && hasStageCapacity(active, event, step)) {
                 dispatch(runtime, world, event, template, step, now);
                 if (runtime.isWritePending()) return;
             } else if (step.outcome() == EventTemplate.Outcome.PATROL_RETURN && event.assignedLauncher != null) {
@@ -458,16 +466,24 @@ final class LinkedEventRunner {
         UUID siteId = incident == null ? event.originSite : incident.site;
         SimulationData.Site home = siteId == null ? null : runtime.data().getSite(siteId);
         Entity patrol = home == null ? null : runtime.registeredSites().findPatrolVehicle(world, home, step.action.getVariant());
-        if (patrol == null || home.stock < step.stockCost) {
-            advance(runtime, world, event, template, step, false, "patrol_vehicle_or_stock_unavailable", now);
+        if (patrol == null) {
+            advance(runtime, world, event, template, step, false, "patrol_vehicle_unavailable", now);
             return;
         }
         String assignment = "entity/" + patrol.getUniqueID();
+        if (runtime.data().eventLauncherReserved(assignment)) {
+            advance(runtime, world, event, template, step, false, "patrol_vehicle_reserved", now);
+            return;
+        }
+        if (home.stock < step.stockCost) {
+            advance(runtime, world, event, template, step, false, "patrol_stock_unavailable", now);
+            return;
+        }
         runtime.submit(() -> runtime.data().reserveEventDispatch(event, 1, home.id, step.stockCost, assignment))
                 .whenComplete((fenced, failure) -> {
                     logFailure(event.id, failure);
-                    if (fenced == null || runtime(world) != runtime
-                            || DimensionManager.getWorld(event.dimension) != world) return;
+                    if (fenced == null || !world.getMinecraftServer().isServerRunning()
+                            || runtime(world) != runtime || DimensionManager.getWorld(event.dimension) != world) return;
                     if (now(world) >= fenced.deadline || templates.get(event.template) != template
                             || !hasRequiredPhase(runtime.data(), step) || !stillAuthorized(runtime, world, fenced)
                             || world.getEntityFromUuid(patrol.getUniqueID()) != patrol
@@ -487,7 +503,8 @@ final class LinkedEventRunner {
                 || !net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) return false;
         UUID vehicleId = UUID.fromString(event.assignedLauncher.substring("entity/".length()));
         SimulationData.Asset assignment = runtime.data().getAsset(vehicleId);
-        if (assignment == null || assignment.status == SimulationData.AssetState.RETIRED) {
+        if (assignment == null || assignment.status == SimulationData.AssetState.RETIRED
+                || runtime.observedAssetDestruction(world, vehicleId)) {
             advance(runtime, world, event, template, step, false, "patrol_vehicle_destroyed", now);
             return true;
         }
@@ -563,6 +580,19 @@ final class LinkedEventRunner {
                     && !player.isSpectator() && player.getPosition().distanceSq(destination) < 32D * 32D);
     }
 
+    private static boolean waitingForContact(SimulationRuntime runtime, WorldServer world, EventExecution event) {
+        if (event.originSite == null) return false;
+        SimulationData.Site origin = runtime.data().getSite(event.originSite);
+        if (origin == null || !event.faction.equals(origin.owner) || !runtime.data().canUseSite(origin.id)) return false;
+        Entity contact = world.getEntityFromUuid(event.contactEntity);
+        boolean restoring = world.getMinecraftServer().getTickCounter() < CONTACT_RESTORE_TICKS;
+        if (contact == null) return restoring || !loaded(world, event.contact);
+        SimulationData.Asset saved = runtime.data().getAsset(event.contactEntity);
+        return restoring && saved != null && saved.status != SimulationData.AssetState.RETIRED
+                && contact.isEntityAlive() && origin.bounds.contains(contact.getPosition())
+                && runtime.activeAsset(contact) == null;
+    }
+
     private boolean stillAuthorized(SimulationRuntime runtime, WorldServer world, EventExecution event) {
         if (event.supplySite != null) {
             SimulationData.Site supply = runtime.data().getSite(event.supplySite);
@@ -574,7 +604,7 @@ final class LinkedEventRunner {
                 return false;
             }
             Entity contact = world.getEntityFromUuid(event.contactEntity);
-            if (contact == null) return !loaded(world, event.contact);
+            if (contact == null) return false;
             EventTemplate template = templates.get(event.template);
             return template != null && runtime.registeredSites().matchesEscalationContact(origin, contact)
                     && template.value.equals(runtime.registeredSites().escalationContactType(contact));
@@ -607,6 +637,13 @@ final class LinkedEventRunner {
         } else {
             close(runtime, event, EventExecution.Phase.FAILED, reason, now);
         }
+    }
+
+    private static boolean hasStageCapacity(List<EventExecution> active, EventExecution candidate, EventTemplate.Step step) {
+        return step.maxConcurrent == 0 || active.stream()
+                .filter(other -> other.phase != EventExecution.Phase.QUEUED && other.template.equals(candidate.template)
+                        && other.step.equals(candidate.step) && other.dimension == candidate.dimension)
+                .count() < step.maxConcurrent;
     }
 
     private static boolean hasRequiredPhase(SimulationData data, EventTemplate.Step step) {

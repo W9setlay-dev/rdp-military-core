@@ -97,7 +97,7 @@ final class EventTemplate {
             }
             JsonObject row = element.getAsJsonObject();
             JsonEventScheduler.requireOnlyKeys(row, "id", "action", "stockCost", "ownedHbmPad",
-                    "siteOrigin", "requiredPhase", "onSuccess", "onUnavailable");
+                    "siteOrigin", "requiredPhase", "maxConcurrent", "onSuccess", "onUnavailable");
             String stepId = key(row, "id");
             String actionId = JsonEventScheduler.requiredString(row, "action");
             ScheduledEventDefinition action = actions.get(actionId);
@@ -114,8 +114,14 @@ final class EventTemplate {
             if (requiredPhase != null && !requiredPhase.matches("(harvest|flood):[A-Z][A-Z0-9_]{0,47}")) {
                 throw new IllegalArgumentException("Step " + stepId + " has invalid requiredPhase " + requiredPhase);
             }
-            Step step = new Step(stepId, action, cost, ownedHbmPad, siteOrigin, requiredPhase,
+            int maxConcurrent = row.has("maxConcurrent")
+                    ? JsonEventScheduler.boundedInt(row, "maxConcurrent", 1, 5) : 0;
+            Step step = new Step(stepId, action, cost, ownedHbmPad, siteOrigin, requiredPhase, maxConcurrent,
                     JsonEventScheduler.optionalString(row, "onSuccess"), JsonEventScheduler.optionalString(row, "onUnavailable"));
+            if (trigger.isCombatContact() && action.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
+                throw new IllegalArgumentException("Step " + stepId + " action " + actionId
+                        + " lacks a physical artillery assignment interface");
+            }
             if (action.getSpawnType() == EventSpawnType.SITE_PATROL && !siteOrigin) {
                 throw new IllegalArgumentException("Step " + stepId + " needs siteOrigin for SITE_PATROL");
             }
@@ -192,17 +198,19 @@ final class EventTemplate {
         final boolean ownedHbmPad;
         final boolean siteOrigin;
         final String requiredPhase;
+        final int maxConcurrent;
         final String onSuccess;
         final String onUnavailable;
 
         Step(String id, ScheduledEventDefinition action, int stockCost, boolean ownedHbmPad, boolean siteOrigin,
-             String requiredPhase, String onSuccess, String onUnavailable) {
+             String requiredPhase, int maxConcurrent, String onSuccess, String onUnavailable) {
             this.id = id;
             this.action = action;
             this.stockCost = stockCost;
             this.ownedHbmPad = ownedHbmPad;
             this.siteOrigin = siteOrigin;
             this.requiredPhase = requiredPhase;
+            this.maxConcurrent = maxConcurrent;
             this.onSuccess = onSuccess;
             this.onUnavailable = onUnavailable;
         }
