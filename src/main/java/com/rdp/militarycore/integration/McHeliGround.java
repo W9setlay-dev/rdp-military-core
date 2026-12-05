@@ -58,7 +58,7 @@ public final class McHeliGround {
 
     private McHeliGround() {}
 
-    enum Duty { PARKED, TURRET, FRONTLINE, AIR_PATROL, FPV }
+    enum Duty { PARKED, TURRET, FRONTLINE, AIR_PATROL, FPV, TRANSPORT }
 
     private static MCH_ItemAircraft item(RcSiteConfig.Slot slot) {
         Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(slot.type));
@@ -79,9 +79,12 @@ public final class McHeliGround {
                 || Math.min(info.maxFuel, slot.initialPower) <= McHeliAir.reserve(info.maxFuel))) {
             return "Air patrol requires a supported helicopter with finite fuel above reserve";
         }
-        if (slot.duty == Duty.FRONTLINE && (!(item instanceof MCH_ItemTank)
+        if ((slot.duty == Duty.FRONTLINE || slot.duty == Duty.TRANSPORT) && (!(item instanceof MCH_ItemTank)
                 || !TankControl.class.isAssignableFrom(MCH_EntityTank.class))) {
             return "Frontline movement requires a McHeliCE tank chassis";
+        }
+        if (slot.duty == Duty.TRANSPORT && passengerCapacity(slot.type) == 0) {
+            return "Transport requires a McHeliCE tank chassis with passenger seats: " + slot.type;
         }
         if (slot.duty == Duty.TURRET && (!(info instanceof com.norwood.mcheli.vehicle.MCH_VehicleInfo)
                 || ((com.norwood.mcheli.vehicle.MCH_VehicleInfo) info).isEnableMove)) {
@@ -158,6 +161,12 @@ public final class McHeliGround {
                 && crewId(vehicle, seat).equals(rider.getUniqueID()) && assignment.getBoolean("Crew" + seat);
     }
 
+    static boolean permittedPassengerMount(Entity rider, Entity mount) {
+        MCH_EntityAircraft vehicle = parent(mount);
+        return vehicle instanceof MCH_EntityTank && mount instanceof MCH_EntitySeat
+                && McHeliTransport.permits((MCH_EntityTank) vehicle, (MCH_EntitySeat) mount, rider);
+    }
+
     static boolean permitsCrewDamage(Entity source, Entity target) {
         if (!crew(source)) return false;
         return canEngage((MCH_EntityGunner) source, parent(source.getRidingEntity()), target);
@@ -176,7 +185,7 @@ public final class McHeliGround {
         return asset != null && !SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), asset.owner, player);
     }
 
-    private static SimulationRuntime runtime(Entity vehicle) {
+    static SimulationRuntime runtime(Entity vehicle) {
         if (!(vehicle.world instanceof WorldServer) || FactionCore.INSTANCE == null
                 || !vehicle.world.getMinecraftServer().isCallingFromMinecraftThread()) return null;
         return FactionCore.INSTANCE.getSimulation();
@@ -232,7 +241,7 @@ public final class McHeliGround {
             return;
         }
         int seat = assignment.getInteger("GunnerSeat");
-        boolean pilotDuty = duty == Duty.FRONTLINE || duty == Duty.AIR_PATROL;
+        boolean pilotDuty = duty == Duty.FRONTLINE || duty == Duty.AIR_PATROL || duty == Duty.TRANSPORT;
         if (duty != Duty.AIR_PATROL
                 || McHeliAir.inAirspace((WorldServer) vehicle.world, site, vehicle.getPosition())) {
             if (pilotDuty) commission(vehicle, assignment, 0);
@@ -247,6 +256,10 @@ public final class McHeliGround {
     public static void control(MCH_EntityTank vehicle) {
         if (vehicle.world.isRemote || !ParkedVehicleAccess.mcheliAssigned(vehicle)) return;
         NBTTagCompound assignment = vehicle.getEntityData().getCompoundTag(ASSIGNMENT);
+        if (Duty.TRANSPORT.name().equals(assignment.getString("Duty"))) {
+            McHeliTransport.control(vehicle, assignment, site(vehicle));
+            return;
+        }
         if (!Duty.FRONTLINE.name().equals(assignment.getString("Duty"))) return;
         SimulationData.Site site = site(vehicle);
         if (site == null || vehicle.isDestroyed()) stop(vehicle, assignment, "SITE_UNAVAILABLE");
@@ -256,11 +269,31 @@ public final class McHeliGround {
     }
 
     public static boolean canStartPatrol(Entity entity, String definition, SimulationData.Site home) {
+        return readyGroundVehicle(entity, definition, home, Duty.FRONTLINE);
+    }
+
+    public static boolean canStartTransport(Entity entity, String definition, SimulationData.Site home) {
+        return readyGroundVehicle(entity, definition, home, Duty.TRANSPORT)
+                && ((MCH_EntityTank) entity).isCreatedSeats() && McHeliTransport.readyForReservation((MCH_EntityTank) entity);
+    }
+
+    public static int passengerCapacity(String definition) {
+        Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(definition));
+        MCH_AircraftInfo info = item instanceof MCH_ItemTank ? ((MCH_ItemTank) item).getAircraftInfo() : null;
+        if (info == null) return 0;
+        int capacity = 0;
+        for (int seat = 1; seat < Math.min(info.getNumSeat(), 32); seat++) {
+            if (!info.seatList.get(seat).gunner && !info.seatList.get(seat).switchgunner) capacity++;
+        }
+        return capacity;
+    }
+
+    private static boolean readyGroundVehicle(Entity entity, String definition, SimulationData.Site home, Duty duty) {
         if (!(entity instanceof MCH_EntityTank) || !McHeliVehicleProvider.isVerified()
                 || !ParkedVehicleAccess.mcheliAssigned(entity)) return false;
         MCH_EntityTank tank = (MCH_EntityTank) entity;
         NBTTagCompound assignment = tank.getEntityData().getCompoundTag(ASSIGNMENT);
-        return Duty.FRONTLINE.name().equals(assignment.getString("Duty"))
+        return duty.name().equals(assignment.getString("Duty"))
                 && definition.equals("mcheli:" + tank.getTypeName()) && assignment.hasKey("Post", 4)
                 && assignment.hasKey("Pad", 4) && home.bounds.contains(tank.getPosition())
                 && !tank.isDestroyed() && crew(tank.getRiddenByEntity()) && tank.getFuel() > 1
@@ -359,7 +392,7 @@ public final class McHeliGround {
         }
     }
 
-    private static void drive(MCH_EntityTank vehicle, NBTTagCompound assignment,
+    static void drive(MCH_EntityTank vehicle, NBTTagCompound assignment,
                               SimulationData.Site site, boolean alert) {
         Entity pilot = vehicle.getRiddenByEntity();
         if (pilot instanceof EntityPlayer) {
@@ -448,12 +481,15 @@ public final class McHeliGround {
         return area.contains(min) && area.contains(max)
                 && RegisteredSites.loaded(world, new SiteBounds(vehicle.dimension, min, max))
                 && world.getBlockState(ahead.down()).isSideSolid(world, ahead.down(), EnumFacing.UP)
-                && world.getCollisionBoxes(vehicle, next).isEmpty() && !world.containsAnyLiquid(next)
-                && world.getEntitiesWithinAABB(EntityLivingBase.class, next,
-                        candidate -> candidate != null && !vehicle.isMountedEntity(candidate)).isEmpty();
+                && !world.containsAnyLiquid(next)
+                && (Duty.TRANSPORT.name().equals(vehicle.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty"))
+                        ? McHeliTransport.clearOfCollisions(world, vehicle, next)
+                        : world.getCollisionBoxes(vehicle, next).isEmpty()
+                        && world.getEntitiesWithinAABB(EntityLivingBase.class, next,
+                                candidate -> candidate != null && !vehicle.isMountedEntity(candidate)).isEmpty());
     }
 
-    private static void stop(MCH_EntityAircraft vehicle, NBTTagCompound assignment, String reason) {
+    static void stop(MCH_EntityAircraft vehicle, NBTTagCompound assignment, String reason) {
         if (!(vehicle.getRiddenByEntity() instanceof EntityPlayer)) {
             vehicle.throttleUp = false;
             vehicle.throttleDown = false;
@@ -519,6 +555,7 @@ public final class McHeliGround {
                         : aircraft.getRiddenByEntity().getUniqueID())
                 + " gunner=" + (gunner == null ? "-" : gunner.getUniqueID())
                 + " rounds=" + (finiteGun(weapon) ? weapon.getAmmo() + weapon.getRestAllAmmoNum() : 0)
+                + (Duty.TRANSPORT.name().equals(assignment.getString("Duty")) ? McHeliTransport.status(aircraft, assignment) : "")
                 + McHeliFpvCombat.status(aircraft);
     }
 }

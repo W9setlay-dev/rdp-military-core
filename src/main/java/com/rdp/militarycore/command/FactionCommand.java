@@ -1394,6 +1394,7 @@ public final class FactionCommand extends CommandBase {
                 send(sender, "Owner=" + execution.faction + " dimension=" + execution.dimension
                         + " origin=" + execution.originSite + " contact=" + execution.contactEntity
                         + " receipts=" + execution.receipts);
+                describeGroundTransport(sender, execution.transport);
                 if (execution.assignedLauncher != null && execution.assignedLauncher.startsWith("entity/")) {
                     WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(execution.dimension);
                     UUID participant = UUID.fromString(execution.assignedLauncher.substring("entity/".length()));
@@ -1407,6 +1408,7 @@ public final class FactionCommand extends CommandBase {
                 for (EventExecution.StepReceipt receipt : execution.previousSteps) {
                     send(sender, receipt.step + " " + receipt.outcome + " launcher=" + receipt.assignedLauncher
                             + " receipts=" + receipt.nativeReceipts);
+                    describeGroundTransport(sender, receipt.transport);
                 }
                 return;
             }
@@ -1416,6 +1418,12 @@ public final class FactionCommand extends CommandBase {
         throw new WrongUsageException("/faction escalation <capabilities|site <uuid>|network <uuid>|"
                 + "bind-mobile <faction> <vehicle-uuid> <coverage-blocks>|"
                 + "explain <uuid>|mission <uuid>|run <scenario> <defender-uuid> <contact-uuid>>");
+    }
+
+    private static void describeGroundTransport(ICommandSender sender,
+                                                com.rdp.militarycore.simulation.TransportAssignment manifest) {
+        if (manifest != null) send(sender, "Squad=" + manifest.squad + " pilot=" + manifest.pilot
+                + " assignedPassengerSeats=" + manifest.seats + " leftAtPickup=" + manifest.waiting);
     }
 
     private static String describeEvent(EventExecution execution) {

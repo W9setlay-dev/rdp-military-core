@@ -3,6 +3,8 @@ package com.rdp.militarycore.event;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.integration.HbmMissileDefense;
 import com.rdp.militarycore.integration.McHeliGround;
+import com.rdp.militarycore.integration.McHeliTransport;
+import com.rdp.militarycore.integration.RegisteredSites;
 import com.rdp.militarycore.integration.WarTechProvider;
 import com.rdp.militarycore.simulation.EventExecution;
 import com.rdp.militarycore.simulation.MissionContract;
@@ -10,6 +12,7 @@ import net.minecraftforge.common.DimensionManager;
 import com.rdp.militarycore.simulation.PlayerIncident;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
+import com.rdp.militarycore.simulation.TransportAssignment;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.math.BlockPos;
@@ -245,8 +248,9 @@ final class LinkedEventRunner {
                     && data.hasEventDispatchCapacity(event) && hasStageCapacity(active, event, step)) {
                 dispatch(runtime, world, event, template, step, now);
                 if (runtime.isWritePending()) return;
-            } else if (step.outcome() == EventTemplate.Outcome.PATROL_RETURN && event.assignedLauncher != null) {
-                if (observePatrol(runtime, world, event, template, step, now)) return;
+            } else if ((step.outcome() == EventTemplate.Outcome.PATROL_RETURN
+                    || step.outcome() == EventTemplate.Outcome.TRANSPORT_RETURN) && event.assignedLauncher != null) {
+                if (observeGround(runtime, world, event, template, step, now)) return;
             } else if (step.outcome() == EventTemplate.Outcome.IMPACT) {
                 for (int index = 0; index < event.expectedReceipts; index++) {
                     UUID entity = event.nativeId(index);
@@ -333,8 +337,8 @@ final class LinkedEventRunner {
             return;
         }
         ScheduledEventDefinition action = step.action;
-        if (action.getSpawnType() == EventSpawnType.SITE_PATROL) {
-            dispatchPatrol(runtime, world, event, template, step, now);
+        if (action.getSpawnType() == EventSpawnType.SITE_PATROL || action.getSpawnType() == EventSpawnType.SITE_TRANSPORT) {
+            dispatchGround(runtime, world, event, template, step, now);
             return;
         }
         boolean hbm = action.getSpawnType() == EventSpawnType.HBM_MISSILE;
@@ -460,44 +464,64 @@ final class LinkedEventRunner {
         });
     }
 
-    private void dispatchPatrol(SimulationRuntime runtime, WorldServer world, EventExecution event,
+    private void dispatchGround(SimulationRuntime runtime, WorldServer world, EventExecution event,
                                 EventTemplate template, EventTemplate.Step step, long now) {
+        boolean transport = step.action.getSpawnType() == EventSpawnType.SITE_TRANSPORT;
+        String kind = transport ? "transport" : "patrol";
         PlayerIncident incident = event.player == null ? null : runtime.data().getPlayerIncident(event.source);
         UUID siteId = incident == null ? event.originSite : incident.site;
         SimulationData.Site home = siteId == null ? null : runtime.data().getSite(siteId);
-        Entity patrol = home == null ? null : runtime.registeredSites().findPatrolVehicle(world, home, step.action.getVariant());
-        if (patrol == null) {
-            advance(runtime, world, event, template, step, false, "patrol_vehicle_unavailable", now);
+        Entity vehicle = home == null ? null : runtime.registeredSites().findGroundVehicle(world, home,
+                step.action.getVariant(), transport);
+        if (vehicle == null) {
+            advance(runtime, world, event, template, step, false, kind + "_vehicle_unavailable", now);
             return;
         }
-        String assignment = "entity/" + patrol.getUniqueID();
+        String assignment = "entity/" + vehicle.getUniqueID();
         if (runtime.data().eventLauncherReserved(assignment)) {
-            advance(runtime, world, event, template, step, false, "patrol_vehicle_reserved", now);
+            advance(runtime, world, event, template, step, false, kind + "_vehicle_reserved", now);
             return;
         }
         if (home.stock < step.stockCost) {
-            advance(runtime, world, event, template, step, false, "patrol_stock_unavailable", now);
+            advance(runtime, world, event, template, step, false, kind + "_stock_unavailable", now);
             return;
         }
-        runtime.submit(() -> runtime.data().reserveEventDispatch(event, 1, home.id, step.stockCost, assignment))
+        TransportAssignment manifest;
+        if (transport) {
+            UUID squad = RegisteredSites.siteSquadId(home.id, step.squad);
+            if (!runtime.data().canReserveGroundTransport(squad, home.id)) {
+                advance(runtime, world, event, template, step, false, "transport_squad_unavailable", now);
+                return;
+            }
+            manifest = McHeliTransport.plan(vehicle, runtime.data().getSquad(squad), step.minimumPassengers, runtime, home);
+            if (manifest == null) {
+                advance(runtime, world, event, template, step, false, "transport_pickup_capacity_unavailable", now);
+                return;
+            }
+        } else {
+            manifest = null;
+        }
+        runtime.submit(() -> runtime.data().reserveEventDispatch(event, 1, home.id, step.stockCost, assignment, manifest))
                 .whenComplete((fenced, failure) -> {
                     logFailure(event.id, failure);
                     if (fenced == null || !world.getMinecraftServer().isServerRunning()
                             || runtime(world) != runtime || DimensionManager.getWorld(event.dimension) != world) return;
                     if (now(world) >= fenced.deadline || templates.get(event.template) != template
                             || !hasRequiredPhase(runtime.data(), step) || !stillAuthorized(runtime, world, fenced)
-                            || world.getEntityFromUuid(patrol.getUniqueID()) != patrol
-                            || !McHeliGround.canStartPatrol(patrol, step.action.getVariant(), home)) {
+                            || world.getEntityFromUuid(vehicle.getUniqueID()) != vehicle
+                            || !(transport ? McHeliGround.canStartTransport(vehicle, step.action.getVariant(), home)
+                            : McHeliGround.canStartPatrol(vehicle, step.action.getVariant(), home))) {
                         runtime.submit(() -> runtime.data().cancelUndispatchedEvent(fenced, now(world)))
                                 .whenComplete((changed, problem) -> logFailure(event.id, problem));
                         return;
                     }
-                    McHeliGround.startPatrol(patrol, fenced.id);
+                    if (transport) McHeliTransport.start(vehicle, fenced);
+                    else McHeliGround.startPatrol(vehicle, fenced.id);
                     update(runtime, fenced, fenced.observe());
                 });
     }
 
-    private boolean observePatrol(SimulationRuntime runtime, WorldServer world, EventExecution event,
+    private boolean observeGround(SimulationRuntime runtime, WorldServer world, EventExecution event,
                                   EventTemplate template, EventTemplate.Step step, long now) {
         if (!event.assignedLauncher.startsWith("entity/")
                 || !net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) return false;
@@ -505,11 +529,13 @@ final class LinkedEventRunner {
         SimulationData.Asset assignment = runtime.data().getAsset(vehicleId);
         if (assignment == null || assignment.status == SimulationData.AssetState.RETIRED
                 || runtime.observedAssetDestruction(world, vehicleId)) {
-            advance(runtime, world, event, template, step, false, "patrol_vehicle_destroyed", now);
+            advance(runtime, world, event, template, step, false,
+                    event.transport == null ? "patrol_vehicle_destroyed" : "transport_vehicle_destroyed", now);
             return true;
         }
         Entity vehicle = world.getEntityFromUuid(vehicleId);
-        String result = vehicle == null ? "" : McHeliGround.patrolResult(vehicle, event.id);
+        String result = vehicle == null ? "" : event.transport == null
+                ? McHeliGround.patrolResult(vehicle, event.id) : McHeliTransport.result(vehicle, event.id);
         if (result.isEmpty()) return false;
         if ("returned".equals(result)) update(runtime, event, event.acceptReceipt(event.nativeId(0)));
         else advance(runtime, world, event, template, step, false, result, now);

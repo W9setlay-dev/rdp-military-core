@@ -19,13 +19,14 @@ public final class FactionActorRecord {
     public final List<Observation> history;
     public final RoutineSchedule schedule;
     public final ActorLoss loss;
+    public final boolean siteSquadInitialized;
 
     public FactionActorRecord(UUID entity, SpawnProvenance provenance, int dimension) {
-        this(entity, provenance, Collections.singletonList(new Observation(AssetState.ACTIVE, dimension)), null, null);
+        this(entity, provenance, Collections.singletonList(new Observation(AssetState.ACTIVE, dimension)), null, null, false);
     }
 
     private FactionActorRecord(UUID entity, SpawnProvenance provenance, List<Observation> history,
-                               RoutineSchedule schedule, ActorLoss loss) {
+                               RoutineSchedule schedule, ActorLoss loss, boolean siteSquadInitialized) {
         this.entity = Objects.requireNonNull(entity);
         this.provenance = Objects.requireNonNull(provenance);
         this.history = Collections.unmodifiableList(history);
@@ -34,6 +35,7 @@ public final class FactionActorRecord {
             throw new IllegalArgumentException("Loss evidence requires a retired actor");
         }
         this.loss = loss;
+        this.siteSquadInitialized = siteSquadInitialized;
     }
 
     public FactionActorRecord observe(AssetState state, int dimension) {
@@ -44,11 +46,15 @@ public final class FactionActorRecord {
         List<Observation> updated = new ArrayList<>(history);
         if (updated.size() == HISTORY_LIMIT) updated.remove(0);
         updated.add(new Observation(state, dimension));
-        return new FactionActorRecord(entity, provenance, updated, schedule, loss);
+        return new FactionActorRecord(entity, provenance, updated, schedule, loss, siteSquadInitialized);
     }
 
     public FactionActorRecord withSchedule(RoutineSchedule next) {
-        return new FactionActorRecord(entity, provenance, history, next, loss);
+        return new FactionActorRecord(entity, provenance, history, next, loss, siteSquadInitialized);
+    }
+
+    public FactionActorRecord withSiteSquadInitialized() {
+        return siteSquadInitialized ? this : new FactionActorRecord(entity, provenance, history, schedule, loss, true);
     }
 
     public boolean agreesWith(AssetState state, int dimension) {
@@ -70,6 +76,7 @@ public final class FactionActorRecord {
         tag.setTag("History", rows);
         if (schedule != null) tag.setTag("Routine", schedule.write());
         if (loss != null) tag.setTag("Loss", loss.write());
+        if (siteSquadInitialized) tag.setBoolean("SiteSquadInitialized", true);
         return tag;
     }
 
@@ -96,7 +103,8 @@ public final class FactionActorRecord {
         return new FactionActorRecord(tag.getUniqueId("Entity"),
                 SpawnProvenance.read(tag.getCompoundTag("Provenance")), history, tag.hasKey("Routine")
                 ? RoutineSchedule.read(tag.getCompoundTag("Routine")) : null,
-                tag.hasKey("Loss") ? ActorLoss.read(tag.getCompoundTag("Loss")) : null);
+                tag.hasKey("Loss") ? ActorLoss.read(tag.getCompoundTag("Loss")) : null,
+                tag.getBoolean("SiteSquadInitialized"));
     }
 
     public static final class Observation {

@@ -139,6 +139,10 @@ public final class JsonEventScheduler {
     }
 
     public Configuration readConfiguration() throws IOException {
+        return readConfiguration(false);
+    }
+
+    public Configuration readConfiguration(boolean validateNative) throws IOException {
         if (!eventsDirectory.isDirectory()) {
             throw new IOException("Event configuration directory does not exist: " + eventsDirectory);
         }
@@ -151,6 +155,7 @@ public final class JsonEventScheduler {
         Map<String, ScheduledEventDefinition> loaded = new LinkedHashMap<>();
         Map<String, String> actionRevisions = new LinkedHashMap<>();
         Map<String, JsonObject> linkedRoots = new LinkedHashMap<>();
+        Map<String, Integer> transportCapacities = new HashMap<>();
         for (File file : files) {
             try {
                 JsonObject root = StrictJson.parseObject(StrictJson.readBytes(file.toPath()), file.getName());
@@ -163,6 +168,10 @@ public final class JsonEventScheduler {
                 ScheduledEventDefinition definition = version != null && version.isJsonPrimitive()
                         && "2".equals(version.getAsString())
                         ? LegacyEventMigration.restore(root) : parseDefinition(root);
+                if (validateNative && definition.getSpawnType() == EventSpawnType.SITE_TRANSPORT) {
+                    Integer capacity = validateTransportDefinition(file, definition);
+                    if (capacity != null) transportCapacities.put(definition.getId(), capacity);
+                }
                 if (loaded.put(definition.getId(), definition) != null) {
                     throw new IllegalArgumentException("Duplicate event id: " + definition.getId());
                 }
@@ -176,6 +185,13 @@ public final class JsonEventScheduler {
         for (Map.Entry<String, JsonObject> entry : linkedRoots.entrySet()) {
             try {
                 EventTemplate template = EventTemplate.parse(entry.getValue(), loaded, actionRevisions);
+                for (EventTemplate.Step step : template.steps.values()) {
+                    Integer capacity = transportCapacities.get(step.action.getId());
+                    if (capacity != null && step.minimumPassengers > capacity) {
+                        throw new IllegalArgumentException("Step " + step.id + " minimumPassengers="
+                                + step.minimumPassengers + " exceeds " + step.action.getVariant() + " seat capacity " + capacity);
+                    }
+                }
                 if (loaded.containsKey(template.id) || templates.put(template.id, template) != null) {
                     throw new IllegalArgumentException("Duplicate event id: " + template.id);
                 }
@@ -189,6 +205,20 @@ public final class JsonEventScheduler {
             throw new IOException("Invalid event template triggers: " + invalid.getMessage(), invalid);
         }
         return new Configuration(loaded, templates);
+    }
+
+    private static Integer validateTransportDefinition(File file, ScheduledEventDefinition definition) {
+        if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")
+                || !com.rdp.militarycore.integration.McHeliVehicleProvider.isVerified()) {
+            LOGGER.warn("Event definition {}: variant={} needs the optional verified McHeliCE transport provider",
+                    file.getName(), definition.getVariant());
+            return null;
+        }
+        int capacity = com.rdp.militarycore.integration.McHeliGround.passengerCapacity(definition.getVariant());
+        if (capacity == 0) {
+            throw new IllegalArgumentException("variant has no compatible McHeliCE passenger seats: " + definition.getVariant());
+        }
+        return capacity;
     }
 
     public synchronized void publish(Configuration configuration) {
@@ -892,9 +922,10 @@ public final class JsonEventScheduler {
                 : enumValue(ScheduledEventDefinition.SpawnOriginMode.class, spawnOriginModeValue,
                         "spawnOriginMode");
 
-        if (spawnType == EventSpawnType.SITE_PATROL && (enabled || escalationTrigger != null
+        if ((spawnType == EventSpawnType.SITE_PATROL || spawnType == EventSpawnType.SITE_TRANSPORT)
+                && (enabled || escalationTrigger != null
                 || variant == null || !variant.matches("mcheli:[a-z0-9_./-]+"))) {
-            throw new IllegalArgumentException("SITE_PATROL is a linked-only action with a McHeliCE variant: " + variant);
+            throw new IllegalArgumentException(spawnType + " is a linked-only action with a McHeliCE variant: " + variant);
         }
         if (spawnType == EventSpawnType.WARTECH_ARTILLERY) {
             if (!"GREG".equals(module) && !"HENRY".equals(module)) {

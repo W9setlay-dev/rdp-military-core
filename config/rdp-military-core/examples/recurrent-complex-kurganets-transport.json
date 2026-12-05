@@ -1,0 +1,27 @@
+{
+  "id": "transportroad",
+  "facility": "rpuc_forward_base",
+  "faction": "rdp:rduc",
+  "dimensions": [
+    0
+  ],
+  "manual": true,
+  "natural": false,
+  "techguns": [
+    {"id": "fixture_rider_0", "role": "guard", "type": "techguns:armysoldier", "offset": [11, 1, 3], "facing": "south"},
+    {"id": "fixture_rider_1", "role": "guard", "type": "techguns:armysoldier", "offset": [12, 1, 3], "facing": "south"},
+    {"id": "fixture_rider_2", "role": "guard", "type": "techguns:armysoldier", "offset": [11, 1, 4], "facing": "south"},
+    {"id": "fixture_rider_3", "role": "guard", "type": "techguns:armysoldier", "offset": [12, 1, 4], "facing": "south"},
+    {"id": "fixture_rider_4", "role": "guard", "type": "techguns:armysoldier", "offset": [11, 1, 5], "facing": "south"},
+    {"id": "fixture_rider_5", "role": "guard", "type": "techguns:armysoldier", "offset": [12, 1, 5], "facing": "south"},
+    {"id": "fixture_rider_6", "role": "guard", "type": "techguns:armysoldier", "offset": [11, 1, 6], "facing": "south"},
+    {"id": "fixture_rider_7", "role": "guard", "type": "techguns:armysoldier", "offset": [12, 1, 6], "facing": "south"},
+    {"id": "fixture_rider_8", "role": "guard", "type": "techguns:armysoldier", "offset": [11, 1, 7], "facing": "south"}
+  ],
+  "squads": [
+    {"id": "rduc_pickup", "members": ["fixture_rider_0", "fixture_rider_1", "fixture_rider_2", "fixture_rider_3", "fixture_rider_4", "fixture_rider_5", "fixture_rider_6", "fixture_rider_7", "fixture_rider_8"]}
+  ],
+  "mcheli": [
+    {"id": "fixture_carrier", "type": "mcheli:kurganets25", "duty": "TRANSPORT", "offset": [6, 1, 4], "frontline": [6, 1, 12], "facing": "south", "fuel": 240}
+  ]
+}

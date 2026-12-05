@@ -248,16 +248,21 @@ public final class RegisteredSites {
         return deployment.fireAssignedArtillery(world, faction, variant, target, requiredSite);
     }
 
-    public Entity findPatrolVehicle(WorldServer world, SimulationData.Site site, String definition) {
+    public Entity findGroundVehicle(WorldServer world, SimulationData.Site site, String definition, boolean transport) {
         if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) return null;
         return runtime.data().getAssets().stream()
                 .filter(asset -> site.id.equals(asset.siteId) && site.owner.equals(asset.owner)
                         && asset.status == SimulationData.AssetState.ACTIVE)
                 .map(asset -> world.getEntityFromUuid(asset.id))
-                .filter(entity -> entity != null && McHeliGround.canStartPatrol(entity, definition, site))
+                .filter(entity -> entity != null && (transport ? McHeliGround.canStartTransport(entity, definition, site)
+                        : McHeliGround.canStartPatrol(entity, definition, site)))
                 .min(java.util.Comparator.comparing((Entity entity) ->
                         runtime.data().eventLauncherReserved("entity/" + entity.getUniqueID()))
                         .thenComparing(Entity::getUniqueID)).orElse(null);
+    }
+
+    public static UUID siteSquadId(UUID site, String squad) {
+        return uuid("rc-squad:" + site + ":" + squad);
     }
 
     public Entity findAssignedMlrs(WorldServer world, SimulationData.Site site, String variant, BlockPos target)
@@ -1039,7 +1044,8 @@ public final class RegisteredSites {
             Entity ground = McHeliGround.mountedVehicle(mount);
             if (ground != null && ParkedVehicleAccess.mcheliAssigned(ground)) {
                 if (!(rider instanceof EntityPlayer ? McHeliGround.mayUse(ground, (EntityPlayer) rider)
-                        : McHeliGround.permittedCrewMount(rider, mount))) event.setCanceled(true);
+                        : McHeliGround.permittedCrewMount(rider, mount)
+                        || McHeliGround.permittedPassengerMount(rider, mount))) event.setCanceled(true);
                 return;
             }
         }

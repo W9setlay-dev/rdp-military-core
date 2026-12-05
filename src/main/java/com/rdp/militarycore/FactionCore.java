@@ -264,7 +264,7 @@ public final class FactionCore {
 
     public void applyConfiguration(ConfigSnapshot snapshot, V3Profile profile, AiDirectorConfig ai,
                                    boolean publish) throws IOException {
-        JsonEventScheduler.Configuration events = eventScheduler == null ? null : eventScheduler.readConfiguration();
+        JsonEventScheduler.Configuration events = eventScheduler == null ? null : eventScheduler.readConfiguration(true);
         simulation.registeredSites().configure(snapshot, ai,
                 profile == null ? V3Profile.SiteSettings.DEFAULTS : profile.sites, publish);
         if (publish) {

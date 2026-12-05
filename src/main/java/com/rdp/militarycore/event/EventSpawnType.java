@@ -10,5 +10,6 @@ public enum EventSpawnType {
     WARTECH_UAV,
     WARTECH_AIR_DEFENSE_NETWORK,
     HBM_MISSILE,
-    SITE_PATROL
+    SITE_PATROL,
+    SITE_TRANSPORT
 }

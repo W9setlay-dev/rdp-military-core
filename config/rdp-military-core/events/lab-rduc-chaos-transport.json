@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 3,
+  "id": "lab-rduc-chaos-transport",
+  "enabled": false,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "FACTION_CONTACT",
+  "value": "rdp:chaos_insurgency",
+  "timeoutTicks": 2400,
+  "cooldownTicks": 1200,
+  "steps": [
+    {
+      "id": "move-pickup-squad",
+      "action": "lab-rduc-kurganets-transport-action",
+      "siteOrigin": true,
+      "squad": "rduc_pickup",
+      "minimumPassengers": 1,
+      "maxConcurrent": 1
+    }
+  ]
+}

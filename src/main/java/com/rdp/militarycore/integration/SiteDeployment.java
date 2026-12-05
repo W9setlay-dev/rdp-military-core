@@ -27,7 +27,6 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 /** Spawns finite, explicitly enrolled entities from a committed site placement. */
@@ -101,6 +100,11 @@ final class SiteDeployment {
         if (existing != null && existing.owner != null) {
             if (!site.id.equals(existing.siteId) || !site.owner.equals(existing.owner)) return false;
             if (slot.vehicle && entity != null) liveVehicles.put(id, entity);
+            if (!slot.vehicle && existing.status == SimulationData.AssetState.ACTIVE && data.getActor(id) != null
+                    && !data.getActor(id).siteSquadInitialized && data.getActorSquad(id) == null
+                    && entity != null && runtime.activeAsset(entity) != null) {
+                assignSquad(mapping, site, slot, id);
+            }
             return slot.vehicle || data.getActor(id) != null;
         }
         RoutineSchedule schedule = null;
@@ -251,36 +255,39 @@ final class SiteDeployment {
 
     private void enrollRosterActor(Entity entity, RcSiteConfig.Site mapping, SimulationData.Site site,
                                    RcSiteConfig.Slot slot, UUID actorId, RoutineSchedule schedule) {
-        CompletableFuture<UUID> enrollment = runtime.enrollRosterActor(
-                entity, site.id, site.owner, slot.role, actorId, CONFIG_OPERATOR, schedule);
+        runtime.enrollRosterActor(entity, site.id, site.owner, slot.role, actorId, CONFIG_OPERATOR, schedule)
+                .whenComplete((ignored, failure) -> {
+                    if (failure != null) {
+                        LOG.error("Failed to enroll RC actor {} at site {}", actorId, site.id, failure);
+                    } else {
+                        assignSquad(mapping, site, slot, actorId);
+                    }
+                });
+    }
+
+    private void assignSquad(RcSiteConfig.Site mapping, SimulationData.Site site, RcSiteConfig.Slot slot, UUID actorId) {
         for (RcSiteConfig.Squad squad : mapping.squads) {
             if (!squad.members.contains(slot.id)) continue;
-            UUID squadId = RegisteredSites.uuid("rc-squad:" + site.id + ":" + squad.id);
-            enrollment = enrollment.thenCompose(ignored -> {
-                SquadRecord current = runtime.data().getActorSquad(actorId);
-                if (current != null) {
-                    if (!current.id.equals(squadId)) {
-                        LOG.error("Configured RC squad {} conflicts with existing squad {} for actor {}",
-                                squadId, current.id, actorId);
-                    }
-                    return CompletableFuture.completedFuture(actorId);
+            UUID squadId = RegisteredSites.siteSquadId(site.id, squad.id);
+            SquadRecord current = runtime.data().getActorSquad(actorId);
+            if (current != null) {
+                if (!current.id.equals(squadId)) {
+                    LOG.error("Configured RC squad {} conflicts with existing squad {} for actor {}",
+                            squadId, current.id, actorId);
                 }
-                return runtime.submit(() -> {
-                    SimulationData data = runtime.data();
-                    data.createSquad(squadId, site.id);
-                    if (data.setSquadMember(squadId, actorId, true)) {
-                        LOG.info("Assigned RC actor {} to squad {} at site {}", actorId, squad.id, site.id);
-                    }
-                    return actorId;
-                });
-            });
-        }
-        enrollment.whenComplete((ignored, failure) -> {
-            if (failure != null) {
-                LOG.error("Failed to enroll RC actor {} into its configured squad at site {}",
-                        actorId, site.id, failure);
+            } else if (!runtime.data().groundTransportReserved(squadId)) {
+                runtime.submit(() -> runtime.data().enrollSiteSquadMember(squadId, site.id, actorId))
+                        .whenComplete((joined, failure) -> {
+                            if (failure != null) {
+                                LOG.error("Failed to enroll RC actor {} into its configured squad at site {}",
+                                        actorId, site.id, failure);
+                            } else if (Boolean.TRUE.equals(joined)) {
+                                LOG.info("Assigned RC actor {} to squad {} at site {}", actorId, squad.id, site.id);
+                            }
+                        });
             }
-        });
+            return;
+        }
     }
 
     void reconcile(WorldServer world) {

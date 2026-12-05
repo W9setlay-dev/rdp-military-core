@@ -22,7 +22,7 @@ final class EventTemplate {
             return this == FACTION_CONTACT || this == HOSTILE_THREAT;
         }
     }
-    enum Outcome { IMPACT, DEPLOYED, RECON_ARRIVAL, PATROL_RETURN }
+    enum Outcome { IMPACT, DEPLOYED, RECON_ARRIVAL, PATROL_RETURN, TRANSPORT_RETURN }
 
     final String id;
     final String revision;
@@ -97,7 +97,7 @@ final class EventTemplate {
             }
             JsonObject row = element.getAsJsonObject();
             JsonEventScheduler.requireOnlyKeys(row, "id", "action", "stockCost", "ownedHbmPad",
-                    "siteOrigin", "requiredPhase", "maxConcurrent", "onSuccess", "onUnavailable");
+                    "siteOrigin", "requiredPhase", "maxConcurrent", "squad", "minimumPassengers", "onSuccess", "onUnavailable");
             String stepId = key(row, "id");
             String actionId = JsonEventScheduler.requiredString(row, "action");
             ScheduledEventDefinition action = actions.get(actionId);
@@ -116,18 +116,29 @@ final class EventTemplate {
             }
             int maxConcurrent = row.has("maxConcurrent")
                     ? JsonEventScheduler.boundedInt(row, "maxConcurrent", 1, 5) : 0;
-            Step step = new Step(stepId, action, cost, ownedHbmPad, siteOrigin, requiredPhase, maxConcurrent,
+            boolean transport = action.getSpawnType() == EventSpawnType.SITE_TRANSPORT;
+            String squad = JsonEventScheduler.optionalString(row, "squad");
+            if (transport != (squad != null) || squad != null && !squad.matches("[a-z][a-z0-9_]{0,31}")
+                    || !transport && row.has("minimumPassengers")) {
+                throw new IllegalArgumentException("Step " + stepId + " requires a site squad for SITE_TRANSPORT; squad=" + squad);
+            }
+            int minimumPassengers = row.has("minimumPassengers") ? JsonEventScheduler.boundedInt(row,
+                    "minimumPassengers", 1, com.rdp.militarycore.ai.squad.SquadRecord.MAX_MEMBERS - 1) : 1;
+            Step step = new Step(stepId, action, cost, ownedHbmPad, siteOrigin, requiredPhase, maxConcurrent, squad, minimumPassengers,
                     JsonEventScheduler.optionalString(row, "onSuccess"), JsonEventScheduler.optionalString(row, "onUnavailable"));
             if (trigger.isCombatContact() && action.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
                 throw new IllegalArgumentException("Step " + stepId + " action " + actionId
                         + " lacks a physical artillery assignment interface");
             }
-            if (action.getSpawnType() == EventSpawnType.SITE_PATROL && !siteOrigin) {
-                throw new IllegalArgumentException("Step " + stepId + " needs siteOrigin for SITE_PATROL");
+            if ((step.outcome() == Outcome.PATROL_RETURN || transport) && !siteOrigin) {
+                throw new IllegalArgumentException("Step " + stepId + " needs siteOrigin for " + action.getSpawnType());
+            }
+            if (transport && !trigger.isCombatContact() && trigger != Trigger.PLAYER_INCIDENT) {
+                throw new IllegalArgumentException("Step " + stepId + " requires a trigger with a responding site for SITE_TRANSPORT");
             }
             if (siteOrigin && !ownedHbmPad && step.outcome() != Outcome.RECON_ARRIVAL
-                    && step.outcome() != Outcome.PATROL_RETURN) {
-                throw new IllegalArgumentException("siteOrigin requires a site patrol, owned HBM pad or WarTech UAV");
+                    && step.outcome() != Outcome.PATROL_RETURN && !transport) {
+                throw new IllegalArgumentException("siteOrigin requires a site ground mission, owned HBM pad or WarTech UAV");
             }
             if (steps.put(stepId, step) != null) throw new IllegalArgumentException("Duplicate step " + stepId);
             revision.append('\n').append(actionRevisions.get(actionId));
@@ -199,11 +210,13 @@ final class EventTemplate {
         final boolean siteOrigin;
         final String requiredPhase;
         final int maxConcurrent;
+        final String squad;
+        final int minimumPassengers;
         final String onSuccess;
         final String onUnavailable;
 
         Step(String id, ScheduledEventDefinition action, int stockCost, boolean ownedHbmPad, boolean siteOrigin,
-             String requiredPhase, int maxConcurrent, String onSuccess, String onUnavailable) {
+             String requiredPhase, int maxConcurrent, String squad, int minimumPassengers, String onSuccess, String onUnavailable) {
             this.id = id;
             this.action = action;
             this.stockCost = stockCost;
@@ -211,6 +224,8 @@ final class EventTemplate {
             this.siteOrigin = siteOrigin;
             this.requiredPhase = requiredPhase;
             this.maxConcurrent = maxConcurrent;
+            this.squad = squad;
+            this.minimumPassengers = minimumPassengers;
             this.onSuccess = onSuccess;
             this.onUnavailable = onUnavailable;
         }
@@ -219,6 +234,8 @@ final class EventTemplate {
             switch (action.getSpawnType()) {
                 case SITE_PATROL:
                     return Outcome.PATROL_RETURN;
+                case SITE_TRANSPORT:
+                    return Outcome.TRANSPORT_RETURN;
                 case HBM_MISSILE:
                 case WARTECH_CRUISE_MISSILE:
                 case WARTECH_ISKANDER_MISSILE:

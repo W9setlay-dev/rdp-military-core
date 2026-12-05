@@ -137,6 +137,72 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void siteRosterEnrollsTheFirstMemberInOneAcknowledgedSnapshot() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        data.enrollActor(player, site, 0, "techguns:armysoldier", data.getSite(site).owner, "guard",
+                provenance(UUID.randomUUID(), "techguns.entities.npcs.ArmySoldier"));
+        UUID squad = UUID.randomUUID();
+        java.util.Queue<Runnable> writer = new java.util.ArrayDeque<>();
+        java.util.Queue<Runnable> server = new java.util.ArrayDeque<>();
+        java.util.concurrent.CompletableFuture<Boolean> joined = data.submit(
+                () -> data.enrollSiteSquadMember(squad, site, player), writer::add, server::add);
+        assertNull(data.getSquad(squad));
+        writer.remove().run();
+        assertEquals(squad, open().getActorSquad(player).id);
+        server.remove().run();
+        assertTrue(joined.get());
+        assertFalse(data.enrollSiteSquadMember(squad, site, player));
+        assertTrue(data.setSquadMember(squad, player, false));
+        SimulationData restored = open();
+        assertFalse(restored.enrollSiteSquadMember(squad, site, player));
+        assertNull(restored.getActorSquad(player));
+    }
+
+    @Test
+    public void transportKeepsItsManifestAndSquadLeaseAcrossRestart() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        String faction = data.getSite(site).owner;
+        UUID squad = UUID.randomUUID();
+        UUID pilot = UUID.randomUUID();
+        UUID waiting = UUID.randomUUID();
+        data.createSquad(squad, site);
+        for (UUID passenger : Arrays.asList(player, waiting)) {
+            data.enrollActor(passenger, site, 0, "techguns:armysoldier", faction, "guard",
+                    provenance(UUID.randomUUID(), "techguns.entities.npcs.ArmySoldier"));
+            data.setSquadMember(squad, passenger, true);
+        }
+        EventExecution first = new EventExecution(contract, "transport", String.format("%064d", 1), faction,
+                0, null, null, 0, 2, 500, 2, "ground");
+        EventExecution second = new EventExecution(asset, "other-transport", first.revision, faction,
+                0, null, null, 0, 2, 500, 2, "ground");
+        TransportAssignment manifest = new TransportAssignment(squad, pilot,
+                java.util.Collections.singletonMap(2, player), java.util.Collections.singleton(waiting));
+        assertTrue(data.scheduleEvent(first));
+        assertTrue(data.scheduleEvent(second));
+        assertNotNull(data.reserveEventDispatch(first, 1, site, 1, "entity/" + asset, manifest));
+
+        data = open();
+        first = data.getEventExecution(first.id);
+        second = data.getEventExecution(second.id);
+        assertEquals(player, first.transport.seats.get(2));
+        assertEquals(java.util.Collections.singleton(waiting), first.transport.waiting);
+        assertTrue(data.isActorCommitted(player));
+        assertFalse(data.isActorCommitted(waiting));
+        assertNull(data.reserveEventDispatch(second, 1, site, 1, "entity/" + UUID.randomUUID(), manifest));
+        EventExecution receipt = first.acceptReceipt(first.nativeId(0));
+        assertTrue(data.reviseEvent(first, receipt));
+        assertTrue(data.reviseEvent(receipt, receipt.advance("next", 16, "native_outcome_verified")));
+
+        data = open();
+        assertFalse(data.groundTransportReserved(squad));
+        assertEquals(player, data.getEventExecution(first.id).previousSteps.get(0).transport.seats.get(2));
+        assertNotNull(data.reserveEventDispatch(data.getEventExecution(second.id), 1, site, 1,
+                "entity/" + asset, manifest));
+    }
+
+    @Test
     public void releasesStockOnceWhenDispatchWasProvenSkipped() throws Exception {
         SimulationData data = open();
         data.registerSite(site(site, 0));

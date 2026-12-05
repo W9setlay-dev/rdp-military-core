@@ -664,21 +664,40 @@ public final class SimulationData {
 
     public boolean setSquadMember(UUID squadId, UUID entity, boolean join) throws IOException {
         requireWritable();
-        SquadRecord squad = requireSquad(squadId);
-        if (checkpointLeases(squadId)) throw new IllegalArgumentException("Checkpoint has reserved this squad");
+        return setSquadMember(requireSquad(squadId), entity, join, !join);
+    }
+
+    public boolean enrollSiteSquadMember(UUID squadId, UUID siteId, UUID entity) throws IOException {
+        requireWritable();
+        FactionActorRecord actor = getActor(entity);
+        if (actor == null || actor.siteSquadInitialized) return false;
+        Site site = requireSite(siteId);
+        SquadRecord squad = getSquad(squadId);
+        if (squad != null && !siteId.equals(squad.site)) {
+            throw new IllegalArgumentException("Squad ID belongs to another site");
+        }
+        return setSquadMember(squad == null ? new SquadRecord(squadId, site.owner, siteId) : squad, entity, true, true);
+    }
+
+    private boolean setSquadMember(SquadRecord squad, UUID entity, boolean join, boolean initializeSiteSquad) throws IOException {
+        if (checkpointLeases(squad.id) || groundTransportReserved(squad.id)) {
+            throw new IllegalArgumentException("An active assignment has reserved this squad");
+        }
         UUID prior = state.actorSquads.get(entity);
         Asset asset = getAsset(entity);
-        if (join && (!squadCanOperate(squad) || getActor(entity) == null || asset.status == AssetState.RETIRED
+        FactionActorRecord actor = getActor(entity);
+        if (join && (!squadCanOperate(squad) || actor == null || asset.status == AssetState.RETIRED
                 || !squad.faction.equals(asset.owner) || !squad.site.equals(asset.siteId)
-                || (prior != null && !prior.equals(squadId)))) {
+                || (prior != null && !prior.equals(squad.id)))) {
             throw new IllegalArgumentException("Actor must belong to the squad's site and faction and have no other squad");
         }
         SquadRecord updated = squad.withMember(entity, join);
         if (updated == squad) return false;
         State next = new State(state);
-        next.squads.put(squadId, updated);
-        if (join) next.actorSquads.put(entity, squadId);
+        next.squads.put(squad.id, updated);
+        if (join) next.actorSquads.put(entity, squad.id);
         else next.actorSquads.remove(entity);
+        if (initializeSiteSquad && actor != null) next.actors.put(entity, actor.withSiteSquadInitialized());
         commit(next, false);
         return true;
     }
@@ -686,8 +705,8 @@ public final class SimulationData {
     public boolean orderSquad(UUID squadId, SquadRecord.Order order) throws IOException {
         requireWritable();
         SquadRecord squad = requireSquad(squadId);
-        if (order != SquadRecord.Order.STAND_DOWN && checkpointLeases(squadId)) {
-            throw new IllegalArgumentException("Checkpoint has reserved this squad");
+        if (order != SquadRecord.Order.STAND_DOWN && (checkpointLeases(squadId) || groundTransportReserved(squadId))) {
+            throw new IllegalArgumentException("An active assignment has reserved this squad");
         }
         if (order != SquadRecord.Order.STAND_DOWN && !squadCanOperate(squad)) {
             throw new IllegalArgumentException("Squad site is unavailable or no longer under faction control");
@@ -891,7 +910,7 @@ public final class SimulationData {
 
     boolean isActorCommitted(UUID actor) {
         SquadRecord squad = getActorSquad(actor);
-        return squad != null && (checkpointLeases(squad.id)
+        return squad != null && (checkpointLeases(squad.id) || groundPassengerReserved(actor)
                 || squad.order == SquadRecord.Order.RELIEF || squad.order == SquadRecord.Order.EVACUATE);
     }
 
@@ -934,7 +953,8 @@ public final class SimulationData {
                 && defense.order == SquadRecord.Order.ROUTINE && challenge.order == SquadRecord.Order.ROUTINE
                 && requireSite(defense.site).stock >= CheckpointRecord.ORDER_STOCK
                 && requireSite(challenge.site).stock >= CheckpointRecord.ORDER_STOCK
-                && !checkpointLeases(defense.id) && !checkpointLeases(challenge.id);
+                && !checkpointLeases(defense.id) && !checkpointLeases(challenge.id)
+                && !groundTransportReserved(defense.id) && !groundTransportReserved(challenge.id);
     }
 
     boolean rearmCheckpoint(CheckpointRecord prior, long now, String revision) throws IOException {
@@ -966,6 +986,7 @@ public final class SimulationData {
         if (getCheckpoint(site.id) != prior) return false;
         if ((prior == null && state.checkpoints.size() >= CheckpointRecord.LIMIT) || !canOperate(site)
                 || !squadCanOperate(defense) || !squadCanOperate(challenge)
+                || groundTransportReserved(defense.id) || groundTransportReserved(challenge.id)
                 || !site.owner.equals(defense.faction) || defense.faction.equals(challenge.faction)
                 || site.id.equals(defenseHome.id) || site.id.equals(challengeHome.id)
                 || defenseHome.id.equals(challengeHome.id)
@@ -1550,13 +1571,21 @@ public final class SimulationData {
 
     public EventExecution reserveEventDispatch(EventExecution expected, int count, UUID siteId, int cost,
                                                String assignedLauncher) throws IOException {
+        return reserveEventDispatch(expected, count, siteId, cost, assignedLauncher, null);
+    }
+
+    public EventExecution reserveEventDispatch(EventExecution expected, int count, UUID siteId, int cost,
+                                               String assignedLauncher, TransportAssignment transport) throws IOException {
         requireWritable();
         Site site = getSite(siteId);
         if (state.eventExecutions.get(expected.id) != expected || !hasEventDispatchCapacity(expected)
                 || eventLauncherReserved(assignedLauncher)
                 || site == null || !site.owner.equals(expected.faction) || !canOperate(site) || site.stock < cost
-                || site.bounds.dimension != expected.dimension || cost <= 0) return null;
-        EventExecution replacement = expected.fence(count, site.id, cost, assignedLauncher);
+                || site.bounds.dimension != expected.dimension || cost <= 0
+                || transport != null && (!canReserveGroundTransport(transport.squad, site.id)
+                || transport.seats.values().stream().anyMatch(id -> !groundPassengerEligible(transport.squad, id))
+                || !getSquad(transport.squad).members.containsAll(transport.waiting))) return null;
+        EventExecution replacement = expected.fence(count, site.id, cost, assignedLauncher, transport);
         State next = new State(state);
         next.eventExecutions.put(expected.id, replacement);
         next.sites.put(site.id, site.withState(site.owner, site.stock - cost, site.condition));
@@ -1567,6 +1596,32 @@ public final class SimulationData {
     public boolean eventLauncherReserved(String launcher) {
         return launcher != null && state.activeEventExecutions.stream()
                 .map(state.eventExecutions::get).anyMatch(active -> launcher.equals(active.assignedLauncher));
+    }
+
+    public boolean canReserveGroundTransport(UUID squadId, UUID home) {
+        SquadRecord squad = getSquad(squadId);
+        return squad != null && squad.site.equals(home) && squad.order == SquadRecord.Order.ROUTINE
+                && squadCanOperate(squad) && !checkpointLeases(squadId) && !groundTransportReserved(squadId);
+    }
+
+    public boolean groundTransportReserved(UUID squad) {
+        return state.activeEventExecutions.stream().map(state.eventExecutions::get)
+                .anyMatch(event -> event.transport != null && event.transport.squad.equals(squad));
+    }
+
+    private boolean groundPassengerReserved(UUID actor) {
+        return state.activeEventExecutions.stream().map(state.eventExecutions::get)
+                .anyMatch(event -> event.transport != null && event.transport.seats.containsValue(actor));
+    }
+
+    public boolean groundPassengerEligible(UUID squadId, UUID id) {
+        SquadRecord squad = getActorSquad(id);
+        Asset asset = getAsset(id);
+        FactionActorRecord actor = getActor(id);
+        return squad != null && squad.id.equals(squadId) && asset != null && asset.status == AssetState.ACTIVE
+                && squad.site.equals(asset.siteId) && squad.faction.equals(asset.owner)
+                && actor != null && !NativeActorProviders.MCHELI_CREW_CLASS.equals(actor.provenance.providerClass)
+                && !aviationCrewAssigned(id);
     }
 
     public boolean cancelUndispatchedEvent(EventExecution expected, long now) throws IOException {
