@@ -57,6 +57,40 @@ public final class WarTechProvider {
         return (Integer) entity.getClass().getMethod("getLegacyState").invoke(entity) == 1;
     }
 
+    public static com.rdp.militarycore.network.FactionNetworkRole mobileDefenseRole(Entity entity, String owner) {
+        if (!verified() || entity == null || !entity.isEntityAlive()
+                || !owner.equals(SiteDeployment.Vehicle.team(entity))) return null;
+        try {
+            Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
+            if (Boolean.TRUE.equals(profile.getClass().getMethod("isRadar").invoke(profile))) {
+                return com.rdp.militarycore.network.FactionNetworkRole.RADAR_TRUCK;
+            }
+            if (Boolean.TRUE.equals(entity.getClass().getMethod("isDefenseVehicle").invoke(entity))) {
+                return com.rdp.militarycore.network.FactionNetworkRole.MOBILE_AIR_DEFENSE;
+            }
+        } catch (ReflectiveOperationException | LinkageError incompatible) {
+            return null;
+        }
+        return null;
+    }
+
+    public static String mobileDefenseStatus(Entity entity, String owner) {
+        if (entity == null) return "unavailable=unloaded_or_removed";
+        if (!verified()) return "unavailable=provider";
+        if (!entity.isEntityAlive()) return "unavailable=destroyed";
+        if (!owner.equals(SiteDeployment.Vehicle.team(entity))) return "unavailable=owner_changed";
+        try {
+            Class<?> type = entity.getClass();
+            boolean operational = Boolean.TRUE.equals(type.getMethod("isLegacyOperational").invoke(entity));
+            net.minecraft.util.ResourceLocation key = net.minecraft.entity.EntityList.getKey(entity);
+            return "position=" + entity.getPosition() + " definition=" + key
+                    + " available=" + (operational && !entity.isBeingRidden())
+                    + (entity.isBeingRidden() ? " reason=operator_control" : operational ? "" : " reason=provider_hold");
+        } catch (ReflectiveOperationException | LinkageError incompatible) {
+            return "unavailable=unsupported_telemetry";
+        }
+    }
+
     public static boolean verified() {
         return VERIFIED;
     }

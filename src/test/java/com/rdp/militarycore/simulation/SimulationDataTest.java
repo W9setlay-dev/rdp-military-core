@@ -106,6 +106,37 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void physicalAssignmentExcludesCompetingEventAfterReopen() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        String faction = data.getSite(site).owner;
+        String revision = String.format("%064d", 1);
+        EventExecution first = new EventExecution(contract, "first-patrol", revision, faction, 0,
+                new BlockPos(1, 64, 1), null, 0, 2, 500, 2, "patrol", site, player);
+        EventExecution second = new EventExecution(asset, "second-patrol", revision, faction, 0,
+                null, null, 0, 3, 500, 3, "patrol");
+        String vehicle = "entity/" + asset;
+        assertTrue(data.scheduleEvent(first, 100));
+        assertTrue(data.scheduleEvent(second));
+        assertNotNull(data.reserveEventDispatch(first, 1, site, 1, vehicle));
+        assertNull(data.reserveEventDispatch(second, 1, site, 1, vehicle));
+
+        data = open();
+        first = data.getEventExecution(first.id);
+        second = data.getEventExecution(second.id);
+        assertEquals(site, first.originSite);
+        assertEquals(player, first.contactEntity);
+        assertEquals(vehicle, first.assignedLauncher);
+        assertNull(data.reserveEventDispatch(second, 1, site, 1, vehicle));
+        assertTrue(data.cancelUndispatchedEvent(first, 8));
+        assertNotNull(data.reserveEventDispatch(second, 1, site, 1, vehicle));
+
+        EventExecution duplicate = new EventExecution(player, "first-patrol", revision, faction, 0,
+                new BlockPos(1, 64, 1), null, 0, 9, 500, 9, "patrol", site, player);
+        assertFalse(data.scheduleEvent(duplicate, 100));
+    }
+
+    @Test
     public void releasesStockOnceWhenDispatchWasProvenSkipped() throws Exception {
         SimulationData data = open();
         data.registerSite(site(site, 0));

@@ -11,6 +11,10 @@ import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.integration.GameStagesBridge;
 import com.rdp.militarycore.integration.StructureCombat;
+import com.rdp.militarycore.integration.WarTechProvider;
+import com.rdp.militarycore.network.FactionNetworkNode;
+import com.rdp.militarycore.network.FactionNetworkRegistry;
+import com.rdp.militarycore.network.FactionNetworkRole;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.faction.MissionEligibility.Conflict;
 import com.rdp.militarycore.faction.MissionEligibility.Decision;
@@ -62,7 +66,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|launch|strike|nuclear|mission|membership|conflict|policy|config|site|service|ai|lifecycle|diagnostics|adapter status>";
+        return "/faction <status|events|launch|strike|nuclear|mission|membership|conflict|policy|config|site|service|ai|lifecycle|escalation|diagnostics|adapter status>";
     }
 
     @Override
@@ -74,6 +78,11 @@ public final class FactionCommand extends CommandBase {
     public void execute(MinecraftServer server, ICommandSender sender, String[] args)
             throws CommandException {
         if (args.length == 0) throw new WrongUsageException(getUsage(sender));
+        if ("escalation".equals(args[0])) {
+            requirePermission(sender, 4);
+            escalation(sender, args);
+            return;
+        }
         if ("membership".equals(args[0])) {
             membership(server, sender, args);
             return;
@@ -498,6 +507,13 @@ public final class FactionCommand extends CommandBase {
             return sender.canUseCommand(4, getName())
                     ? getListOfStringsMatchingLastWord(args, "status", "apply", "withdraw", "approve")
                     : getListOfStringsMatchingLastWord(args, "status", "apply", "withdraw");
+        }
+        if (args.length == 2 && "escalation".equals(args[0]) && sender.canUseCommand(4, getName())) {
+            return getListOfStringsMatchingLastWord(args, "capabilities", "site", "network", "bind-mobile", "explain", "run", "mission");
+        }
+        if (args.length == 3 && "escalation".equals(args[0]) && "run".equals(args[1])
+                && sender.canUseCommand(4, getName())) {
+            return getListOfStringsMatchingLastWord(args, core.getEventScheduler().combatScenarioIds());
         }
         if (args.length == 2 && "native".equals(args[0]) && sender.canUseCommand(2, getName())) {
             return getListOfStringsMatchingLastWord(args, "capabilities", "vehicles", "vehicle");
@@ -1281,10 +1297,122 @@ public final class FactionCommand extends CommandBase {
         }
     }
 
+    private void escalation(ICommandSender sender, String[] args) throws CommandException {
+        SimulationRuntime runtime = simulation();
+        if (args.length >= 2 && "capabilities".equals(args[1])) {
+            if (args.length == 2) {
+                send(sender, "HBM CE verified=" + com.rdp.militarycore.integration.HbmMissileDefense.verified()
+                        + " WarTech verified=" + WarTechProvider.verified());
+                send(sender, "McHeliCE " + core.getMcHeliAdapterHealth());
+                send(sender, "Combat scenarios " + core.getEventScheduler().combatScenarioIds());
+                send(sender, "Provider filters mcheli [category selection], wartecmod, hbm");
+                return;
+            }
+            if ("mcheli".equals(args[2]) && (args.length == 3 || args.length == 5)) {
+                if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) {
+                    send(sender, "McHeliCE provider unavailable");
+                } else {
+                    try {
+                        com.rdp.militarycore.integration.McHeliVehicleCatalog.describe(
+                                args.length == 3 ? "" : args[3], args.length == 3 ? "" : args[4])
+                                .forEach(row -> send(sender, row));
+                    } catch (IllegalArgumentException invalid) {
+                        throw new CommandException(invalid.getMessage());
+                    }
+                }
+                return;
+            }
+            if (args.length == 3 && ("wartecmod".equals(args[2]) || "hbm".equals(args[2]))) {
+                String provider = args[2];
+                boolean available = net.minecraftforge.fml.common.Loader.isModLoaded(provider);
+                send(sender, provider + " loaded=" + available + ". Entries are native registrations.");
+                net.minecraftforge.fml.common.registry.ForgeRegistries.ENTITIES.getKeys().stream()
+                        .filter(key -> provider.equals(key.getNamespace()))
+                        .filter(key -> key.getPath().matches(".*(radar|air_defense|launcher|artillery|missile|geran|s400|buk|osa|tor_m1).*"))
+                        .sorted().limit(48).forEach(key -> send(sender, key + " "
+                        + net.minecraftforge.fml.common.registry.ForgeRegistries.ENTITIES.getValue(key).getEntityClass().getName()));
+                return;
+            }
+            throw new WrongUsageException("/faction escalation capabilities [mcheli [category selection]|wartecmod|hbm]");
+        }
+        try {
+            if (args.length == 5 && "run".equals(args[1]) && sender.getEntityWorld() instanceof WorldServer) {
+                WorldServer world = (WorldServer) sender.getEntityWorld();
+                Entity defender = world.getEntityFromUuid(UUID.fromString(args[3]));
+                Entity subject = world.getEntityFromUuid(UUID.fromString(args[4]));
+                UUID event = runtime.registeredSites().observeEscalationContact(args[2], defender, subject);
+                if (event == null) throw new CommandException("No eligible contact for " + args[2]
+                        + ". Check the loaded actors, site ownership, relation, scenario and cooldown.");
+                send(sender, "Queued escalation " + event);
+                return;
+            }
+            if (args.length == 3 && "site".equals(args[1])) {
+                SimulationData.Site site = runtime.data().getSite(UUID.fromString(args[2]));
+                if (site == null) throw new CommandException("Unknown site UUID");
+                WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(site.bounds.dimension);
+                send(sender, "Site " + site.id + " owner=" + site.owner + " archetype=" + site.archetype
+                        + " dimension=" + site.bounds.dimension + " min=" + site.bounds.min + " max=" + site.bounds.max
+                        + " stock=" + site.stock + " operational=" + runtime.data().canUseSite(site.id)
+                        + " defense=" + (world == null ? "dimension unloaded" : runtime.registeredSites().defenseHold(site, world)));
+                return;
+            }
+            if (args.length == 5 && "bind-mobile".equals(args[1]) && sender.getEntityWorld() instanceof WorldServer) {
+                WorldServer world = (WorldServer) sender.getEntityWorld();
+                String owner = FactionIds.requireValid(args[2]);
+                Entity vehicle = world.getEntityFromUuid(UUID.fromString(args[3]));
+                int coverage = parseInt(args[4], 1, 4096);
+                FactionNetworkRole role = WarTechProvider.mobileDefenseRole(vehicle, owner);
+                if (role == null || runtime.activeAsset(vehicle) != null) {
+                    throw new CommandException("Expected a loaded independent WarTech radar or defender with native owner " + owner);
+                }
+                UUID network = UUID.nameUUIDFromBytes(("mobile-defense/" + vehicle.getUniqueID()).getBytes(StandardCharsets.UTF_8));
+                core.getNetworkRegistry(world).registerNetwork(world, network, owner,
+                        Collections.singletonList(new FactionNetworkNode("mobile", role, net.minecraft.util.math.Vec3d.ZERO, coverage)),
+                        Collections.emptyList(), Collections.singletonList(vehicle));
+                send(sender, "Registered independent defense network " + network + " vehicle=" + vehicle.getUniqueID());
+                return;
+            }
+            if (args.length == 3 && "network".equals(args[1]) && sender.getEntityWorld() instanceof WorldServer) {
+                WorldServer world = (WorldServer) sender.getEntityWorld();
+                FactionNetworkRegistry.NetworkSnapshot network =
+                        core.getNetworkRegistry(world).getNetwork(UUID.fromString(args[2]));
+                if (network == null) throw new CommandException("Unknown network UUID in this dimension");
+                send(sender, "Network " + network.getId() + " owner=" + network.getFactionId()
+                        + " dimension=" + network.getDimension());
+                for (FactionNetworkRegistry.NodeSnapshot node : network.getNodes()) {
+                    Entity entity = world.getEntityFromUuid(node.getEntityId());
+                    send(sender, node.getId() + " " + node.getRole() + " uuid=" + node.getEntityId()
+                            + " coverageBlocks=" + (node.getCoverageBlocks() == 0 ? "native" : node.getCoverageBlocks())
+                            + " " + WarTechProvider.mobileDefenseStatus(entity, network.getFactionId()));
+                }
+                return;
+            }
+            if (args.length == 3 && ("explain".equals(args[1]) || "mission".equals(args[1]))) {
+                EventExecution execution = runtime.data().getEventExecution(UUID.fromString(args[2]));
+                if (execution == null) throw new CommandException("Unknown mission UUID or admission still pending");
+                send(sender, describeEvent(execution));
+                send(sender, "Owner=" + execution.faction + " dimension=" + execution.dimension
+                        + " origin=" + execution.originSite + " contact=" + execution.contactEntity
+                        + " participants=" + execution.receipts);
+                for (EventExecution.StepReceipt receipt : execution.previousSteps) {
+                    send(sender, receipt.step + " " + receipt.outcome + " launcher=" + receipt.assignedLauncher
+                            + " receipts=" + receipt.nativeReceipts);
+                }
+                return;
+            }
+        } catch (IllegalArgumentException invalid) {
+            throw new CommandException("Escalation request rejected: " + invalid.getMessage());
+        }
+        throw new WrongUsageException("/faction escalation <capabilities|site <uuid>|network <uuid>|"
+                + "bind-mobile <faction> <vehicle-uuid> <coverage-blocks>|"
+                + "explain <uuid>|mission <uuid>|run <scenario> <defender-uuid> <contact-uuid>>");
+    }
+
     private static String describeEvent(EventExecution execution) {
         return execution.id + " " + execution.template + "/" + execution.step + " " + execution.phase
                 + " (" + execution.detail + ", receipts " + execution.receipts.size() + "/"
-                + execution.expectedReceipts + ", expires at tick " + execution.deadline + ")";
+                + execution.expectedReceipts + ", expires at tick " + execution.deadline + ")"
+                + (execution.assignedLauncher == null ? "" : " launcher=" + execution.assignedLauncher);
     }
 
     private static int count(List<String> values, String target) {

@@ -2,6 +2,7 @@ package com.rdp.militarycore.event;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.integration.HbmMissileDefense;
+import com.rdp.militarycore.integration.McHeliGround;
 import com.rdp.militarycore.integration.WarTechProvider;
 import com.rdp.militarycore.simulation.EventExecution;
 import com.rdp.militarycore.simulation.MissionContract;
@@ -85,6 +86,45 @@ final class LinkedEventRunner {
         return claimsSource;
     }
 
+    UUID offerContact(String requestedTemplate, WorldServer world, SimulationData.Site home,
+                      Entity subject, boolean factionContact, String subjectType) {
+        SimulationRuntime runtime = runtime(world);
+        if (runtime == null || incoming.size() >= MAX_PENDING) return null;
+        EventTemplate.Trigger trigger = factionContact ? EventTemplate.Trigger.FACTION_CONTACT
+                : EventTemplate.Trigger.HOSTILE_THREAT;
+        long now = now(world);
+        for (EventTemplate template : templates.values()) {
+            if (!template.enabled || template.trigger != trigger || template.dimension != home.bounds.dimension
+                    || !template.faction.equals(home.owner) || !template.value.equals(subjectType)
+                    || requestedTemplate != null && !requestedTemplate.equals(template.id)) continue;
+            UUID source = UUID.nameUUIDFromBytes((home.id + "/" + subject.getUniqueID() + "/" + now)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            EventExecution execution = new EventExecution(source, template.id, template.revision, home.owner,
+                    template.dimension, subject.getPosition(), null, 0, now, now + template.timeoutTicks,
+                    now + template.first().action.getDelayTicks(), template.first().id, home.id, subject.getUniqueID());
+            if (runtime.data().contactOnCooldown(execution, template.cooldownTicks)
+                    || incoming.values().stream().anyMatch(queued -> home.id.equals(queued.originSite)
+                            && template.id.equals(queued.template))) continue;
+            incoming.put(execution.id, execution);
+            LOGGER.info("Queued combat contact {} for {} at site {} subject {}", execution.id, template.id,
+                    home.id, subject.getUniqueID());
+            return execution.id;
+        }
+        return null;
+    }
+
+    boolean usesCombatContacts() {
+        return templates.values().stream().anyMatch(template -> template.enabled && template.trigger.isCombatContact());
+    }
+
+    List<String> combatScenarioIds() {
+        List<String> ids = new ArrayList<>();
+        templates.values().forEach(template -> {
+            if (template.enabled && template.trigger.isCombatContact()) ids.add(template.id);
+        });
+        return ids;
+    }
+
     private void enqueue(SimulationRuntime runtime, EventTemplate template, UUID source, BlockPos contact,
                          UUID player, long observedAt, long now) {
             if (incoming.size() >= MAX_PENDING || player != null && runtime.data().getPlayerResponse(source) != null) return;
@@ -111,7 +151,9 @@ final class LinkedEventRunner {
                 || !stillAuthorized(runtime, world, event) || protectedImpact(runtime, world, event, target)) return false;
         SimulationData.Asset asset = runtime.activeAsset(launcher);
         SimulationData.Site site = runtime.data().getSite(event.supplySite);
-        return asset != null && site != null && event.faction.equals(asset.owner)
+        return asset != null && site != null
+                && ("entity/" + launcher.getUniqueID()).equals(event.assignedLauncher)
+                && event.faction.equals(asset.owner)
                 && site.id.equals(asset.siteId) && site.bounds.contains(launcher.getPosition());
     }
 
@@ -165,7 +207,7 @@ final class LinkedEventRunner {
             if (event.dimension != world.provider.getDimension()) {
                 if (overworld && now >= event.deadline && DimensionManager.getWorld(event.dimension) == null) {
                     close(runtime, event, event.phase == EventExecution.Phase.QUEUED
-                            ? EventExecution.Phase.EXPIRED : EventExecution.Phase.RECONCILE_NEEDED, "dimension_unloaded");
+                            ? EventExecution.Phase.EXPIRED : EventExecution.Phase.RECONCILE_NEEDED, "dimension_unloaded", now);
                     return;
                 }
                 continue;
@@ -174,12 +216,12 @@ final class LinkedEventRunner {
             EventTemplate.Step step = template == null ? null : template.steps.get(event.step);
             if (template == null || !template.enabled || !template.revision.equals(event.revision) || step == null) {
                 close(runtime, event, event.phase == EventExecution.Phase.QUEUED
-                        ? EventExecution.Phase.CANCELLED : EventExecution.Phase.RECONCILE_NEEDED, "template_changed");
+                        ? EventExecution.Phase.CANCELLED : EventExecution.Phase.RECONCILE_NEEDED, "template_changed", now);
                 return;
             }
             if (!stillAuthorized(runtime, world, event)) {
                 close(runtime, event, event.phase == EventExecution.Phase.QUEUED
-                        ? EventExecution.Phase.CANCELLED : EventExecution.Phase.RECONCILE_NEEDED, "authority_changed");
+                        ? EventExecution.Phase.CANCELLED : EventExecution.Phase.RECONCILE_NEEDED, "authority_changed", now);
                 return;
             }
             if (event.allReceipts()) {
@@ -188,13 +230,15 @@ final class LinkedEventRunner {
             }
             if (now >= event.deadline) {
                 close(runtime, event, event.phase == EventExecution.Phase.QUEUED
-                        ? EventExecution.Phase.EXPIRED : EventExecution.Phase.RECONCILE_NEEDED, "native_outcome_missing");
+                        ? EventExecution.Phase.EXPIRED : EventExecution.Phase.RECONCILE_NEEDED, "native_outcome_missing", now);
                 return;
             }
             if (event.phase == EventExecution.Phase.QUEUED && now >= event.dueAt
                     && data.hasEventDispatchCapacity(event)) {
                 dispatch(runtime, world, event, template, step, now);
                 if (runtime.isWritePending()) return;
+            } else if (step.outcome() == EventTemplate.Outcome.PATROL_RETURN && event.assignedLauncher != null) {
+                if (observePatrol(runtime, world, event, template, step, now)) return;
             } else if (step.outcome() == EventTemplate.Outcome.IMPACT) {
                 for (int index = 0; index < event.expectedReceipts; index++) {
                     UUID entity = event.nativeId(index);
@@ -238,7 +282,12 @@ final class LinkedEventRunner {
         EventExecution event = incoming.values().stream()
                 .max(Comparator.comparingInt(candidate -> runtime.data()
                         .eventExperienceWeight(candidate.faction, candidate.template, now))).get();
-        runtime.submit(() -> runtime.data().scheduleEvent(event)).whenComplete((changed, failure) -> {
+        EventTemplate template = templates.get(event.template);
+        if (template == null || !template.enabled || !template.revision.equals(event.revision)) {
+            incoming.remove(event.id);
+            return true;
+        }
+        runtime.submit(() -> runtime.data().scheduleEvent(event, template.cooldownTicks)).whenComplete((changed, failure) -> {
             if (failure == null) incoming.remove(event.id);
             logFailure(event.id, failure);
         });
@@ -271,7 +320,15 @@ final class LinkedEventRunner {
 
     private void dispatch(SimulationRuntime runtime, WorldServer world, EventExecution event,
                           EventTemplate template, EventTemplate.Step step, long now) {
+        if (!hasRequiredPhase(runtime.data(), step)) {
+            advance(runtime, world, event, template, step, false, "progression_gate_closed", now);
+            return;
+        }
         ScheduledEventDefinition action = step.action;
+        if (action.getSpawnType() == EventSpawnType.SITE_PATROL) {
+            dispatchPatrol(runtime, world, event, template, step, now);
+            return;
+        }
         boolean hbm = action.getSpawnType() == EventSpawnType.HBM_MISSILE;
         boolean mlrs = action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT;
         if (step.entityCount() > 16
@@ -284,12 +341,13 @@ final class LinkedEventRunner {
             advance(runtime, world, event, template, step, false, "unscoped_native_payload", now);
             return;
         }
-        if (event.player != null && step.outcome() == EventTemplate.Outcome.IMPACT && !step.ownedHbmPad && !mlrs) {
+        if ((event.player != null || event.originSite != null) && step.outcome() == EventTemplate.Outcome.IMPACT
+                && !step.ownedHbmPad && !mlrs) {
             advance(runtime, world, event, template, step, false, "owned_launch_reservation_unavailable", now);
             return;
         }
         TargetSelector.Target target = (event.player != null || template.trigger == EventTemplate.Trigger.FACTION_RECON
-                || template.trigger == EventTemplate.Trigger.HBM_INTERCEPTION)
+                || template.trigger == EventTemplate.Trigger.HBM_INTERCEPTION || template.trigger.isCombatContact())
                 && event.contact != null
                 ? TargetSelector.Target.coordinates(new Vec3d(event.contact.getX() + 0.5, event.contact.getY(),
                         event.contact.getZ() + 0.5))
@@ -299,9 +357,10 @@ final class LinkedEventRunner {
         PlayerIncident incident = event.player == null ? null : runtime.data().getPlayerIncident(event.source);
         SimulationData.Site home = null;
         if (step.siteOrigin) {
-            home = incident == null
+            UUID incidentSite = incident == null ? event.originSite : incident.site;
+            home = incidentSite == null
                     ? runtime.registeredSites().nearestEventSite(world, event.faction, target.getPosition())
-                    : runtime.data().getSite(incident.site);
+                    : runtime.data().getSite(incidentSite);
             if (home == null) {
                 advance(runtime, world, event, template, step, false, "site_unavailable", now);
                 return;
@@ -352,14 +411,22 @@ final class LinkedEventRunner {
             return;
         }
         Vec3d launch = launcher == null ? origin : launcher.getPositionVector();
-        runtime.submit(() -> runtime.data().reserveEventDispatch(event, step.entityCount(), supply.id, step.stockCost))
+        BlockPos pad = new BlockPos(launch);
+        String assignedLauncher = launcher != null ? "entity/" + launcher.getUniqueID()
+                : step.ownedHbmPad ? "tile/" + event.dimension + "/" + pad.toLong() : null;
+        if (runtime.data().eventLauncherReserved(assignedLauncher)) {
+            advance(runtime, world, event, template, step, false, "native_launcher_reserved", now);
+            return;
+        }
+        runtime.submit(() -> runtime.data().reserveEventDispatch(event, step.entityCount(), supply.id,
+                step.stockCost, assignedLauncher))
                 .whenComplete((fenced, failure) -> {
             logFailure(event.id, failure);
             if (fenced == null) return;
             if (!world.getMinecraftServer().isServerRunning() || runtime(world) != runtime
                     || DimensionManager.getWorld(event.dimension) != world) return;
             if (now(world) >= event.deadline || templates.get(event.template) != template
-                    || !stillAuthorized(runtime, world, fenced)
+                    || !stillAuthorized(runtime, world, fenced) || !hasRequiredPhase(runtime.data(), step)
                     || !loaded(world, new BlockPos(launch)) || !loaded(world, destination)
                     || step.ownedHbmPad && !HbmMissileDefense.genericPadReady(world.getTileEntity(new BlockPos(launch)))
                     || step.outcome() == EventTemplate.Outcome.IMPACT && protectedImpact(runtime, world, fenced, destination)) {
@@ -380,9 +447,56 @@ final class LinkedEventRunner {
                 }
             } catch (ReflectiveOperationException | RuntimeException | LinkageError interrupted) {
                 logFailure(event.id, interrupted);
-                close(runtime, fenced, EventExecution.Phase.RECONCILE_NEEDED, "native_dispatch_interrupted");
+                close(runtime, fenced, EventExecution.Phase.RECONCILE_NEEDED, "native_dispatch_interrupted", now(world));
             }
         });
+    }
+
+    private void dispatchPatrol(SimulationRuntime runtime, WorldServer world, EventExecution event,
+                                EventTemplate template, EventTemplate.Step step, long now) {
+        PlayerIncident incident = event.player == null ? null : runtime.data().getPlayerIncident(event.source);
+        UUID siteId = incident == null ? event.originSite : incident.site;
+        SimulationData.Site home = siteId == null ? null : runtime.data().getSite(siteId);
+        Entity patrol = home == null ? null : runtime.registeredSites().findPatrolVehicle(world, home, step.action.getVariant());
+        if (patrol == null || home.stock < step.stockCost) {
+            advance(runtime, world, event, template, step, false, "patrol_vehicle_or_stock_unavailable", now);
+            return;
+        }
+        String assignment = "entity/" + patrol.getUniqueID();
+        runtime.submit(() -> runtime.data().reserveEventDispatch(event, 1, home.id, step.stockCost, assignment))
+                .whenComplete((fenced, failure) -> {
+                    logFailure(event.id, failure);
+                    if (fenced == null || runtime(world) != runtime
+                            || DimensionManager.getWorld(event.dimension) != world) return;
+                    if (now(world) >= fenced.deadline || templates.get(event.template) != template
+                            || !hasRequiredPhase(runtime.data(), step) || !stillAuthorized(runtime, world, fenced)
+                            || world.getEntityFromUuid(patrol.getUniqueID()) != patrol
+                            || !McHeliGround.canStartPatrol(patrol, step.action.getVariant(), home)) {
+                        runtime.submit(() -> runtime.data().cancelUndispatchedEvent(fenced, now(world)))
+                                .whenComplete((changed, problem) -> logFailure(event.id, problem));
+                        return;
+                    }
+                    McHeliGround.startPatrol(patrol, fenced.id);
+                    update(runtime, fenced, fenced.observe());
+                });
+    }
+
+    private boolean observePatrol(SimulationRuntime runtime, WorldServer world, EventExecution event,
+                                  EventTemplate template, EventTemplate.Step step, long now) {
+        if (!event.assignedLauncher.startsWith("entity/")
+                || !net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) return false;
+        UUID vehicleId = UUID.fromString(event.assignedLauncher.substring("entity/".length()));
+        SimulationData.Asset assignment = runtime.data().getAsset(vehicleId);
+        if (assignment == null || assignment.status == SimulationData.AssetState.RETIRED) {
+            advance(runtime, world, event, template, step, false, "patrol_vehicle_destroyed", now);
+            return true;
+        }
+        Entity vehicle = world.getEntityFromUuid(vehicleId);
+        String result = vehicle == null ? "" : McHeliGround.patrolResult(vehicle, event.id);
+        if (result.isEmpty()) return false;
+        if ("returned".equals(result)) update(runtime, event, event.acceptReceipt(event.nativeId(0)));
+        else advance(runtime, world, event, template, step, false, result, now);
+        return true;
     }
 
     private void refundUnavailable(SimulationRuntime runtime, WorldServer world, EventExecution fenced,
@@ -421,7 +535,7 @@ final class LinkedEventRunner {
         } catch (EventSpawnException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
             spawned.forEach(Entity::setDead);
             LOGGER.warn("Native template event {} requires reconciliation", execution.id, failure);
-            close(runtime, execution, EventExecution.Phase.RECONCILE_NEEDED, "native_dispatch_interrupted");
+            close(runtime, execution, EventExecution.Phase.RECONCILE_NEEDED, "native_dispatch_interrupted", now(world));
         }
     }
 
@@ -449,10 +563,21 @@ final class LinkedEventRunner {
                     && !player.isSpectator() && player.getPosition().distanceSq(destination) < 32D * 32D);
     }
 
-    private static boolean stillAuthorized(SimulationRuntime runtime, WorldServer world, EventExecution event) {
+    private boolean stillAuthorized(SimulationRuntime runtime, WorldServer world, EventExecution event) {
         if (event.supplySite != null) {
             SimulationData.Site supply = runtime.data().getSite(event.supplySite);
             if (supply == null || !supply.owner.equals(event.faction) || !runtime.data().canUseSite(supply.id)) return false;
+        }
+        if (event.originSite != null) {
+            SimulationData.Site origin = runtime.data().getSite(event.originSite);
+            if (origin == null || !origin.owner.equals(event.faction) || !runtime.data().canUseSite(origin.id)) {
+                return false;
+            }
+            Entity contact = world.getEntityFromUuid(event.contactEntity);
+            if (contact == null) return !loaded(world, event.contact);
+            EventTemplate template = templates.get(event.template);
+            return template != null && runtime.registeredSites().matchesEscalationContact(origin, contact)
+                    && template.value.equals(runtime.registeredSites().escalationContactType(contact));
         }
         if (event.player == null) return true;
         PlayerIncident incident = runtime.data().getPlayerIncident(event.source);
@@ -463,6 +588,11 @@ final class LinkedEventRunner {
     private void advance(SimulationRuntime runtime, WorldServer world, EventExecution event, EventTemplate template,
                          EventTemplate.Step step, boolean succeeded, String reason, long now) {
         String next = succeeded ? step.onSuccess : step.onUnavailable;
+        if (succeeded && next != null && !hasRequiredPhase(runtime.data(), template.steps.get(next))
+                && template.steps.get(next).onUnavailable == null) {
+            update(runtime, event, event.close(EventExecution.Phase.COMPLETED, "stayed_local_progression_gate_closed", now));
+            return;
+        }
         if (next != null) {
             update(runtime, event, event.advance(next, now + template.steps.get(next).action.getDelayTicks(), reason));
         } else if (succeeded) {
@@ -475,17 +605,29 @@ final class LinkedEventRunner {
                         }
                     });
         } else {
-            close(runtime, event, EventExecution.Phase.FAILED, reason);
+            close(runtime, event, EventExecution.Phase.FAILED, reason, now);
         }
     }
 
-    private static void close(SimulationRuntime runtime, EventExecution event, EventExecution.Phase phase, String reason) {
-        update(runtime, event, event.close(phase, reason));
+    private static boolean hasRequiredPhase(SimulationData data, EventTemplate.Step step) {
+        if (step.requiredPhase == null) return true;
+        int split = step.requiredPhase.indexOf(':');
+        return step.requiredPhase.substring(split + 1)
+                .equals(data.civilizationPhase(step.requiredPhase.substring(0, split)));
+    }
+
+    private static void close(SimulationRuntime runtime, EventExecution event, EventExecution.Phase phase,
+                              String reason, long now) {
+        update(runtime, event, event.close(phase, reason, now));
     }
 
     private static void update(SimulationRuntime runtime, EventExecution event, EventExecution revised) {
         runtime.submit(() -> runtime.data().reviseEvent(event, revised))
-                .whenComplete((changed, failure) -> logFailure(event.id, failure));
+                .whenComplete((changed, failure) -> {
+                    logFailure(event.id, failure);
+                    if (Boolean.TRUE.equals(changed)) LOGGER.info("Event {} {}/{} {} {}", event.id,
+                            revised.template, revised.step, revised.phase, revised.detail);
+                });
     }
 
     private static void logFailure(UUID id, Throwable failure) {

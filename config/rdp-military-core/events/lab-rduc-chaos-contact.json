@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 3,
+  "id": "lab-rduc-chaos-contact",
+  "enabled": true,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "FACTION_CONTACT",
+  "value": "rdp:chaos_insurgency",
+  "timeoutTicks": 4800,
+  "cooldownTicks": 1200,
+  "steps": [
+    { "id": "local-patrol", "action": "lab-rduc-m1a2-patrol-action", "siteOrigin": true, "onSuccess": "air-survey" },
+    { "id": "air-survey", "action": "lab-rduc-observation-action", "siteOrigin": true, "requiredPhase": "flood:CONVERGENCE" }
+  ]
+}

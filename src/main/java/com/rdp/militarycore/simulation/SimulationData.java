@@ -1507,10 +1507,21 @@ public final class SimulationData {
                 .limit(32).collect(java.util.stream.Collectors.toList());
     }
 
+    public boolean contactOnCooldown(EventExecution execution, int cooldown) {
+        return execution.originSite != null && state.eventExecutions.values().stream().anyMatch(previous ->
+                execution.originSite.equals(previous.originSite) && execution.template.equals(previous.template)
+                        && (!previous.phase.terminal() || execution.createdAt - previous.dueAt < cooldown));
+    }
+
     public boolean scheduleEvent(EventExecution execution) throws IOException {
+        return scheduleEvent(execution, 0);
+    }
+
+    public boolean scheduleEvent(EventExecution execution, int cooldown) throws IOException {
         requireWritable();
         if (execution.phase != EventExecution.Phase.QUEUED || execution.transitions != 0
                 || state.eventExecutions.containsKey(execution.id) || state.eventExecutions.size() >= MAX_RECORDS
+                || contactOnCooldown(execution, cooldown)
                 || state.activeEventExecutions.size() >= MAX_ACTIVE_EVENTS) return false;
         State next = new State(state);
         next.eventExecutions.put(execution.id, execution);
@@ -1534,17 +1545,28 @@ public final class SimulationData {
 
     public EventExecution reserveEventDispatch(EventExecution expected, int count, UUID siteId, int cost)
             throws IOException {
+        return reserveEventDispatch(expected, count, siteId, cost, null);
+    }
+
+    public EventExecution reserveEventDispatch(EventExecution expected, int count, UUID siteId, int cost,
+                                               String assignedLauncher) throws IOException {
         requireWritable();
         Site site = getSite(siteId);
         if (state.eventExecutions.get(expected.id) != expected || !hasEventDispatchCapacity(expected)
+                || eventLauncherReserved(assignedLauncher)
                 || site == null || !site.owner.equals(expected.faction) || !canOperate(site) || site.stock < cost
                 || site.bounds.dimension != expected.dimension || cost <= 0) return null;
-        EventExecution replacement = expected.fence(count, site.id, cost);
+        EventExecution replacement = expected.fence(count, site.id, cost, assignedLauncher);
         State next = new State(state);
         next.eventExecutions.put(expected.id, replacement);
         next.sites.put(site.id, site.withState(site.owner, site.stock - cost, site.condition));
         commit(next, false);
         return replacement;
+    }
+
+    public boolean eventLauncherReserved(String launcher) {
+        return launcher != null && state.activeEventExecutions.stream()
+                .map(state.eventExecutions::get).anyMatch(active -> launcher.equals(active.assignedLauncher));
     }
 
     public boolean cancelUndispatchedEvent(EventExecution expected, long now) throws IOException {

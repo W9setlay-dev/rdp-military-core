@@ -248,6 +248,17 @@ public final class RegisteredSites {
         return deployment.fireAssignedArtillery(world, faction, variant, target, requiredSite);
     }
 
+    public Entity findPatrolVehicle(WorldServer world, SimulationData.Site site, String definition) {
+        if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) return null;
+        return runtime.data().getAssets().stream()
+                .filter(asset -> site.id.equals(asset.siteId) && site.owner.equals(asset.owner)
+                        && asset.status == SimulationData.AssetState.ACTIVE
+                        && !runtime.data().eventLauncherReserved("entity/" + asset.id))
+                .map(asset -> world.getEntityFromUuid(asset.id))
+                .filter(entity -> entity != null && McHeliGround.canStartPatrol(entity, definition, site))
+                .min(java.util.Comparator.comparing(Entity::getUniqueID)).orElse(null);
+    }
+
     public Entity findAssignedMlrs(WorldServer world, SimulationData.Site site, String variant, BlockPos target)
             throws ReflectiveOperationException {
         return deployment.findAssignedMlrs(world, site, variant, target);
@@ -611,6 +622,7 @@ public final class RegisteredSites {
         }
         Map<String, int[]> accepted = new HashMap<>();
         List<String> unavailableTemplates = new java.util.ArrayList<>();
+        List<String> unavailableSlots = new java.util.ArrayList<>();
         RecurrentComplexProvider rc = null;
         Map<String, RcSiteConfig.Site> enabled = new HashMap<>();
         Map<String, RcSiteConfig.Site> nativeOilMappings = new HashMap<>();
@@ -669,11 +681,17 @@ public final class RegisteredSites {
                 }
                 for (RcSiteConfig.Slot slot : site.slots) {
                     String problem = diagnose(slot, ai);
-                    if (problem != null && slot.duty == null) candidate.errors.add(site.id + "/" + slot.id + ": " + problem);
+                    if (problem == null) continue;
+                    String field = site.id + "/" + slot.id + " type=" + slot.type + ": " + problem;
+                    if (missingWarTech(slot)) unavailableSlots.add(field);
+                    else if (slot.duty == null) candidate.errors.add(field);
                 }
                 site.launches.values().forEach(event -> event.slots.forEach(slot -> {
                     String problem = diagnose(slot, ai);
-                    if (problem != null) candidate.errors.add(site.id + "/" + event.id + "/" + slot.id + ": " + problem);
+                    if (problem == null) return;
+                    String field = site.id + "/" + event.id + "/" + slot.id + " type=" + slot.type + ": " + problem;
+                    if (missingWarTech(slot)) unavailableSlots.add(field);
+                    else candidate.errors.add(field);
                 }));
                 accepted.put(site.id, size);
                 enabled.put(site.id, site);
@@ -682,7 +700,7 @@ public final class RegisteredSites {
             }
         }
         if (!candidate.errors.isEmpty()) {
-            throw new IOException("Recurrent Complex mappings rejected: " + String.join("; ", candidate.errors));
+            throw new IOException("Recurrent Complex mappings rejected in " + path + ": " + String.join("; ", candidate.errors));
         }
         if (publish) {
             candidate.sites.keySet().retainAll(enabled.keySet());
@@ -709,7 +727,9 @@ public final class RegisteredSites {
             status = "RC site mappings " + accepted.size() + " (campaign " + candidate.campaign.size()
                     + "), Techguns ownership mappings "
                     + structureBindings.size() + ", optional templates unavailable " + unavailableTemplates.size()
+                    + ", optional provider slots unavailable " + unavailableSlots.size()
                     + ", disabled unassigned naval mappings " + candidate.disabledNavalMappings.size();
+            for (String slot : unavailableSlots) LOG.warn("{} optional WarTech slot unavailable {}", path, slot);
             for (String id : unavailableTemplates) {
                 LOG.warn("Optional Recurrent Complex template {} is unavailable; its site mapping is disabled", id);
             }
@@ -718,6 +738,10 @@ public final class RegisteredSites {
                         mapping.id, mapping.templates);
             }
         }
+    }
+
+    private static boolean missingWarTech(RcSiteConfig.Slot slot) {
+        return slot.vehicle && slot.duty == null && !net.minecraftforge.fml.common.Loader.isModLoaded("wartecmod");
     }
 
     private String diagnose(RcSiteConfig.Slot slot, AiDirectorConfig ai) {
@@ -938,6 +962,7 @@ public final class RegisteredSites {
         net.minecraft.entity.EntityLivingBase target = event.getTarget();
         if (runtime.belongsToServer(troop.world)) {
             if (!permitsTroopTarget(troop, target)) troop.setAttackTarget(null);
+            else observeEscalationContact(null, troop, target);
         } else if (troop.getEntityData().hasUniqueId(SiteDeployment.SLOT_SITE) || isCustomNpc(troop)) {
             ((WorldServer) troop.world).getMinecraftServer().addScheduledTask(() -> {
                 if (runtime.belongsToServer(troop.world) && !troop.isDead && troop.getAttackTarget() == target
@@ -962,8 +987,46 @@ public final class RegisteredSites {
         if (provider == null || !runtime.isLoaded() || event.isCanceled()
                 || !(event.getEntityLiving() instanceof net.minecraft.entity.EntityLiving)
                 || !(event.getEntity().world instanceof WorldServer)) return;
+        Entity attacker = event.getSource().getTrueSource();
         deployment.report((WorldServer) event.getEntity().world,
-                (net.minecraft.entity.EntityLiving) event.getEntityLiving(), event.getSource().getTrueSource());
+                (net.minecraft.entity.EntityLiving) event.getEntityLiving(), attacker);
+        observeEscalationContact(null, event.getEntityLiving(), attacker);
+    }
+
+    public UUID observeEscalationContact(String template, Entity defender, Entity subject) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (core == null || core.getEventScheduler() == null || !core.getEventScheduler().usesCombatContacts()
+                || defender == null || subject == null || !(defender.world instanceof WorldServer)
+                || defender.world != subject.world || !runtime.belongsToServer(defender.world)
+                || !runtime.isLoaded() || !defender.isEntityAlive() || !subject.isEntityAlive()) return null;
+        SimulationData.Asset asset = runtime.activeAsset(defender);
+        if (asset == null || !localCombatRole(asset) || runtime.data().getActor(asset.id) == null) return null;
+        SimulationData.Site site = runtime.data().getSite(asset.siteId);
+        if (site == null || !site.owner.equals(asset.owner) || !runtime.data().canUseSite(site.id)
+                || !site.bounds.contains(defender.getPosition()) || !matchesEscalationContact(site, subject)) return null;
+        SimulationData.Asset opponent = runtime.activeAsset(subject);
+        boolean factionContact = opponent != null;
+        String value = escalationContactType(subject);
+        return core.getEventScheduler().offerCombatContact(template, (WorldServer) defender.world,
+                site, subject, factionContact, value);
+    }
+
+    public String escalationContactType(Entity subject) {
+        SimulationData.Asset opponent = runtime.activeAsset(subject);
+        net.minecraft.util.ResourceLocation registryId = net.minecraft.entity.EntityList.getKey(subject);
+        if (opponent != null) return opponent.owner;
+        return registryId == null ? null : registryId.getNamespace();
+    }
+
+    public boolean matchesEscalationContact(SimulationData.Site site, Entity subject) {
+        if (subject instanceof EntityPlayer || !subject.isEntityAlive() || !site.bounds.contains(subject.getPosition())) {
+            return false;
+        }
+        SimulationData.Asset opponent = runtime.activeAsset(subject);
+        if (opponent != null) return runtime.data().getActor(opponent.id) != null
+                && FactionCore.INSTANCE.areHostile(site.owner, opponent.owner);
+        return net.minecraft.entity.EntityList.getKey(subject) != null && SiteOperations.faction(FactionCore.INSTANCE, subject) == null
+                && SiteCombat.isEnvironmentalThreat(subject);
     }
 
     @SubscribeEvent
@@ -1042,6 +1105,9 @@ public final class RegisteredSites {
         if (now % 20 == 0) threats.values().removeIf(expires -> expires <= now);
         LinkedHashMap<UUID, EntityLiving> queue = localDefenders.get(world);
         if (queue == null) return;
+        FactionCore core = FactionCore.INSTANCE;
+        boolean scanFactionContacts = core != null && core.getEventScheduler() != null
+                && core.getEventScheduler().usesCombatContacts();
         int budget = Math.min(16, queue.size());
         for (int i = 0; i < budget; i++) {
             Iterator<EntityLiving> rows = queue.values().iterator();
@@ -1062,7 +1128,9 @@ public final class RegisteredSites {
             if (NativeActorProviders.hasCallOfTheHive(defender)) continue;
             EntityLivingBase threat = world.getEntitiesWithinAABB(EntityLivingBase.class,
                     defender.getEntityBoundingBox().grow(16D, 8D, 16D),
-                    candidate -> candidate != defender && SiteCombat.isEnvironmentalThreat(candidate)
+                    candidate -> candidate != defender && !(candidate instanceof EntityPlayer)
+                            && (SiteCombat.isEnvironmentalThreat(candidate)
+                            || scanFactionContacts && runtime.activeAsset(candidate) != null)
                             && permitsTroopTarget(defender, candidate) && defender.canEntityBeSeen(candidate))
                     .stream().min(Comparator.comparingDouble(defender::getDistanceSq)).orElse(null);
             if (threat != null) {

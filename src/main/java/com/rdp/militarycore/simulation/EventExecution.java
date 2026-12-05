@@ -33,6 +33,8 @@ public final class EventExecution {
     public final int dimension;
     public final BlockPos contact;
     public final UUID player;
+    public final UUID originSite;
+    public final UUID contactEntity;
     public final long conflictRevision;
     public final long createdAt;
     public final long deadline;
@@ -42,6 +44,7 @@ public final class EventExecution {
     public final String detail;
     public final UUID supplySite;
     public final int stockCost;
+    public final String assignedLauncher;
     public final int expectedReceipts;
     public final Set<UUID> receipts;
     public final int transitions;
@@ -51,19 +54,30 @@ public final class EventExecution {
                           BlockPos contact, UUID player, long conflictRevision,
                           long createdAt, long deadline, long dueAt, String firstStep) {
         this(source, template, revision, faction, dimension, contact, player, conflictRevision,
+                createdAt, deadline, dueAt, firstStep, null, null);
+    }
+
+    public EventExecution(UUID source, String template, String revision, String faction, int dimension,
+                          BlockPos contact, UUID player, long conflictRevision, long createdAt, long deadline,
+                          long dueAt, String firstStep, UUID originSite, UUID contactEntity) {
+        this(source, template, revision, faction, dimension, contact, player, conflictRevision,
                 createdAt, deadline, dueAt, firstStep, Phase.QUEUED, "scheduled",
-                null, 0, 0, Collections.emptySet(), 0, Collections.emptyList());
+                null, 0, null, 0, Collections.emptySet(), 0, Collections.emptyList(), originSite, contactEntity);
     }
 
     private EventExecution(UUID source, String template, String revision, String faction, int dimension,
                            BlockPos contact, UUID player, long conflictRevision, long createdAt, long deadline,
                            long dueAt, String step, Phase phase, String detail,
-                           UUID supplySite, int stockCost, int expectedReceipts,
-                           Set<UUID> receipts, int transitions, List<StepReceipt> previousSteps) {
+                           UUID supplySite, int stockCost, String assignedLauncher, int expectedReceipts,
+                           Set<UUID> receipts, int transitions, List<StepReceipt> previousSteps,
+                           UUID originSite, UUID contactEntity) {
         if (!validKey(template) || !validKey(step) || !validKey(detail) || !revision.matches("[0-9a-f]{64}")
                 || createdAt < 0 || dueAt < createdAt || deadline <= createdAt || conflictRevision < 0
+                || (originSite == null) != (contactEntity == null)
+                || originSite != null && (contact == null || player != null)
                 || (player == null && conflictRevision != 0) || expectedReceipts < 0 || expectedReceipts > 16
                 || stockCost < 0 || stockCost > 64 || (stockCost == 0) != (supplySite == null)
+                || assignedLauncher != null && (supplySite == null || !validLauncher(assignedLauncher))
                 || receipts.size() > expectedReceipts || transitions < 0 || transitions > 128
                 || previousSteps.size() > 11 || previousSteps.stream().anyMatch(receipt -> step.equals(receipt.step))) {
             throw new IllegalArgumentException("Invalid event execution");
@@ -76,6 +90,8 @@ public final class EventExecution {
         this.dimension = dimension;
         this.contact = contact;
         this.player = player;
+        this.originSite = originSite;
+        this.contactEntity = contactEntity;
         this.conflictRevision = conflictRevision;
         this.createdAt = createdAt;
         this.deadline = deadline;
@@ -85,6 +101,7 @@ public final class EventExecution {
         this.detail = detail;
         this.supplySite = supplySite;
         this.stockCost = stockCost;
+        this.assignedLauncher = assignedLauncher;
         this.expectedReceipts = expectedReceipts;
         this.receipts = Collections.unmodifiableSet(new LinkedHashSet<>(receipts));
         this.transitions = transitions;
@@ -109,11 +126,11 @@ public final class EventExecution {
         return false;
     }
 
-    EventExecution fence(int count, UUID site, int cost) {
+    EventExecution fence(int count, UUID site, int cost, String launcher) {
         if (phase != Phase.QUEUED || count < 1) throw new IllegalStateException("Event is not ready for dispatch");
         return new EventExecution(source, template, revision, faction, dimension, contact, player, conflictRevision,
                 createdAt, deadline, dueAt, step, Phase.DISPATCHING, "native_dispatch_pending",
-                site, cost, count, Collections.emptySet(), transitions + 1, previousSteps);
+                site, cost, launcher, count, Collections.emptySet(), transitions + 1, previousSteps, originSite, contactEntity);
     }
 
     public EventExecution observe() {
@@ -136,10 +153,10 @@ public final class EventExecution {
     public EventExecution advance(String nextStep, long nextDue, String reason) {
         if (phase.terminal() || step.equals(nextStep)) throw new IllegalStateException("Invalid next event step");
         List<StepReceipt> history = new ArrayList<>(previousSteps);
-        history.add(new StepReceipt(step, reason, receipts));
+        history.add(new StepReceipt(step, reason, receipts, assignedLauncher));
         return new EventExecution(source, template, revision, faction, dimension, contact, player, conflictRevision,
                 createdAt, deadline, nextDue, nextStep, Phase.QUEUED, reason,
-                null, 0, 0, Collections.emptySet(), transitions + 1, history);
+                null, 0, null, 0, Collections.emptySet(), transitions + 1, history, originSite, contactEntity);
     }
 
     public EventExecution close(Phase outcome, String reason) {
@@ -155,8 +172,12 @@ public final class EventExecution {
 
     private EventExecution replace(String cursor, long due, Phase next, String reason, int count, Set<UUID> verified) {
         return new EventExecution(source, template, revision, faction, dimension, contact, player, conflictRevision,
-                createdAt, deadline, due, cursor, next, reason, supplySite, stockCost, count, verified, transitions + 1,
-                previousSteps);
+                createdAt, deadline, due, cursor, next, reason, supplySite, stockCost, assignedLauncher, count, verified, transitions + 1,
+                previousSteps, originSite, contactEntity);
+    }
+
+    private static boolean validLauncher(String key) {
+        return key.matches("entity/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|tile/-?[0-9]{1,10}/-?[0-9]{1,19}");
     }
 
     static boolean validKey(String key) {
@@ -172,6 +193,10 @@ public final class EventExecution {
         row.setInteger("Dimension", dimension);
         if (contact != null) row.setLong("Contact", contact.toLong());
         if (player != null) row.setUniqueId("Player", player);
+        if (originSite != null) {
+            row.setUniqueId("OriginSite", originSite);
+            row.setUniqueId("ContactEntity", contactEntity);
+        }
         row.setLong("ConflictRevision", conflictRevision);
         row.setLong("CreatedAt", createdAt);
         row.setLong("Deadline", deadline);
@@ -181,6 +206,7 @@ public final class EventExecution {
         row.setString("Detail", detail);
         if (supplySite != null) row.setUniqueId("SupplySite", supplySite);
         row.setInteger("StockCost", stockCost);
+        if (assignedLauncher != null) row.setString("Launcher", assignedLauncher);
         row.setInteger("Expected", expectedReceipts);
         row.setInteger("Transitions", transitions);
         row.setTag("Receipts", writeReceipts(receipts));
@@ -190,6 +216,7 @@ public final class EventExecution {
                 NBTTagCompound entry = new NBTTagCompound();
                 entry.setString("Step", receipt.step);
                 entry.setString("Outcome", receipt.outcome);
+                if (receipt.assignedLauncher != null) entry.setString("Launcher", receipt.assignedLauncher);
                 entry.setTag("Receipts", writeReceipts(receipt.nativeReceipts));
                 history.appendTag(entry);
             });
@@ -215,7 +242,8 @@ public final class EventExecution {
             for (int index = 0; index < entries.tagCount(); index++) {
                 NBTTagCompound entry = entries.getCompoundTagAt(index);
                 if (!steps.add(entry.getString("Step"))) throw new IllegalArgumentException("Duplicate event history");
-                history.add(new StepReceipt(entry.getString("Step"), entry.getString("Outcome"), readReceipts(entry)));
+                history.add(new StepReceipt(entry.getString("Step"), entry.getString("Outcome"), readReceipts(entry),
+                        entry.hasKey("Launcher", 8) ? entry.getString("Launcher") : null));
             }
         }
         return new EventExecution(row.getUniqueId("Source"), row.getString("Template"), row.getString("Revision"),
@@ -225,7 +253,10 @@ public final class EventExecution {
                 row.getLong("CreatedAt"), row.getLong("Deadline"), row.getLong("DueAt"), row.getString("Step"),
                 Phase.valueOf(row.getString("Phase")), row.getString("Detail"),
                 row.hasUniqueId("SupplySite") ? row.getUniqueId("SupplySite") : null,
-                row.getInteger("StockCost"), row.getInteger("Expected"), receipts, row.getInteger("Transitions"), history);
+                row.getInteger("StockCost"), row.hasKey("Launcher", 8) ? row.getString("Launcher") : null,
+                row.getInteger("Expected"), receipts, row.getInteger("Transitions"), history,
+                row.hasUniqueId("OriginSite") ? row.getUniqueId("OriginSite") : null,
+                row.hasUniqueId("ContactEntity") ? row.getUniqueId("ContactEntity") : null);
     }
 
     private static NBTTagList writeReceipts(Set<UUID> receipts) {
@@ -258,9 +289,13 @@ public final class EventExecution {
         public final String step;
         public final String outcome;
         public final Set<UUID> nativeReceipts;
+        public final String assignedLauncher;
 
-        StepReceipt(String step, String outcome, Set<UUID> nativeReceipts) {
-            if (!validKey(step) || !validKey(outcome)) throw new IllegalArgumentException("Invalid step receipt");
+        StepReceipt(String step, String outcome, Set<UUID> nativeReceipts, String assignedLauncher) {
+            if (!validKey(step) || !validKey(outcome) || assignedLauncher != null && !validLauncher(assignedLauncher)) {
+                throw new IllegalArgumentException("Invalid step receipt");
+            }
+            this.assignedLauncher = assignedLauncher;
             this.step = step;
             this.outcome = outcome;
             this.nativeReceipts = Collections.unmodifiableSet(new LinkedHashSet<>(nativeReceipts));

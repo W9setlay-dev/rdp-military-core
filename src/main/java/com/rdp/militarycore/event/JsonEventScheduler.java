@@ -254,6 +254,19 @@ public final class JsonEventScheduler {
         started = false;
     }
 
+    public List<String> combatScenarioIds() {
+        return linkedEvents.combatScenarioIds();
+    }
+
+    public boolean usesCombatContacts() {
+        return linkedEvents.usesCombatContacts();
+    }
+
+    public UUID offerCombatContact(String template, WorldServer world, SimulationData.Site site,
+                                   Entity subject, boolean factionContact, String subjectType) {
+        return linkedEvents.offerContact(template, world, site, subject, factionContact, subjectType);
+    }
+
     public synchronized List<String> getScheduledEventIds() {
         List<String> ids = new ArrayList<String>();
         for (PendingEvent event : pending.values()) {
@@ -879,6 +892,10 @@ public final class JsonEventScheduler {
                 : enumValue(ScheduledEventDefinition.SpawnOriginMode.class, spawnOriginModeValue,
                         "spawnOriginMode");
 
+        if (spawnType == EventSpawnType.SITE_PATROL && (enabled || escalationTrigger != null
+                || variant == null || !variant.matches("mcheli:[a-z0-9_./-]+"))) {
+            throw new IllegalArgumentException("SITE_PATROL is a linked-only action with a McHeliCE variant: " + variant);
+        }
         if (spawnType == EventSpawnType.WARTECH_ARTILLERY) {
             if (!"GREG".equals(module) && !"HENRY".equals(module)) {
                 throw new IllegalArgumentException("WARTECH_ARTILLERY requires module GREG or HENRY.");
@@ -1057,7 +1074,7 @@ public final class JsonEventScheduler {
                 throw new IllegalArgumentException("Each network node must be an object.");
             }
             JsonObject node = element.getAsJsonObject();
-            requireOnlyKeys(node, "id", "role", "offset");
+            requireOnlyKeys(node, "id", "role", "offset", "coverageBlocks");
             String id = requiredString(node, "id");
             if (!ids.add(id)) {
                 throw new IllegalArgumentException("Duplicate network node id: " + id);
@@ -1065,7 +1082,8 @@ public final class JsonEventScheduler {
             nodes.add(new FactionNetworkNode(id,
                     enumValue(FactionNetworkRole.class,
                             requiredString(node, "role"), "network node role"),
-                    parseVector(requiredObject(node, "offset"))));
+                    parseVector(requiredObject(node, "offset")),
+                    node.has("coverageBlocks") ? boundedInt(node, "coverageBlocks", 1, 4096) : 0));
         }
         return nodes;
     }

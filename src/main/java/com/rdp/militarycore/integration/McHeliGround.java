@@ -14,6 +14,7 @@ import com.norwood.mcheli.weapon.MCH_WeaponMachineGun1;
 import com.norwood.mcheli.weapon.MCH_WeaponMachineGun2;
 import com.norwood.mcheli.weapon.MCH_WeaponSet;
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.simulation.EventExecution;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
@@ -41,6 +42,19 @@ public final class McHeliGround {
     private static final String ASSIGNMENT = ParkedVehicleAccess.MCHELI_ASSIGNMENT;
     private static final String CREW = "RdpMcHeliCrewVehicle";
     private static final int RANGE = 28;
+    private static final java.util.Map<MCH_EntityTank, RouteProgress> ROUTES = new java.util.WeakHashMap<>();
+
+    private static final class RouteProgress {
+        final BlockPos destination;
+        final java.util.ArrayDeque<BlockPos> waypoints;
+        final long retryAt;
+
+        RouteProgress(BlockPos destination, java.util.List<BlockPos> points, long retryAt) {
+            this.destination = destination;
+            this.waypoints = new java.util.ArrayDeque<>(points);
+            this.retryAt = retryAt;
+        }
+    }
 
     private McHeliGround() {}
 
@@ -236,7 +250,78 @@ public final class McHeliGround {
         if (!Duty.FRONTLINE.name().equals(assignment.getString("Duty"))) return;
         SimulationData.Site site = site(vehicle);
         if (site == null || vehicle.isDestroyed()) stop(vehicle, assignment, "SITE_UNAVAILABLE");
-        else drive(vehicle, assignment, site);
+        else if (assignment.hasUniqueId("PatrolEvent")) controlPatrol(vehicle, assignment, site);
+        else drive(vehicle, assignment, site, SiteCombat.frontlineAlert(FactionCore.INSTANCE,
+                (WorldServer) vehicle.world, site));
+    }
+
+    public static boolean canStartPatrol(Entity entity, String definition, SimulationData.Site home) {
+        if (!(entity instanceof MCH_EntityTank) || !McHeliVehicleProvider.isVerified()
+                || !ParkedVehicleAccess.mcheliAssigned(entity)) return false;
+        MCH_EntityTank tank = (MCH_EntityTank) entity;
+        NBTTagCompound assignment = tank.getEntityData().getCompoundTag(ASSIGNMENT);
+        return Duty.FRONTLINE.name().equals(assignment.getString("Duty"))
+                && definition.equals("mcheli:" + tank.getTypeName()) && assignment.hasKey("Post", 4)
+                && assignment.hasKey("Pad", 4) && home.bounds.contains(tank.getPosition())
+                && !tank.isDestroyed() && crew(tank.getRiddenByEntity()) && tank.getFuel() > 1
+                && !tank.isInfinityFuel(tank.getRiddenByEntity(), true);
+    }
+
+    public static void startPatrol(Entity entity, UUID event) {
+        NBTTagCompound assignment = entity.getEntityData().getCompoundTag(ASSIGNMENT);
+        assignment.setUniqueId("PatrolEvent", event);
+        assignment.setBoolean("PatrolReturning", false);
+        assignment.removeTag("PatrolBlockedSince");
+        assignment.removeTag("PatrolResult");
+    }
+
+    public static String patrolResult(Entity entity, UUID event) {
+        if (!(entity instanceof MCH_EntityTank)) return "";
+        NBTTagCompound assignment = entity.getEntityData().getCompoundTag(ASSIGNMENT);
+        return event.equals(assignment.getUniqueId("PatrolEvent")) ? assignment.getString("PatrolResult") : "";
+    }
+
+    private static void controlPatrol(MCH_EntityTank vehicle, NBTTagCompound assignment, SimulationData.Site home) {
+        UUID id = assignment.getUniqueId("PatrolEvent");
+        EventExecution execution = runtime(vehicle).data().getEventExecution(id);
+        if (execution == null || execution.phase.terminal()
+                || !("entity/" + vehicle.getUniqueID()).equals(execution.assignedLauncher)
+                || !home.id.equals(execution.supplySite)) {
+            assignment.removeTag("PatrolEventMost");
+            assignment.removeTag("PatrolEventLeast");
+            ROUTES.remove(vehicle);
+            stop(vehicle, assignment, "PATROL_RELEASED");
+            return;
+        }
+        if (!assignment.getString("PatrolResult").isEmpty()) return;
+        if (vehicle.getRiddenByEntity() instanceof EntityPlayer) {
+            assignment.setString("PatrolResult", "player_took_control");
+            ROUTES.remove(vehicle);
+            return;
+        }
+        boolean returning = assignment.getBoolean("PatrolReturning");
+        drive(vehicle, assignment, home, !returning);
+        switch (assignment.getString("State")) {
+            case "AT_FRONTLINE":
+                assignment.setBoolean("PatrolReturning", true);
+                break;
+            case "PARKED":
+                if (returning) assignment.setString("PatrolResult", "returned");
+                break;
+            case "NO_CREW_OR_FUEL":
+                assignment.setString("PatrolResult", "patrol_crew_or_fuel_lost");
+                break;
+            case "ROUTE_BLOCKED":
+                long now = vehicle.world.getTotalWorldTime();
+                if (!assignment.hasKey("PatrolBlockedSince", 4)) assignment.setLong("PatrolBlockedSince", now);
+                if (now - assignment.getLong("PatrolBlockedSince") >= 100) {
+                    assignment.setString("PatrolResult", "patrol_route_blocked");
+                }
+                return;
+            default:
+                break;
+        }
+        assignment.removeTag("PatrolBlockedSince");
     }
 
     private static UUID crewId(MCH_EntityAircraft vehicle, int seat) {
@@ -273,43 +358,97 @@ public final class McHeliGround {
         }
     }
 
-    private static void drive(MCH_EntityTank vehicle, NBTTagCompound assignment, SimulationData.Site site) {
+    private static void drive(MCH_EntityTank vehicle, NBTTagCompound assignment,
+                              SimulationData.Site site, boolean alert) {
         Entity pilot = vehicle.getRiddenByEntity();
-        if (pilot instanceof EntityPlayer) return;
+        if (pilot instanceof EntityPlayer) {
+            ROUTES.remove(vehicle);
+            return;
+        }
         if (!crew(pilot) || vehicle.getFuel() <= 1 || vehicle.isInfinityFuel(pilot, true)) {
             stop(vehicle, assignment, "NO_CREW_OR_FUEL");
             return;
         }
         WorldServer world = (WorldServer) vehicle.world;
-        boolean alert = SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site);
         BlockPos destination = BlockPos.fromLong(assignment.getLong(alert ? "Post" : "Pad"));
         double dx = destination.getX() + .5 - vehicle.posX;
         double dz = destination.getZ() + .5 - vehicle.posZ;
-        if (dx * dx + dz * dz < 1.5) {
+        if (dx * dx + dz * dz < 1.5 && Math.abs(vehicle.posY - destination.getY()) < 1.25) {
+            ROUTES.remove(vehicle);
             stop(vehicle, assignment, alert ? "AT_FRONTLINE" : "PARKED");
             return;
         }
-        double length = Math.sqrt(dx * dx + dz * dz);
-        AxisAlignedBB next = vehicle.getEntityBoundingBox().offset(dx / length * 1.5, 0, dz / length * 1.5);
-        BlockPos ahead = new BlockPos(vehicle.posX + dx / length * 1.5, vehicle.posY,
-                vehicle.posZ + dz / length * 1.5);
-        SiteBounds bounds = new SiteBounds(vehicle.dimension,
-                new BlockPos(next.minX, next.minY, next.minZ), new BlockPos(next.maxX, next.maxY, next.maxZ));
-        if (!site.bounds.contains(bounds.min) || !site.bounds.contains(bounds.max)
-                || !RegisteredSites.loaded(world, bounds)
-                || !world.getBlockState(ahead.down()).isSideSolid(world, ahead.down(), EnumFacing.UP)
-                || !world.getCollisionBoxes(vehicle, next).isEmpty() || world.containsAnyLiquid(next)
-                || !world.getEntitiesWithinAABB(EntityLivingBase.class, next,
-                        candidate -> candidate != null && !vehicle.isMountedEntity(candidate)).isEmpty()) {
-            stop(vehicle, assignment, "ROUTE_BLOCKED");
-            return;
+        RouteProgress progress = ROUTES.get(vehicle);
+        if (progress != null && !progress.destination.equals(destination)) {
+            ROUTES.remove(vehicle);
+            progress = null;
+        }
+        BlockPos waypoint = progress == null ? null : nextWaypoint(vehicle, progress);
+        if (waypoint != null && !clearSegment(vehicle, site.bounds, waypoint)) {
+            progress.waypoints.clear();
+            waypoint = null;
+        }
+        if (waypoint == null && !clearSegment(vehicle, site.bounds, destination)) {
+            long now = world.getTotalWorldTime();
+            if (progress == null || now >= progress.retryAt) {
+                java.util.List<BlockPos> points = GroundRoute.find(vehicle.getPosition(), destination,
+                        pos -> passable(vehicle, site.bounds, pos.getX() + .5, pos.getZ() + .5));
+                progress = new RouteProgress(destination, points, now + 40);
+                ROUTES.put(vehicle, progress);
+                waypoint = nextWaypoint(vehicle, progress);
+            }
+            if (waypoint == null || !clearSegment(vehicle, site.bounds, waypoint)) {
+                stop(vehicle, assignment, "ROUTE_BLOCKED");
+                return;
+            }
+        }
+        if (waypoint != null) {
+            dx = waypoint.getX() + .5 - vehicle.posX;
+            dz = waypoint.getZ() + .5 - vehicle.posZ;
         }
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
         float turn = MathHelper.wrapDegrees(yaw - vehicle.getYaw());
         vehicle.setRotYaw(vehicle.getYaw() + MathHelper.clamp(turn, -5, 5));
         vehicle.setBrake(Math.abs(turn) > 18 || vehicle.getCurrentThrottle() > .30);
         vehicle.throttleUp = Math.abs(turn) <= 18 && vehicle.getCurrentThrottle() < .22;
-        assignment.setString("State", alert ? "TO_FRONTLINE" : "RETURNING");
+        assignment.setString("State", waypoint != null ? "REROUTING" : alert ? "TO_FRONTLINE" : "RETURNING");
+    }
+
+    private static BlockPos nextWaypoint(MCH_EntityTank vehicle, RouteProgress progress) {
+        BlockPos waypoint;
+        while ((waypoint = progress.waypoints.peekFirst()) != null) {
+            double dx = waypoint.getX() + .5 - vehicle.posX;
+            double dz = waypoint.getZ() + .5 - vehicle.posZ;
+            if (dx * dx + dz * dz > .45) return waypoint;
+            progress.waypoints.removeFirst();
+        }
+        return null;
+    }
+
+    private static boolean clearSegment(MCH_EntityTank vehicle, SiteBounds area, BlockPos target) {
+        double dx = target.getX() + .5 - vehicle.posX;
+        double dz = target.getZ() + .5 - vehicle.posZ;
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < .001) return true;
+        for (int halfBlocks = 1; halfBlocks <= 3; halfBlocks++) {
+            double scale = Math.min(halfBlocks * .5 / length, 1);
+            if (!passable(vehicle, area, vehicle.posX + dx * scale, vehicle.posZ + dz * scale)) return false;
+        }
+        return true;
+    }
+
+    private static boolean passable(MCH_EntityTank vehicle, SiteBounds area, double x, double z) {
+        WorldServer world = (WorldServer) vehicle.world;
+        AxisAlignedBB next = vehicle.getEntityBoundingBox().offset(x - vehicle.posX, 0, z - vehicle.posZ);
+        BlockPos ahead = new BlockPos(x, vehicle.posY, z);
+        BlockPos min = new BlockPos(next.minX, next.minY, next.minZ);
+        BlockPos max = new BlockPos(next.maxX - .001, next.maxY - .001, next.maxZ - .001);
+        return area.contains(min) && area.contains(max)
+                && RegisteredSites.loaded(world, new SiteBounds(vehicle.dimension, min, max))
+                && world.getBlockState(ahead.down()).isSideSolid(world, ahead.down(), EnumFacing.UP)
+                && world.getCollisionBoxes(vehicle, next).isEmpty() && !world.containsAnyLiquid(next)
+                && world.getEntitiesWithinAABB(EntityLivingBase.class, next,
+                        candidate -> candidate != null && !vehicle.isMountedEntity(candidate)).isEmpty();
     }
 
     private static void stop(MCH_EntityAircraft vehicle, NBTTagCompound assignment, String reason) {

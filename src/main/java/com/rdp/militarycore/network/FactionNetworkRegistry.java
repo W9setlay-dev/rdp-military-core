@@ -75,7 +75,7 @@ public final class FactionNetworkRegistry extends WorldSavedData {
             if (!entityIds.add(entityId) || isEntityRegistered(entityId)) {
                 throw new IllegalArgumentException("Entity is already assigned to a network: " + entityId);
             }
-            NodeRecord node = new NodeRecord(definition.getId(), definition.getRole(), entityId);
+            NodeRecord node = new NodeRecord(definition.getId(), definition.getRole(), entityId, definition.getCoverageBlocks());
             if (nodes.put(node.id, node) != null) {
                 throw new IllegalArgumentException("Duplicate network node ID: " + node.id);
             }
@@ -169,6 +169,7 @@ public final class FactionNetworkRegistry extends WorldSavedData {
                 NBTTagCompound nodeTag = new NBTTagCompound();
                 nodeTag.setString("Id", node.id);
                 nodeTag.setString("Role", node.role.name());
+                if (node.coverageBlocks > 0) nodeTag.setInteger("CoverageBlocks", node.coverageBlocks);
                 nodeTag.setLong("EntityUUIDMost", node.entityId.getMostSignificantBits());
                 nodeTag.setLong("EntityUUIDLeast", node.entityId.getLeastSignificantBits());
                 nodes.appendTag(nodeTag);
@@ -252,7 +253,7 @@ public final class FactionNetworkRegistry extends WorldSavedData {
             if (!allEntityIds.add(entityId)) {
                 throw new IllegalArgumentException("Duplicate network entity UUID: " + entityId);
             }
-            NodeRecord node = new NodeRecord(id, role, entityId);
+            NodeRecord node = new NodeRecord(id, role, entityId, nodeTag.getInteger("CoverageBlocks"));
             if (nodes.put(id, node) != null) {
                 throw new IllegalArgumentException("Duplicate network node ID: " + id);
             }
@@ -321,13 +322,19 @@ public final class FactionNetworkRegistry extends WorldSavedData {
         private final FactionNetworkRole role;
         private final UUID entityId;
 
-        private NodeRecord(String id, FactionNetworkRole role, UUID entityId) {
+        private final int coverageBlocks;
+
+        private NodeRecord(String id, FactionNetworkRole role, UUID entityId, int coverageBlocks) {
             if (id == null || id.trim().isEmpty()) {
                 throw new IllegalArgumentException("Faction network node ID must not be empty.");
             }
             this.id = id;
             this.role = Objects.requireNonNull(role, "role");
             this.entityId = Objects.requireNonNull(entityId, "entityId");
+            if (coverageBlocks < 0 || coverageBlocks > 4096) {
+                throw new IllegalArgumentException("Invalid faction network coverageBlocks " + coverageBlocks);
+            }
+            this.coverageBlocks = coverageBlocks;
         }
     }
 
@@ -380,7 +387,7 @@ public final class FactionNetworkRegistry extends WorldSavedData {
             this.factionId = record.factionId;
             List<NodeSnapshot> nodeSnapshots = new ArrayList<NodeSnapshot>();
             for (NodeRecord node : record.nodes.values()) {
-                nodeSnapshots.add(new NodeSnapshot(node.id, node.role, node.entityId));
+                nodeSnapshots.add(new NodeSnapshot(node.id, node.role, node.entityId, node.coverageBlocks));
             }
             nodeSnapshots.sort(Comparator.comparing(NodeSnapshot::getId));
             this.nodes = Collections.unmodifiableList(nodeSnapshots);
@@ -419,10 +426,17 @@ public final class FactionNetworkRegistry extends WorldSavedData {
         private final FactionNetworkRole role;
         private final UUID entityId;
 
-        private NodeSnapshot(String id, FactionNetworkRole role, UUID entityId) {
+        private final int coverageBlocks;
+
+        private NodeSnapshot(String id, FactionNetworkRole role, UUID entityId, int coverageBlocks) {
             this.id = id;
             this.role = role;
             this.entityId = entityId;
+            this.coverageBlocks = coverageBlocks;
+        }
+
+        public int getCoverageBlocks() {
+            return coverageBlocks;
         }
 
         public String getId() {
