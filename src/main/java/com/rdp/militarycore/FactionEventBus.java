@@ -8,18 +8,16 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 public final class FactionEventBus {
-    private final Map<Class<?>, List<Consumer<?>>> subscribers = new HashMap<Class<?>, List<Consumer<?>>>();
+    private final Map<Class<?>, List<Consumer<?>>> subscribers = new HashMap<>();
 
     public synchronized <E extends FactionEvent> Subscription subscribe(
             final Class<E> eventType, final Consumer<? super E> listener) {
         Objects.requireNonNull(eventType, "eventType");
         Objects.requireNonNull(listener, "listener");
 
-        List<Consumer<?>> listeners = subscribers.get(eventType);
-        if (listeners == null) {
-            listeners = new ArrayList<Consumer<?>>();
-            subscribers.put(eventType, listeners);
-        }
+        List<Consumer<?>> listeners
+                = subscribers.computeIfAbsent(eventType,
+                k -> new ArrayList<>());
         listeners.add(listener);
 
         return new Subscription() {

@@ -48,7 +48,7 @@ public final class CityLogistics {
     }
 
     private static NBTTagCompound facility(WorldServer world, int x, int z) {
-        if (!Loader.isModLoaded("rdp_lost_cities")) return new NBTTagCompound();
+        if (!Loader.isModLoaded("lostcities")) return new NBTTagCompound();
         return invoke("describeLoadedFacility", new Class<?>[] {World.class, int.class, int.class}, world, x, z);
     }
 

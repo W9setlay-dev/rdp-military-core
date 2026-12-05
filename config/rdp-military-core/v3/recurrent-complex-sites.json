@@ -379,7 +379,50 @@
       }
     },
     {
+      "id": "rduc_strategic_silo_bunker",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_manufacturing",
+      "natural": true,
+      "dimensions": [0],
+      "anchors": {
+        "nuclear_silo": [27, 1, 17],
+        "hbm_turret_entrance": [30, 15, 2],
+        "hbm_turret_west": [6, 23, 6],
+        "hbm_turret_roof": [20, 25, 9],
+        "hbm_turret_east": [25, 23, 13],
+        "hbm_turret_bay_nw": [25, 7, 15],
+        "hbm_turret_bay_ne": [29, 7, 15],
+        "hbm_turret_north": [4, 23, 16],
+        "hbm_turret_bay_sw": [25, 7, 19],
+        "hbm_turret_bay_se": [29, 7, 19]
+      },
+      "techguns": [
+        {
+          "id": "rduc_silo_guard_west",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [5, 14, 4],
+          "facing": "south"
+        },
+        {
+          "id": "rduc_silo_guard_east",
+          "type": "techguns:armysoldier",
+          "role": "guard",
+          "offset": [20, 14, 16],
+          "facing": "north"
+        }
+      ],
+      "nuclear": {
+        "targetTemplate": "HostileOutpost",
+        "missile": "DOOMSDAY",
+        "trigger": "HOSTILE_RECON",
+        "maxLaunches": 1,
+        "cooldownTicks": 24000
+      }
+    },
+    {
       "id": "nuclearsilo",
+      "optionalTemplate": true,
       "faction": "rdp:rduc",
       "facility": "rpuc_manufacturing",
       "natural": true,

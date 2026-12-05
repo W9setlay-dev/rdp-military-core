@@ -498,6 +498,22 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void strategicSiloOptsInToDoomsdayReconWithoutChangingLegacyPolicy() throws Exception {
+        String anchor = ",\"anchors\":{\"nuclear_silo\":[27,1,17]}";
+        String target = ",\"nuclear\":{\"targetTemplate\":\"HostileOutpost\"";
+        RcSiteConfig config = read(site("Strategic", anchor + target
+                + ",\"missile\":\"DOOMSDAY\",\"trigger\":\"HOSTILE_RECON\"}")
+                + "," + site("Legacy", ",\"optionalTemplate\":true" + anchor + target + "}")
+                + "," + site("Invalid", anchor + target + ",\"trigger\":\"HOSTILE_RECON\"}"));
+        RcSiteConfig.Nuclear strategic = config.sites.get("Strategic").nuclear;
+        assertTrue(strategic.doomsday);
+        assertTrue(strategic.hostileRecon);
+        assertFalse(config.sites.get("Legacy").nuclear.doomsday);
+        assertFalse(config.sites.get("Legacy").nuclear.hostileRecon);
+        assertEquals(1, config.errors.size());
+    }
+
+    @Test
     public void nuclearPolicyRequiresAnAuthoredSiloAndBoundsTheLaunchLimit() throws Exception {
         String policy = ",\"nuclear\":{\"targetTemplate\":\"HostileOutpost\",\"maxLaunches\":";
         RcSiteConfig config = read(site("Prepared", ",\"anchors\":{\"nuclear_silo\":[8,13,8]}" + policy + "2}")

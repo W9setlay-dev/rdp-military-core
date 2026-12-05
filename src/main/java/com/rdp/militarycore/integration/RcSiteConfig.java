@@ -165,8 +165,9 @@ final class RcSiteConfig {
             autonomy = Autonomy.valueOf(row.has("autonomy")
                     ? string(row, "autonomy", "MANUAL|LOCAL|LINKED") : "MANUAL");
             optionalTemplate = bool(row, "optionalTemplate");
-            if (optionalTemplate && (!manual || natural || !campaign.isEmpty())) {
-                throw new IllegalArgumentException("Optional templates must be manual-only and outside the campaign");
+            boolean optionalSilo = optionalTemplate && row.has("nuclear");
+            if (optionalTemplate && (!campaign.isEmpty() || !optionalSilo && (!manual || natural))) {
+                throw new IllegalArgumentException("Optional templates must be manual-only or nuclear silo mappings outside the campaign");
             }
             nativeHbmOil = bool(row, "nativeHbmOil");
             for (JsonElement dimension : row.getAsJsonArray("dimensions")) {
@@ -178,12 +179,12 @@ final class RcSiteConfig {
             if (manual && (natural || row.has("campaign"))) {
                 throw new IllegalArgumentException("Manual-only mappings cannot enable natural generation or campaigns");
             }
-            if (optionalTemplate && (row.has("anchors") || row.has("techguns")
+            if (optionalTemplate && (!optionalSilo && row.has("anchors") || row.has("techguns")
                     || row.has("wartech") || row.has("mcheli") || row.has("squads") || row.has("launches")
-                    || row.has("defense") || row.has("reports") || row.has("nuclear") || row.has("nativeHbmOil")
+                    || row.has("defense") || row.has("reports") || row.has("nativeHbmOil")
                     || row.has("abstractResources") || row.has("strikes") || row.has("autonomy"))) {
                 throw new IllegalArgumentException(
-                        "Optional manual templates cannot enable site capabilities");
+                        "Optional templates cannot enable site capabilities other than their nuclear silo");
             }
             if (!natural && campaign.isEmpty() && !manual) {
                 throw new IllegalArgumentException("Specify dimensions and at least one placement source");
@@ -434,9 +435,14 @@ final class RcSiteConfig {
         final String targetTemplate;
         final int maxLaunches;
         final int cooldownTicks;
+        final boolean doomsday;
+        final boolean hostileRecon;
 
         Nuclear(JsonObject row) {
-            checkFields(row, "targetTemplate", "maxLaunches", "cooldownTicks");
+            checkFields(row, "targetTemplate", "maxLaunches", "cooldownTicks", "missile", "trigger");
+            doomsday = row.has("missile") && "DOOMSDAY".equals(string(row, "missile", "NUCLEAR|DOOMSDAY"));
+            hostileRecon = row.has("trigger") && "HOSTILE_RECON".equals(string(row, "trigger", "HOSTILE_RECON"));
+            if (hostileRecon && !doomsday) throw new IllegalArgumentException("Hostile recon requires a Doomsday silo");
             targetTemplate = string(row, "targetTemplate", "[A-Za-z0-9_./:-]{1,192}");
             maxLaunches = positive(row, "maxLaunches", 1, 8);
             cooldownTicks = positive(row, "cooldownTicks", 24_000, 1_728_000);

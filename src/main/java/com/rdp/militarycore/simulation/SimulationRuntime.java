@@ -1073,9 +1073,9 @@ public final class SimulationRuntime {
                     absences.put(id, active.get(id));
                 }
             });
-            unloaded.forEach((id, dimension) -> absences.remove(id, dimension));
-            retired.forEach((id, dimension) -> deaths.remove(id, dimension));
-            verifiedLosses.forEach((id, evidence) -> actorLosses.remove(id, evidence));
+            unloaded.forEach(absences::remove);
+            retired.forEach(deaths::remove);
+            verifiedLosses.forEach(actorLosses::remove);
         });
     }
 

@@ -8,8 +8,8 @@ description: Mandatory end-to-end owner and author skill for RDP Military Core 1
 ## Activation
 
 This skill is mandatory for every RDP Military Core request. It applies whether
-the request names the skill or not. Also load the specialized industrial,
-McHeli/WarTech, structure, spawn, or reverse-engineering skill only when that
+the request names the skill or not. Also load the specialized 
+McHeli/WarTech, or reverse-engineering skill only when that
 specific subsystem is present in scope.
 
 Do not begin implementation before completing the first four steps below.

@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.UUID;
 
 /** A mission pins its issuer, revision and rewards at acceptance. */
-public final class MissionContract {
+public final class                  MissionContract {
     private static final String OPERATION_SOURCE = "player_contract";
     public enum Phase { ACCEPTED, INSPECTED, COMPLETED, ABANDONED, EXPIRED, FAILED, SUSPENDED_HOSTILITY }
 

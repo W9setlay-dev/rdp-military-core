@@ -64,7 +64,7 @@ public final class UavReconAdapter {
 
         List<FactionReconReport.Contact> contacts = Collections.emptyList();
         if (entityData.getBoolean("RdpReconSatRecon")) {
-            contacts = new ArrayList<FactionReconReport.Contact>();
+            contacts = new ArrayList<>();
             boolean deepRecon = entityData.getBoolean("RdpReconDeep");
             for (UavReconReport.ReconContact contact : source.getContacts()) {
                 if (contacts.size() >= FactionReconReport.MAX_CONTACTS) {

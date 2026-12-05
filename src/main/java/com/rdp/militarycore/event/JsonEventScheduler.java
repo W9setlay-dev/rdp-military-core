@@ -419,6 +419,13 @@ public final class JsonEventScheduler {
             UUID operation = UUID.nameUUIDFromBytes((event.getFactionId() + "/"
                     + event.getReporterId() + "/" + contactId + "/" + contact.getLastSeen())
                     .getBytes(StandardCharsets.UTF_8));
+            if (age <= 1200) {
+                SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
+                if (runtime.belongsToServer(world) && runtime.isLoaded()) {
+                    runtime.registeredSites().offerNuclearRecon(world, operation, event.getFactionId(), targetFaction,
+                            contactId, new BlockPos(contact.getX(), contact.getY(), contact.getZ()), contact.getLastSeen());
+                }
+            }
             if (age <= 1200 && linkedEvents.offer(EventTemplate.Trigger.FACTION_RECON, null, operation, world,
                         event.getFactionId(), new BlockPos(contact.getX(), contact.getY(), contact.getZ()),
                         null, LinkedEventRunner.now(world) - age)) continue;

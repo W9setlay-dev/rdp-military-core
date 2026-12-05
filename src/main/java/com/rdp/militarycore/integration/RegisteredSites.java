@@ -21,6 +21,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.EntityDamageSource;
 import net.minecraft.util.math.BlockPos;
@@ -409,6 +410,41 @@ public final class RegisteredSites {
         HbmMissileDefense.filterExplosion(event);
     }
 
+    public void offerNuclearRecon(WorldServer world, UUID id, String faction, String enemy,
+                                  UUID actor, BlockPos position, long seen) {
+        if (!settings.nuclearEscalation || !runtime.belongsToServer(world) || !runtime.isLoaded()
+                || runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
+        if (!world.getMinecraftServer().isCallingFromMinecraftThread()) {
+            world.getMinecraftServer().addScheduledTask(
+                    () -> offerNuclearRecon(world, id, faction, enemy, actor, position, seen));
+            return;
+        }
+        nuclear.offerRecon(world, id, faction, enemy, actor, position, seen);
+    }
+
+    public static boolean isManagedStrategicPad(TileEntity tile) {
+        return tile.getWorld() instanceof WorldServer && tile.getTileData().getBoolean(NuclearEscalation.MANAGED_PAD);
+    }
+
+    public static boolean permitsStrategicDesignator(TileEntity tile) {
+        NuclearEscalation authority = strategicAuthority(tile);
+        return authority != null && authority.permitsDesignatorLaunch(tile);
+    }
+
+    public static boolean permitsStrategicCoordinates(TileEntity tile, int x, int z) {
+        NuclearEscalation authority = strategicAuthority(tile);
+        return authority != null && authority.permitsCoordinateLaunch(tile, x, z);
+    }
+
+    private static NuclearEscalation strategicAuthority(TileEntity tile) {
+        FactionCore core = FactionCore.INSTANCE;
+        SimulationRuntime simulation = core == null ? null : core.getSimulation();
+        WorldServer world = (WorldServer) tile.getWorld();
+        return simulation != null && simulation.belongsToServer(world) && world.getMinecraftServer() != null
+                && world.getMinecraftServer().isCallingFromMinecraftThread()
+                ? simulation.registeredSites().nuclear : null;
+    }
+
     @SubscribeEvent
     public void onNuclearMissileJoin(net.minecraftforge.event.entity.EntityJoinWorldEvent event) {
         nuclear.observe(event.getEntity());
@@ -500,7 +536,7 @@ public final class RegisteredSites {
                 || !(source instanceof EntityLivingBase) || !(damage.getClass() == EntityDamageSource.class)
                 || damage.getImmediateSource() != source || victim.world.isRemote
                 || !(victim.world instanceof WorldServer)
-                || !((WorldServer) victim.world).getMinecraftServer().isCallingFromMinecraftThread()) return;
+                || !(victim.world.getMinecraftServer() != null && ((WorldServer) victim.world).getMinecraftServer().isCallingFromMinecraftThread())) return;
 
         SimulationData.Asset asset = runtime.activeAsset(victim);
         if (asset == null || !"customnpcs:customnpc".equals(asset.registryId) || !isCivilian(asset)
@@ -1047,6 +1083,7 @@ public final class RegisteredSites {
             nuclear.prune(world);
             deployment.reconcile(world);
             if (runtime.isWritePending()) return;
+            if (settings.nuclearEscalation && world.getTotalWorldTime() % 20 == 0) nuclear.tickRecon(world);
             Journal journal = Journal.get(world);
             for (NBTTagCompound binding : journal.in(world)) {
                 UUID id = binding.getUniqueId("Facility");
@@ -1096,8 +1133,10 @@ public final class RegisteredSites {
                     Object row = rows.next();
                     for (RcSiteConfig.Site mapping : config.sites.values()) {
                         if (!mapping.dimensions.contains(world.provider.getDimension())
-                                || !(mapping.natural ? provider.matchesNatural(row, mapping.id)
-                                : mapping.manual && provider.matchesManual(row, mapping.id))) continue;
+                                || !(mapping.natural && provider.matchesNatural(row, mapping.id)
+                                || (mapping.manual || mapping.anchors.containsKey("nuclear_target")
+                                    || mapping.nuclear != null && mapping.nuclear.doomsday)
+                                    && provider.matchesManual(row, mapping.id))) continue;
                         Placement placement = provider.read(world, row);
                         if (!placement.complete || journal.uses(placement.id)) break;
                         UUID id = uuid("rc:" + placement.bounds.dimension + ":" + placement.id);
@@ -1197,8 +1236,18 @@ public final class RegisteredSites {
             ensureResourceAccounts(mapping, id, world.getTotalWorldTime());
             int[] size = sizes.get(mapping.id);
             if (settings.nuclearEscalation) nuclear.track(world, provider, placement, mapping, size, site);
+            enrollHbmTurrets(world, placement, mapping, size, site);
             operations.tick(world, provider, placement, mapping, size, site);
             deployment.tick(world, provider, placement, mapping, size, site);
+        }
+    }
+
+    private void enrollHbmTurrets(WorldServer world, Placement placement, RcSiteConfig.Site mapping, int[] size,
+                                  SimulationData.Site site) throws ReflectiveOperationException {
+        for (Map.Entry<String, BlockPos> anchor : mapping.anchors.entrySet()) {
+            if (!anchor.getKey().startsWith("hbm_turret_")) continue;
+            BlockPos pos = provider.position(placement, anchor.getValue(), size);
+            HbmStructureTurrets.enroll(world, pos, site.id);
         }
     }
 

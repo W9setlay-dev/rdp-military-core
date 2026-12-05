@@ -138,12 +138,28 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             return hasNativeMethod(targetClassName, "process", "(Lcom/hbm/explosion/vanillant/ExplosionVNT;"
                     + "Lnet/minecraft/world/World;DDDLjava/util/HashSet;)V");
         }
+        if (mixinClassName.endsWith(".MixinHbmStructureTurret")
+                || mixinClassName.endsWith(".MixinHbmStructureSentry")
+                || mixinClassName.endsWith(".MixinHbmStructureArtillery")) {
+            if (!ProviderArchive.matches(ProviderArchive.sourceOf("hbm"),
+                    "43b0a3f71e58cca548d3ff1aa01faf45ad2eaa5477adfcaa9d161300b589266d")) return false;
+            String target = "(Lnet/minecraft/entity/Entity;)Z";
+            if (mixinClassName.endsWith(".MixinHbmStructureArtillery")) {
+                return hasNativeMethod(targetClassName, "sendCommandEntity", target);
+            }
+            return hasNativeMethod(targetClassName, "entityAcceptableTarget", target)
+                    && (!mixinClassName.endsWith(".MixinHbmStructureTurret")
+                        || hasNativeMethod(targetClassName, "seekNewTarget", "()V")
+                        && hasNativeMethod(targetClassName, "func_73660_a", "()V")
+                        && hasNativeMethod(targetClassName, "updateFiringTick", "()V"));
+        }
         if (mixinClassName.endsWith(".MixinHbmDefensePad")
                 || mixinClassName.endsWith(".MixinHbmDefenseInterception")) {
             String entity = "Lnet/minecraft/entity/Entity;";
             String result = "Lcom/hbm/interfaces/IBomb$BombReturnCode;";
             return hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "launchToEntity", "(" + entity + ")" + result)
                     && hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "launchToCoordinate", "(II)" + result)
+                    && hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "launchFromDesignator", "()" + result)
                     && hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "finalizeLaunch", "(" + entity + ")V")
                     && hasNativeMethod(HbmMissileDefense.INTERCEPTOR, "func_70071_h_", "()V");
         }
