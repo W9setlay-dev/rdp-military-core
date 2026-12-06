@@ -79,6 +79,7 @@ public final class MilitaryCampaignData extends WorldSavedData {
     }
 
     public static MilitaryCampaignData get(WorldServer world) {
+        assert world.getMinecraftServer() != null;
         if (!world.getMinecraftServer().isCallingFromMinecraftThread()) {
             throw new IllegalStateException("Military campaign access requires the server thread");
         }

@@ -18,12 +18,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.function.Supplier;
 
 /** Runs finite launch events and authorizes native WarTech engagements for registered sites. */
@@ -113,6 +108,40 @@ final class SiteOperations {
         } catch (IllegalArgumentException invalid) {
             return "Expected a faction ID or site UUID.";
         }
+    }
+
+    List<String> complete(WorldServer world, EntityPlayer player, boolean admin,
+                          boolean strike, String source, int argumentIndex) {
+        List<String> values = new ArrayList<>();
+        if (!settings.get().manualLaunches || (strike && !WarTechProvider.verified())) return values;
+        if (argumentIndex == 1) {
+            for (ActiveSite point : active.values()) {
+                if (!current(point, world) || !granted(point, player, admin)) continue;
+                if (strike && !point.mapping.strikes.isEmpty()) values.add(point.site.id.toString());
+                if (!strike && !point.mapping.launches.isEmpty()) {
+                    values.add(point.site.id.toString());
+                    if (!values.contains(point.site.owner)) values.add(point.site.owner);
+                }
+            }
+            return values;
+        }
+        for (ActiveSite point : active.values()) {
+            if (!source.equals(point.site.id.toString()) && (strike || !source.equals(point.site.owner))) continue;
+            if (!current(point, world) || !granted(point, player, admin)) continue;
+            if (argumentIndex == 2) {
+                for (String id : strike ? point.mapping.strikes.keySet() : point.mapping.launches.keySet()) {
+                    if (!values.contains(id)) values.add(id);
+                }
+            } else if (strike && argumentIndex == 3 && FactionCore.INSTANCE != null) {
+                for (ActiveSite target : active.values()) {
+                    if (target != point && current(target, world)
+                            && FactionCore.INSTANCE.areHostile(point.site.owner, target.site.owner)) {
+                        values.add(target.site.id.toString());
+                    }
+                }
+            }
+        }
+        return values;
     }
 
     private boolean granted(ActiveSite point, EntityPlayer player, boolean admin) {
@@ -443,7 +472,7 @@ final class SiteOperations {
         SimulationData.Asset asset = runtime.activeAsset(vehicle);
         ActiveSite point = asset == null ? null : active.get(asset.siteId);
         if (!currentForDefense(point, world) || !runtime.data().getSite(point.site.id).defenseArmed
-                || !point.site.owner.equals(asset.owner) || point.mapping.defense == null
+                || !point.site.owner.equals(Objects.requireNonNull(asset).owner) || point.mapping.defense == null
                 || !livePad(point, vehicle) || !hostile(point.site.owner, target)) return false;
         if (HbmMissileDefense.hasActiveInterceptor(world, target, point.site.owner)) return false;
         RcSiteConfig.Defense defense = point.mapping.defense;

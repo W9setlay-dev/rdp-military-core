@@ -228,6 +228,11 @@ public final class SimulationRuntime {
         return McHeliVehicleProvider.readiness(entity);
     }
 
+    public static java.util.List<String> serviceTypeNames() {
+        return java.util.Arrays.stream(ServiceRequest.Type.values()).map(Enum::name)
+                .collect(java.util.stream.Collectors.toList());
+    }
+
     public CompletableFuture<OperationRecord> requestService(UUID request, UUID site, String type, String objective) {
         requireServerThread();
         if (config.current() == null) throw new IllegalArgumentException("Load a valid faction configuration first");

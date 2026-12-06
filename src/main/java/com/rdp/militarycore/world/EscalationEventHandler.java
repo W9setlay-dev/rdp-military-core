@@ -20,7 +20,7 @@ public final class EscalationEventHandler {
     private final Supplier<EscalationTracker> trackerSupplier;
     private final StageGrantSink stageGrantSink;
     private final List<FactionEventBus.Subscription> subscriptions =
-            new ArrayList<FactionEventBus.Subscription>();
+            new ArrayList<>();
     private FactionEventBus startedEventBus;
 
     public EscalationEventHandler(Supplier<EscalationTracker> trackerSupplier,

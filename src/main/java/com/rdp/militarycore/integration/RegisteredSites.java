@@ -316,6 +316,19 @@ public final class RegisteredSites {
         return operations.strike(world, source, strike, target, player, admin);
     }
 
+    public List<String> manualTemplates(int dimension) {
+        List<String> ids = new ArrayList<>();
+        for (RcSiteConfig.Site mapping : config.sites.values()) {
+            if (mapping.manual && !mapping.natural && mapping.dimensions.contains(dimension)) ids.add(mapping.id);
+        }
+        return ids;
+    }
+
+    public List<String> completeSiteOperation(WorldServer world, EntityPlayer player, boolean admin,
+                                               String command, String source, int argumentIndex) {
+        return operations.complete(world, player, admin, "strike".equals(command), source, argumentIndex);
+    }
+
     public String strikeStatus(WorldServer world, UUID site) {
         return operations.strikeStatus(world, site);
     }

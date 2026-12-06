@@ -25,15 +25,7 @@ public final class McHeliVehicleCatalog {
                     + " plane=" + ContentRegistries.plane().size() + " ship=" + ContentRegistries.ship().size()
                     + " tank=" + ContentRegistries.tank().size() + " vehicle=" + ContentRegistries.vehicle().size());
         }
-        ContentRegistry<? extends MCH_AircraftInfo> registry;
-        switch (category) {
-            case "helicopter": registry = ContentRegistries.heli(); break;
-            case "plane": registry = ContentRegistries.plane(); break;
-            case "ship": registry = ContentRegistries.ship(); break;
-            case "tank": registry = ContentRegistries.tank(); break;
-            case "vehicle": registry = ContentRegistries.vehicle(); break;
-            default: throw new IllegalArgumentException("Expected helicopter, plane, ship, tank or vehicle");
-        }
+        ContentRegistry<? extends MCH_AircraftInfo> registry = registry(category);
         if (selection.startsWith("id:")) {
             String key = selection.substring(3);
             if (key.isEmpty() || key.length() > 192) throw new IllegalArgumentException("Invalid registry key");
@@ -58,6 +50,32 @@ public final class McHeliVehicleCatalog {
         sorted.entrySet().stream().skip((long) (page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
                 .forEach(row -> output.add(describeDefinition(category, row.getKey(), row.getValue())));
         return output;
+    }
+
+    public static List<String> completions(String category) {
+        if (!McHeliVehicleProvider.canReadRegistry()) return Collections.emptyList();
+        ContentRegistry<? extends MCH_AircraftInfo> registry;
+        try {
+            registry = registry(category);
+        } catch (IllegalArgumentException invalid) {
+            return Collections.emptyList();
+        }
+        List<String> values = new ArrayList<>();
+        int pages = Math.max(1, (registry.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        for (int page = 1; page <= pages; page++) values.add(Integer.toString(page));
+        registry.entries().stream().map(row -> "id:" + row.getKey()).sorted().forEach(values::add);
+        return values;
+    }
+
+    private static ContentRegistry<? extends MCH_AircraftInfo> registry(String category) {
+        switch (category) {
+            case "helicopter": return ContentRegistries.heli();
+            case "plane": return ContentRegistries.plane();
+            case "ship": return ContentRegistries.ship();
+            case "tank": return ContentRegistries.tank();
+            case "vehicle": return ContentRegistries.vehicle();
+            default: throw new IllegalArgumentException("Expected helicopter, plane, ship, tank or vehicle");
+        }
     }
 
     private static String describeDefinition(String category, String key, MCH_AircraftInfo info) {

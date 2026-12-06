@@ -29,6 +29,7 @@ import com.rdp.militarycore.simulation.SiteBounds;
 import net.darkhax.gamestages.GameStageHelper;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
+import net.minecraft.command.ICommand;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.command.WrongUsageException;
 import net.minecraft.entity.Entity;
@@ -47,6 +48,9 @@ import java.util.ArrayList;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 
@@ -54,8 +58,10 @@ public final class FactionCommand extends CommandBase {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_commands");
     private static final String MISSION_STAGE_PREFIX = "rdp.military.mission.";
     private final FactionCore core;
+    private final Map<String, ICommand> campaignTools;
 
-    public FactionCommand(FactionCore core) {
+    public FactionCommand(FactionCore core, Map<String, ICommand> campaignTools) {
+        this.campaignTools = campaignTools;
         this.core = core;
     }
 
@@ -66,7 +72,7 @@ public final class FactionCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/faction <status|events|launch|strike|nuclear|mission|membership|conflict|policy|config|site|service|ai|lifecycle|escalation|diagnostics|adapter status>";
+        return "/faction help [branch]";
     }
 
     @Override
@@ -75,9 +81,23 @@ public final class FactionCommand extends CommandBase {
     }
 
     @Override
-    public void execute(MinecraftServer server, ICommandSender sender, String[] args)
+    public void execute(MinecraftServer server, ICommandSender sender, String[] input)
             throws CommandException {
-        if (args.length == 0) throw new WrongUsageException(getUsage(sender));
+        String[] args = FactionCommandRoutes.canonicalCommand(input);
+        if (args.length == 0 || "help".equalsIgnoreCase(args[0])) {
+            showHelp(server, sender, args);
+            return;
+        }
+        if ("campaign".equalsIgnoreCase(args[0])) {
+            ICommand tool = args.length > 1 ? campaignTools.get(args[1]) : null;
+            if (tool == null) throw new WrongUsageException("/faction help campaign");
+            if (!tool.checkPermission(server, sender)) throw new CommandException("commands.generic.permission");
+            tool.execute(server, sender, Arrays.copyOfRange(args, 2, args.length));
+            return;
+        }
+        if (!FactionCommandRoutes.hasRoot(args[0].toLowerCase(java.util.Locale.ROOT))) {
+            throw new WrongUsageException(getUsage(sender));
+        }
         if ("escalation".equals(args[0])) {
             requirePermission(sender, 4);
             escalation(sender, args);
@@ -500,58 +520,173 @@ public final class FactionCommand extends CommandBase {
                 + " | <grant|revoke> <site-uuid> <player-uuid> <action> [zone-uuid]");
     }
 
+    private void showHelp(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
+        if (args.length > 2) throw new WrongUsageException(getUsage(sender));
+        if (args.length < 2) {
+            send(sender, "Faction commands: " + String.join(", ",
+                    getTabCompletions(server, sender, new String[]{""}, null)));
+            send(sender, "Use /faction help <branch> for syntax.");
+            return;
+        }
+        List<String> usage = FactionCommandRoutes.usage(args[1], route -> visible(server, sender, route));
+        if (usage.isEmpty()) throw new WrongUsageException(getUsage(sender));
+        usage.forEach(line -> send(sender, line));
+    }
+
+    private boolean visible(MinecraftServer server, ICommandSender sender, FactionCommandRoutes.Route route) {
+        if ("campaign".equals(route.root())) {
+            ICommand tool = campaignTools.get(route.campaignTool());
+            return tool != null && tool.checkPermission(server, sender)
+                    && (route.permission == 0 || sender.canUseCommand(route.permission, tool.getName()));
+        }
+        boolean playerOnly = "checkpoint".equals(route.root()) || "mission".equals(route.root())
+                || route.syntax.startsWith("access explain") || "conflict status <faction>".equals(route.syntax)
+                || "membership".equals(route.root()) && route.permission == 0;
+        return (!playerOnly || sender.getCommandSenderEntity() instanceof EntityPlayerMP)
+                && (route.permission == 0 || sender.canUseCommand(route.permission, getName()));
+    }
+
     @Override
     public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender,
                                           String[] args, BlockPos targetPosition) {
-        if (args.length == 2 && "membership".equals(args[0])) {
-            return sender.canUseCommand(4, getName())
-                    ? getListOfStringsMatchingLastWord(args, "status", "apply", "withdraw", "approve")
-                    : getListOfStringsMatchingLastWord(args, "status", "apply", "withdraw");
+        if (args.length == 0) return Collections.emptyList();
+        List<String> matches = getListOfStringsMatchingLastWord(args, FactionCommandRoutes.complete(args,
+                route -> visible(server, sender, route),
+                (token, input) -> completionValues(server, sender, targetPosition, token, input)));
+        return matches.size() <= 100 ? matches : matches.subList(0, 100);
+    }
+
+    private List<String> completionValues(MinecraftServer server, ICommandSender sender, BlockPos target,
+                                          String token, String[] args) {
+        SimulationRuntime runtime = core.getSimulation();
+        SimulationData data = runtime != null && runtime.isLoaded() && runtime.data().getReadError() == null
+                ? runtime.data() : null;
+        ConfigSnapshot config = core.getV2Config() == null ? null : core.getV2Config().current();
+        switch (token) {
+            case "<branch>":
+                return getTabCompletions(server, sender, new String[]{args[args.length - 1]}, target);
+            case "<site-action>": return enumNames(SiteAction.values());
+            case "<zone-kind>": return enumNames(SimulationData.ZoneKind.values());
+            case "<site-condition>": return enumNames(SimulationData.SiteCondition.values());
+            case "<faction-status>": return enumNames(SimulationData.FactionStatus.values());
+            case "<conflict-state>": return enumNames(Conflict.values());
+            case "<squad-order>": return enumNames(com.rdp.militarycore.ai.squad.SquadRecord.Order.values());
+            case "<service-type>": return SimulationRuntime.serviceTypeNames();
+            case "<origin-taxi-or-dash>":
+            case "<destination-taxi-or-dash>": return Collections.singletonList("-");
+            case "<page>": return Collections.singletonList("1");
+            case "<page-or-definition>":
+                if (!net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) break;
+                return com.rdp.militarycore.integration.McHeliVehicleCatalog.completions(args[args.length - 2]);
+            case "<dimension>":
+                return Collections.singletonList(Integer.toString(sender.getEntityWorld().provider.getDimension()));
+            case "<online-player>":
+                return server.getPlayerList().getPlayers().stream()
+                        .map(EntityPlayerMP::getName).collect(Collectors.toList());
+            case "<player-uuid>":
+                return server.getPlayerList().getPlayers().stream()
+                        .map(player -> player.getUniqueID().toString()).collect(Collectors.toList());
+            case "<faction>":
+            case "<active-faction>":
+                return config == null ? Collections.emptyList() : config.factions.keySet().stream().map(id -> "rdp:" + id)
+                        .filter(id -> !"<active-faction>".equals(token) || data != null
+                                && data.getFactionStatus(id) != SimulationData.FactionStatus.EXTINCT)
+                        .collect(Collectors.toList());
+            case "<facility>":
+                return config == null ? Collections.emptyList() : new ArrayList<>(config.facilities.keySet());
+            case "<combat-scenario>":
+                return core.getEventScheduler() == null ? Collections.emptyList() : core.getEventScheduler().combatScenarioIds();
+            case "<x>":
+            case "<y>":
+            case "<chunk-x>":
+            case "<chunk-z>":
+            case "<z>":
+                if (target == null) return Collections.emptyList();
+                int coordinate = "<x>".equals(token) ? target.getX() : "<y>".equals(token) ? target.getY() : target.getZ();
+                if ("<chunk-x>".equals(token)) coordinate = target.getX() >> 4;
+                if ("<chunk-z>".equals(token)) coordinate = target.getZ() >> 4;
+                return Collections.singletonList(Integer.toString(coordinate));
+            default: break;
         }
-        if (args.length == 2 && "escalation".equals(args[0]) && sender.canUseCommand(4, getName())) {
-            return getListOfStringsMatchingLastWord(args, "capabilities", "site", "network", "bind-mobile", "explain", "run", "mission");
-        }
-        if (args.length == 3 && "escalation".equals(args[0]) && "run".equals(args[1])
-                && sender.canUseCommand(4, getName())) {
-            return getListOfStringsMatchingLastWord(args, core.getEventScheduler().combatScenarioIds());
-        }
-        if (args.length == 2 && "native".equals(args[0]) && sender.canUseCommand(2, getName())) {
-            return getListOfStringsMatchingLastWord(args, "capabilities", "vehicles", "vehicle");
-        }
-        if (args.length == 3 && "native".equals(args[0]) && "vehicles".equals(args[1])
-                && sender.canUseCommand(2, getName())) {
-            return getListOfStringsMatchingLastWord(args, "helicopter", "plane", "ship", "tank", "vehicle");
-        }
-        if (args.length == 2 && "site".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
-            return getListOfStringsMatchingLastWord(args, "list", "inspect", "describe", "readiness", "defense", "damage-policy");
-        }
-        if (args.length == 2 && "strike".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
-            return getListOfStringsMatchingLastWord(args, "status");
-        }
-        if (args.length == 2 && "service".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
-            return sender.canUseCommand(4, getName()) ? getListOfStringsMatchingLastWord(args, "request", "status", "link", "cancel")
-                    : getListOfStringsMatchingLastWord(args, "status");
-        }
-        if (args.length == 1) {
-            return sender.canUseCommand(2, getName())
-                    ? getListOfStringsMatchingLastWord(args, "status", "events", "launch", "mission", "membership", "config",
-                    "strike", "site", "service", "lifecycle", "diagnostics", "doctor", "adapter", "entity", "entities",
-                    "operations", "incidents", "access", "native")
-                    : getListOfStringsMatchingLastWord(args, "status", "events", "launch", "strike", "mission", "access", "membership");
-        }
-        if (args.length == 2 && "nuclear".equals(args[0]) && sender.canUseCommand(4, getName())) {
-            return getListOfStringsMatchingLastWord(args, "status", "launch");
-        }
-        if (args.length == 2 && "config".equalsIgnoreCase(args[0]) && sender.canUseCommand(2, getName())) {
-            return sender.canUseCommand(4, getName())
-                    ? getListOfStringsMatchingLastWord(args, "validate", "reload", "stage-legacy", "migrate-save", "migrate-resources")
-                    : getListOfStringsMatchingLastWord(args, "validate");
-        }
-        if (args.length == 2 && "mission".equalsIgnoreCase(args[0])) {
-            return getListOfStringsMatchingLastWord(args, "status", "survey", "list", "accept",
-                    "inspect", "repair", "report", "abandon");
+        if (data == null) return Collections.emptyList();
+        switch (token) {
+            case "<site>":
+            case "<other-site>":
+            case "<target-site>":
+                return data.getSites().stream().map(site -> site.id.toString())
+                        .filter(id -> "<site>".equals(token) || !id.equals(args[args.length - 2]))
+                        .collect(Collectors.toList());
+            case "<manual-template>":
+                return runtime.registeredSites().manualTemplates(sender.getEntityWorld().provider.getDimension());
+            case "<event-uuid>":
+                return data.getEventExecutions().stream().map(event -> event.id.toString()).collect(Collectors.toList());
+            case "<operation-uuid>":
+                return data.getOperations().stream().map(operation -> operation.id.toString()).collect(Collectors.toList());
+            case "<aviation-uuid>":
+                return data.getOperations().stream().filter(operation -> operation.aviation != null)
+                        .map(operation -> operation.id.toString()).collect(Collectors.toList());
+            case "<vehicle-uuid>":
+                return data.getAssets().stream().filter(asset -> data.getVehicleOrder(asset.id) != null)
+                        .map(asset -> asset.id.toString()).collect(Collectors.toList());
+            case "<zone>":
+                try {
+                    return data.getZones(UUID.fromString(args[2])).stream()
+                            .map(zone -> zone.id.toString()).collect(Collectors.toList());
+                } catch (IllegalArgumentException invalid) {
+                    return Collections.emptyList();
+                }
+            case "<local-entity>":
+            case "<entity-uuid>":
+                int dimension = sender.getEntityWorld().provider.getDimension();
+                if ("native".equalsIgnoreCase(args[0])) {
+                    try {
+                        dimension = Integer.parseInt(args[2]);
+                    } catch (NumberFormatException invalid) {
+                        return Collections.emptyList();
+                    }
+                }
+                WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(dimension);
+                return world == null || world.getMinecraftServer() != server ? Collections.emptyList()
+                        : world.loadedEntityList.stream()
+                        .filter(entity -> entity.isEntityAlive() && !(entity instanceof EntityPlayer))
+                        .map(entity -> entity.getUniqueID().toString()).collect(Collectors.toList());
+            case "<service-uuid>":
+                return data.getOperations().stream().filter(operation -> "military_service".equals(operation.sourceOwner))
+                        .map(operation -> operation.id.toString()).collect(Collectors.toList());
+            case "<asset>":
+                return data.getAssets().stream().map(asset -> asset.id.toString()).collect(Collectors.toList());
+            case "<actor>":
+                return data.getAssets().stream().filter(asset -> data.getActor(asset.id) != null)
+                        .map(asset -> asset.id.toString()).collect(Collectors.toList());
+            case "<squad>":
+                return data.getSquads().stream().map(squad -> squad.id.toString()).collect(Collectors.toList());
+            case "<mission-definition>":
+                if (config == null || !(sender.getCommandSenderEntity() instanceof EntityPlayerMP)) break;
+                EntityPlayerMP player = (EntityPlayerMP) sender.getCommandSenderEntity();
+                SimulationData.Site local = data.findSite(player.dimension, player.getPosition());
+                if (local == null || !player.isEntityAlive() || player.isSpectator()) break;
+                long now = server.getWorld(0).getTotalWorldTime();
+                return config.missions.keySet().stream().filter(definition -> missionExecutorReady(runtime, definition)
+                        && data.offersMission(player.getUniqueID(), local, config, definition, now))
+                        .collect(Collectors.toList());
+            case "<launch-site>":
+            case "<source-site>":
+            case "<site-event>":
+            case "<strike-id>":
+            case "<strike-target>":
+                if (!(sender.getEntityWorld() instanceof WorldServer)) break;
+                Entity entity = sender.getCommandSenderEntity();
+                EntityPlayer operator = entity instanceof EntityPlayer ? (EntityPlayer) entity : null;
+                return runtime.registeredSites().completeSiteOperation((WorldServer) sender.getEntityWorld(),
+                        operator, operator == null && sender.canUseCommand(2, getName()),
+                        args[0], args.length > 2 ? args[1] : "", args.length - 1);
+            default: break;
         }
         return Collections.emptyList();
+    }
+
+    private static List<String> enumNames(Enum<?>[] values) {
+        return Arrays.stream(values).map(Enum::name).collect(Collectors.toList());
     }
 
     private void missionBoard(ICommandSender sender, String[] args) throws CommandException {

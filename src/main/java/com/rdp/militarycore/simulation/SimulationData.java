@@ -569,6 +569,14 @@ public final class SimulationData {
         return state.squads.get(id);
     }
 
+    public List<SquadRecord> getSquads() {
+        return new ArrayList<>(state.squads.values());
+    }
+
+    public List<EventExecution> getEventExecutions() {
+        return new ArrayList<>(state.eventExecutions.values());
+    }
+
     public SquadRecord getActorSquad(UUID entity) {
         UUID squad = state.actorSquads.get(entity);
         return squad == null ? null : state.squads.get(squad);

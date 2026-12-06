@@ -157,9 +157,9 @@ public final class FactionCore {
             incidentReactions = new CoreIncidentReactions();
             MinecraftForge.EVENT_BUS.register(incidentReactions);
         }
-        event.registerServerCommand(new FactionCommand(this));
         event.registerServerCommand(new com.rdp.militarycore.command.CheckpointCommand(this));
-        event.registerServerCommand(new CampaignRegistryCommand());
+        CampaignRegistryCommand campaignRegistry = new CampaignRegistryCommand();
+        event.registerServerCommand(campaignRegistry);
         fieldStation = new FieldStation();
         MinecraftForge.EVENT_BUS.register(fieldStation);
         event.registerServerCommand(fieldStation);
@@ -175,6 +175,14 @@ public final class FactionCore {
         livingPerimeter = new LivingPerimeter();
         MinecraftForge.EVENT_BUS.register(livingPerimeter);
         event.registerServerCommand(livingPerimeter);
+        java.util.Map<String, net.minecraft.command.ICommand> campaignTools = new java.util.LinkedHashMap<>();
+        campaignTools.put("field-station", fieldStation);
+        campaignTools.put("old-factory", oldFactory);
+        campaignTools.put("relay", rducRelay);
+        campaignTools.put("perimeter", livingPerimeter);
+        campaignTools.put("probe", architecturalProbe);
+        campaignTools.put("registry", campaignRegistry);
+        event.registerServerCommand(new FactionCommand(this, campaignTools));
     }
 
     @Mod.EventHandler
