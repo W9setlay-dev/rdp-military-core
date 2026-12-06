@@ -26,6 +26,8 @@ import com.rdp.militarycore.simulation.MissionContract;
 import com.rdp.militarycore.simulation.OperationRecord;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
+import com.rdp.militarycore.testing.FactionTestMenu;
+import com.rdp.militarycore.testing.FactionTests;
 import net.darkhax.gamestages.GameStageHelper;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
@@ -97,6 +99,11 @@ public final class FactionCommand extends CommandBase {
         }
         if (!FactionCommandRoutes.hasRoot(args[0].toLowerCase(java.util.Locale.ROOT))) {
             throw new WrongUsageException(getUsage(sender));
+        }
+        if ("menu".equals(args[0]) || "capabilities".equals(args[0]) || "test".equals(args[0])) {
+            FactionTests.requirePermission(sender);
+            executeTests(sender, args);
+            return;
         }
         if ("escalation".equals(args[0])) {
             requirePermission(sender, 4);
@@ -390,6 +397,57 @@ public final class FactionCommand extends CommandBase {
         }
     }
 
+    private void executeTests(ICommandSender sender, String[] args) throws CommandException {
+        FactionTests tests = core.getFactionTests();
+        if (tests == null) throw new CommandException("Faction testing is unavailable while the server is starting or stopping.");
+        if ("menu".equals(args[0])) {
+            if (args.length != 1) throw new WrongUsageException("/faction menu");
+            if (!net.minecraftforge.fml.common.Loader.isModLoaded("modularui")) {
+                throw new CommandException("The faction menu requires ModularUI. Use /faction help test for command access.");
+            }
+            FactionTestMenu.open(getCommandSenderAsPlayer(sender));
+            return;
+        }
+        if ("capabilities".equals(args[0])) {
+            if (args.length > 2) throw new WrongUsageException("/faction capabilities [faction]");
+            tests.capabilities(sender, args.length == 2 ? args[1] : "").forEach(row -> send(sender, row));
+            return;
+        }
+        if (args.length > 1) {
+            switch (args[1]) {
+                case "list":
+                    if (args.length != 2) break;
+                    tests.list(sender).forEach(row -> send(sender, row));
+                    return;
+                case "preview":
+                    if (args.length != 4) break;
+                    tests.preview(sender, args[2], args[3]).forEach(row -> send(sender, row));
+                    return;
+                case "run":
+                    if (args.length != 5 || !"confirm".equals(args[4])) {
+                        throw new WrongUsageException("/faction test run <scenario> <preset> confirm");
+                    }
+                    send(sender, tests.run(sender, args[2], args[3]));
+                    return;
+                case "status":
+                    if (args.length != 3) break;
+                    tests.results(sender, args[2], false).forEach(row -> send(sender, row));
+                    return;
+                case "stop":
+                    if (args.length != 3) break;
+                    send(sender, tests.stop(sender, args[2]));
+                    return;
+                case "results":
+                    if (args.length > 3) break;
+                    tests.results(sender, args.length == 3 ? args[2] : null, false).forEach(row -> send(sender, row));
+                    return;
+                default:
+                    break;
+            }
+        }
+        throw new WrongUsageException("/faction help test");
+    }
+
     private void nativeVehicle(ICommandSender sender, String[] args) throws CommandException {
         requirePermission(sender, 2);
         if (args.length < 4 || args.length > 5) {
@@ -531,6 +589,10 @@ public final class FactionCommand extends CommandBase {
         List<String> usage = FactionCommandRoutes.usage(args[1], route -> visible(server, sender, route));
         if (usage.isEmpty()) throw new WrongUsageException(getUsage(sender));
         usage.forEach(line -> send(sender, line));
+        if ("test".equalsIgnoreCase(args[1])) {
+            send(sender, "Use list to find a scenario and preset. Preview checks requirements without changing the world.");
+            send(sender, "Run requires confirm. Use status to follow the run ID and results to read its outcome.");
+        }
     }
 
     private boolean visible(MinecraftServer server, ICommandSender sender, FactionCommandRoutes.Route route) {
@@ -539,7 +601,7 @@ public final class FactionCommand extends CommandBase {
             return tool != null && tool.checkPermission(server, sender)
                     && (route.permission == 0 || sender.canUseCommand(route.permission, tool.getName()));
         }
-        boolean playerOnly = "checkpoint".equals(route.root()) || "mission".equals(route.root())
+        boolean playerOnly = "menu".equals(route.root()) || "checkpoint".equals(route.root()) || "mission".equals(route.root())
                 || route.syntax.startsWith("access explain") || "conflict status <faction>".equals(route.syntax)
                 || "membership".equals(route.root()) && route.permission == 0;
         return (!playerOnly || sender.getCommandSenderEntity() instanceof EntityPlayerMP)
@@ -563,6 +625,13 @@ public final class FactionCommand extends CommandBase {
                 ? runtime.data() : null;
         ConfigSnapshot config = core.getV2Config() == null ? null : core.getV2Config().current();
         switch (token) {
+            case "<test-scenario>":
+                return core.getFactionTests() == null ? Collections.emptyList() : core.getFactionTests().scenarioIds();
+            case "<test-preset>":
+                return core.getFactionTests() == null ? Collections.emptyList() : core.getFactionTests().presetIds(sender);
+            case "<run-uuid>":
+                return core.getFactionTests() == null ? Collections.emptyList()
+                        : core.getFactionTests().runIds("stop".equalsIgnoreCase(args[1]));
             case "<branch>":
                 return getTabCompletions(server, sender, new String[]{args[args.length - 1]}, target);
             case "<site-action>": return enumNames(SiteAction.values());

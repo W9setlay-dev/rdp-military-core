@@ -288,6 +288,68 @@ public final class JsonEventScheduler {
         return linkedEvents.combatScenarioIds();
     }
 
+    public Map<String, TestScenario> linkedTestScenarios() {
+        return linkedEvents.testScenarios();
+    }
+
+    public boolean withdrawTestContact(UUID event) {
+        return linkedEvents.withdrawTestContact(event);
+    }
+
+    public boolean offerFactionTestRecon(String manualTemplate, UUID source, WorldServer world,
+                                         String faction, BlockPos objective) {
+        if (manualTemplate != null) {
+            return linkedEvents.offerFactionTestRecon(manualTemplate, source, world, faction, objective);
+        }
+        return linkedEvents.offer(EventTemplate.Trigger.FACTION_RECON, null, source, world,
+                faction, objective, null, LinkedEventRunner.now(world));
+    }
+
+    /** A read-only view of the validated configuration used by the scheduler. */
+    public static final class TestScenario {
+        public final String id, revision, faction, trigger, value;
+        public final int dimension, timeout, cooldown;
+        public final boolean enabled, contact, recon;
+        public final List<TestStep> steps;
+
+        TestScenario(EventTemplate template) {
+            id = template.id;
+            revision = template.revision;
+            faction = template.faction;
+            trigger = template.trigger.name();
+            value = template.value;
+            dimension = template.dimension;
+            timeout = template.timeoutTicks;
+            cooldown = template.cooldownTicks;
+            enabled = template.enabled;
+            contact = template.trigger.isCombatContact();
+            recon = template.trigger == EventTemplate.Trigger.FACTION_RECON;
+            List<TestStep> configured = new ArrayList<>();
+            template.steps.values().forEach(step -> configured.add(new TestStep(step)));
+            steps = Collections.unmodifiableList(configured);
+        }
+    }
+
+    public static final class TestStep {
+        public final String id, expected, requiredPhase, fallback, next;
+        public final ScheduledEventDefinition action;
+        public final boolean ownedPad, siteOrigin;
+        public final int stock, minimumPassengers;
+
+        private TestStep(EventTemplate.Step step) {
+            id = step.id;
+            expected = step.outcome().name();
+            requiredPhase = step.requiredPhase;
+            fallback = step.onUnavailable;
+            next = step.onSuccess;
+            action = step.action;
+            ownedPad = step.ownedHbmPad;
+            siteOrigin = step.siteOrigin;
+            stock = step.stockCost;
+            minimumPassengers = step.action.getSpawnType() == EventSpawnType.SITE_TRANSPORT ? step.minimumPassengers : 0;
+        }
+    }
+
     public boolean usesCombatContacts() {
         return linkedEvents.usesCombatContacts();
     }

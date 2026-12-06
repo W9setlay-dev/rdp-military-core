@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 3,
+  "id": "test-hbm-generic-recon",
+  "enabled": true,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "FACTION_RECON",
+  "timeoutTicks": 3200,
+  "steps": [
+    {
+      "id": "observe-impact",
+      "action": "hbm-generic-missile",
+      "siteOrigin": true,
+      "ownedHbmPad": true
+    }
+  ]
+}

@@ -12,6 +12,11 @@ import java.util.function.Predicate;
 final class FactionCommandRoutes {
     private static final Route[] ROUTES = {
             route(0, "help [<branch>]"),
+            route(4, "menu"), route(4, "capabilities [<faction>]"),
+            route(4, "test list"), route(4, "test preview <test-scenario> <test-preset>"),
+            route(4, "test run <test-scenario> <test-preset> confirm"),
+            route(4, "test status <run-uuid>"), route(4, "test stop <run-uuid>"),
+            route(4, "test results [<run-uuid>]"),
             route(0, "status"), route(0, "events"), route(2, "events status <event-uuid>"),
             route(0, "checkpoint"), route(0, "launch <launch-site> [<site-event>]"),
             route(0, "strike <source-site> <strike-id> <strike-target>"), route(2, "strike status <site>"),

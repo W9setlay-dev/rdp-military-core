@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 3,
+  "id": "test-wartech-uragan-recon",
+  "enabled": true,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "FACTION_RECON",
+  "timeoutTicks": 3200,
+  "steps": [
+    {
+      "id": "observe-impact",
+      "action": "wartech-uragan-strike",
+      "siteOrigin": true
+    }
+  ]
+}

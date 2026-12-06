@@ -77,6 +77,7 @@ The detailed architecture and event schema are documented in
 | `/faction membership <status\|apply <faction>\|withdraw>` | Shows membership and lets an unassigned player apply to a configured faction or withdraw their pending application. |
 | `/faction membership approve <online-player> <faction>` | Lets a permission-level-4 operator approve the online player's matching pending application. |
 | `/faction events` | Lists loaded event definition IDs and whether each has scheduled or active occurrences. |
+| `/faction menu` | Opens the level-4 ModularUI faction dashboard. See the [faction testing guide](docs/FACTION_TESTS.md) for preview, live runs, and presets. |
 | `/faction native vehicle <dimension> <entity-uuid> [page]` | Operator inspection of a loaded McHeliCE vehicle's fuel, inventory occupancy, ammunition and cooldowns. The supported Lab archive also reports stored and unmapped hardpoints, external mass, and loadout revision. |
 
 Membership applications and accepted affiliations use the player's Forge save data.

@@ -51,6 +51,16 @@ public class FactionCommandRoutesTest {
     }
 
     @Test
+    public void factionTestingRoutesRequireLevelFourAndExplicitConfirmation() {
+        assertFalse(choices(3, "").contains("menu"));
+        assertFalse(choices(3, "").contains("capabilities"));
+        assertFalse(choices(3, "").contains("test"));
+        assertTrue(choices(4, "").containsAll(Arrays.asList("menu", "capabilities", "test")));
+        assertEquals(Arrays.asList("list", "preview", "run", "status", "stop", "results"), choices(4, "test", ""));
+        assertEquals(Collections.singletonList("confirm"), choices(4, "test", "run", "scenario", "preset", ""));
+    }
+
+    @Test
     public void dispatchCanonicalizesOnlyCommandKeywords() {
         assertArrayEquals(new String[]{"site", "build", "Outpost", "1", "2", "3", "confirm"},
                 FactionCommandRoutes.canonicalCommand(new String[]{"SITE", "BUILD", "Outpost", "1", "2", "3", "CONFIRM"}));

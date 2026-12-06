@@ -53,6 +53,26 @@ final class LinkedEventRunner {
         return new ArrayList<>(templates.keySet());
     }
 
+    Map<String, JsonEventScheduler.TestScenario> testScenarios() {
+        Map<String, JsonEventScheduler.TestScenario> result = new LinkedHashMap<>();
+        templates.forEach((id, template) -> result.put(id, new JsonEventScheduler.TestScenario(template)));
+        return result;
+    }
+
+    boolean withdrawTestContact(UUID event) {
+        return incoming.remove(event) != null;
+    }
+
+    boolean offerFactionTestRecon(String id, UUID source, WorldServer world, String faction, BlockPos objective) {
+        SimulationRuntime runtime = runtime(world);
+        EventTemplate template = templates.get(id);
+        if (runtime == null || template == null || !template.enabled || template.trigger != EventTemplate.Trigger.FACTION_RECON
+                || !faction.equals(template.faction) || world.provider.getDimension() != template.dimension) return false;
+        long now = now(world);
+        enqueue(runtime, template, source, objective, null, now, now);
+        return incoming.containsKey(EventExecution.identity(id, source));
+    }
+
     private static SimulationRuntime runtime(WorldServer world) {
         FactionCore core = FactionCore.INSTANCE;
         SimulationRuntime runtime = core == null ? null : core.getSimulation();
@@ -106,7 +126,7 @@ final class LinkedEventRunner {
             EventExecution execution = new EventExecution(source, template.id, template.revision, home.owner,
                     template.dimension, subject.getPosition(), null, 0, now, now + template.timeoutTicks,
                     now + template.first().action.getDelayTicks(), template.first().id, home.id, subject.getUniqueID());
-            if (runtime.data().contactOnCooldown(execution, template.cooldownTicks)
+            if (runtime.data().contactOnCooldown(execution, effectiveCooldown(execution, template.cooldownTicks))
                     || incoming.values().stream().anyMatch(queued -> home.id.equals(queued.originSite)
                             && template.id.equals(queued.template))) continue;
             incoming.put(execution.id, execution);
@@ -218,6 +238,12 @@ final class LinkedEventRunner {
             }
             EventTemplate template = templates.get(event.template);
             EventTemplate.Step step = template == null ? null : template.steps.get(event.step);
+            FactionCore core = FactionCore.INSTANCE;
+            if (event.phase == EventExecution.Phase.QUEUED && core != null && core.getFactionTests() != null
+                    && core.getFactionTests().stopBeforeDispatch(event)) {
+                close(runtime, event, EventExecution.Phase.CANCELLED, "operator_stopped_test", now);
+                return;
+            }
             if (template == null || !template.enabled || !template.revision.equals(event.revision) || step == null) {
                 close(runtime, event, event.phase == EventExecution.Phase.QUEUED
                         ? EventExecution.Phase.CANCELLED : EventExecution.Phase.RECONCILE_NEEDED, "template_changed", now);
@@ -299,11 +325,18 @@ final class LinkedEventRunner {
             incoming.remove(event.id);
             return true;
         }
-        runtime.submit(() -> runtime.data().scheduleEvent(event, template.cooldownTicks)).whenComplete((changed, failure) -> {
+        int cooldown = effectiveCooldown(event, template.cooldownTicks);
+        runtime.submit(() -> runtime.data().scheduleEvent(event, cooldown)).whenComplete((changed, failure) -> {
             if (failure == null) incoming.remove(event.id);
             logFailure(event.id, failure);
         });
         return true;
+    }
+
+    private static int effectiveCooldown(EventExecution event, int configured) {
+        FactionCore core = FactionCore.INSTANCE;
+        return core == null || core.getFactionTests() == null ? configured
+                : core.getFactionTests().effectiveCooldown(event, configured);
     }
 
     private void recoverTriggers(SimulationData data, long now) {

@@ -23,6 +23,8 @@ import com.rdp.militarycore.network.FactionNetworkRegistry;
 import com.rdp.militarycore.projectile.CoreGuidedProjectile;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
+import com.rdp.militarycore.testing.FactionTestMenu;
+import com.rdp.militarycore.testing.FactionTests;
 import com.rdp.militarycore.world.EscalationEventHandler;
 import com.rdp.militarycore.world.EscalationTracker;
 import com.rdp.militarycore.world.FactionReconEventHandler;
@@ -57,7 +59,7 @@ import java.io.IOException;
         name = FactionCore.MOD_NAME,
         version = FactionCore.VERSION,
         acceptedMinecraftVersions = "[1.12.2]",
-        dependencies = "required-after:techguns;after:mcheli;required-after:gamestages;required-after:mixinbooter;after:rdpcore;after:ftbquests"
+        dependencies = "required-after:techguns;after:mcheli;after:modularui;required-after:gamestages;required-after:mixinbooter;after:rdpcore;after:ftbquests"
 )
 public final class FactionCore {
     private static final Logger LOGGER = LogManager.getLogger("rdp_military_core");
@@ -87,6 +89,7 @@ public final class FactionCore {
     private RducRelay rducRelay;
     private LivingPerimeter livingPerimeter;
     private SimulationRuntime simulation;
+    private FactionTests factionTests;
     private V2ConfigLoader v2Config;
     private java.nio.file.Path v3ProfilePath;
     private V3Profile v3Profile;
@@ -97,6 +100,7 @@ public final class FactionCore {
 
     @Mod.EventHandler
     public void preInitialize(FMLPreInitializationEvent event) {
+        if (Loader.isModLoaded("modularui")) FactionTestMenu.register();
         FactionPlayerCapability.register();
         EntityRegistry.registerModEntity(new ResourceLocation(MOD_ID, "core_guided_projectile"),
                 CoreGuidedProjectile.class, "core_guided_projectile", 1, this, 192, 3, true);
@@ -125,6 +129,8 @@ public final class FactionCore {
                 v3ProfilePath.getParent().resolve("ai"));
         MinecraftForge.EVENT_BUS.register(simulation);
         MinecraftForge.EVENT_BUS.register(simulation.registeredSites());
+        factionTests = new FactionTests(this, event.getServer());
+        MinecraftForge.EVENT_BUS.register(factionTests);
     }
 
     @Mod.EventHandler
@@ -195,6 +201,10 @@ public final class FactionCore {
 
     @Mod.EventHandler
     public void serverStopping(FMLServerStoppingEvent event) {
+        if (factionTests != null) {
+            MinecraftForge.EVENT_BUS.unregister(factionTests);
+            factionTests = null;
+        }
         if (simulation != null) {
             MinecraftForge.EVENT_BUS.unregister(simulation.registeredSites());
             MinecraftForge.EVENT_BUS.unregister(simulation);
@@ -252,6 +262,10 @@ public final class FactionCore {
 
     public SimulationRuntime getSimulation() {
         return simulation != null && simulation.isLoaded() ? simulation : null;
+    }
+
+    public FactionTests getFactionTests() {
+        return factionTests;
     }
 
     public SiteAuthorization getSiteAuthorization() {

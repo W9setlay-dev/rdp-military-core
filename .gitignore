@@ -13,4 +13,5 @@ hs_err_pid*.log
 !/scripts/verify-native-vehicle.cjs
 /integration/
 *.md
+!/docs/FACTION_TESTS.md
 README.md/

@@ -137,8 +137,9 @@ final class EventTemplate {
                 throw new IllegalArgumentException("Step " + stepId + " requires a trigger with a responding site for SITE_TRANSPORT");
             }
             if (siteOrigin && !ownedHbmPad && step.outcome() != Outcome.RECON_ARRIVAL
-                    && step.outcome() != Outcome.PATROL_RETURN && !transport) {
-                throw new IllegalArgumentException("siteOrigin requires a site ground mission, owned HBM pad or WarTech UAV");
+                    && step.outcome() != Outcome.PATROL_RETURN && !transport
+                    && !(trigger == Trigger.FACTION_RECON && action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT)) {
+                throw new IllegalArgumentException("siteOrigin requires a site ground mission, owned HBM pad, WarTech UAV or recon-assigned MLRS");
             }
             if (steps.put(stepId, step) != null) throw new IllegalArgumentException("Duplicate step " + stepId);
             revision.append('\n').append(actionRevisions.get(actionId));

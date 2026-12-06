@@ -433,6 +433,17 @@ public final class SimulationRuntime {
             }
             return CompletableFuture.completedFuture(prior);
         }
+        AviationRelocation flight = previewAviationRelocation(aircraft, pilot, destination, originBase,
+                originParking, originTaxi, destinationBase, destinationParking, destinationTaxi, cruiseY, passengers);
+        long now = server.getWorld(0).getTotalWorldTime();
+        return submit(() -> data.reserveAviationRelocation(request, flight, now, now + 4800));
+    }
+
+    public AviationRelocation previewAviationRelocation(
+            UUID aircraft, UUID pilot, UUID destination, String originBase, String originParking,
+            String originTaxi, String destinationBase, String destinationParking, String destinationTaxi, int cruiseY,
+            Map<Integer, UUID> passengers) {
+        requireServerThread();
         SimulationData.Asset asset = data.getAsset(aircraft);
         SimulationData.VehicleOrderRecord vehicle = data.getVehicleOrder(aircraft);
         Entity entity = loadedAssets.get(aircraft);
@@ -454,8 +465,7 @@ public final class SimulationRuntime {
                 McHeliRelocation.facility(world, arrival, vehicle.aircraft.category,
                         destinationBase, destinationParking, destinationTaxi), passengers);
         McHeliRelocation.checkDeparture(entity, flight, home, arrival);
-        long now = server.getWorld(0).getTotalWorldTime();
-        return submit(() -> data.reserveAviationRelocation(request, flight, now, now + 4800));
+        return flight;
     }
 
     public String registerAviationMarker(UUID siteId, BlockPos pos) {
@@ -786,6 +796,14 @@ public final class SimulationRuntime {
                                                        BlockPos objective, BlockPos relay,
                                                        BlockPos defensePost, BlockPos challengePost,
                                                        boolean recurring) {
+        CheckpointRecord record = previewCheckpoint(site, defender, challenger, objective, relay,
+                defensePost, challengePost, recurring);
+        return submit(() -> data.stageCheckpoint(record));
+    }
+
+    public CheckpointRecord previewCheckpoint(UUID site, UUID defender, UUID challenger, BlockPos objective,
+                                               BlockPos relay, BlockPos defensePost, BlockPos challengePost,
+                                               boolean recurring) {
         requireServerThread();
         SimulationData.Site location = data.getSite(site);
         if (location == null || aiConfig == null) throw new IllegalArgumentException("Unknown site or unavailable AI profile");
@@ -795,10 +813,16 @@ public final class SimulationRuntime {
                 || world.isAirBlock(objective.down()) || world.isAirBlock(relay)) {
             throw new IllegalArgumentException("Checkpoint requires loaded control and relay blocks inside the site");
         }
-        CheckpointRecord record = new CheckpointRecord(site, defender, challenger, location.bounds.dimension,
+        return new CheckpointRecord(site, defender, challenger, location.bounds.dimension,
                 objective, relay, defensePost, challengePost, DecisionDirector.blockId(world, objective.down()),
                 DecisionDirector.blockId(world, relay), aiConfig.revision, checkpointTime(), recurring);
-        return submit(() -> data.stageCheckpoint(record));
+    }
+
+    public CompletableFuture<Boolean> interruptTestCheckpoint(CheckpointRecord checkpoint) {
+        requireServerThread();
+        long now = checkpointTime();
+        return submit(() -> data.advanceCheckpoint(checkpoint, CheckpointRecord.Phase.INTERRUPTED,
+                now, "operator_stopped_test", "hold_at_home"));
     }
 
     public String checkpointStatus(CheckpointRecord checkpoint) {
