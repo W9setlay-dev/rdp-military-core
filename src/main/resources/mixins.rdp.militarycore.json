@@ -30,6 +30,7 @@
     "MixinWarTechSiteStrikeImpact",
     "MixinWarTechFactionImpactBlocks",
     "MixinWarTechLinkedMlrs",
+    "MixinWarTechGarrisonTarget",
     "MixinTechgunsCheckpointDamage",
     "MixinCustomNpcCheckpointTarget",
     "MixinTechgunsWorldgenStructure",

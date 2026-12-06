@@ -1,5 +1,15 @@
 # Faction escalation in the lightweight RDP V3 Lab
 
+## Site rosters with WarTech garrison builds
+
+The Lab provider `2.1.0-garrison-dev148` has SHA-256 `72F2B2E7E9694D70B70EB663F600F56A8166429C11E936596F80626B00CF963E`. The older verified vehicle build still loads, and its stored strike ledgers retain their stock and cooldown on upgrade to dev148. Native garrison slots require dev148.
+
+Add `npcs` to a Recurrent Complex site entry in `config/rdp-military-core/v3/recurrent-complex-sites.json`. Each slot has `id`, `type`, `role`, `offset`, and `facing`. For `customnpcs:customnpc`, `existingName` matches the authored display name near the slot. `clone` and `cloneTab` optionally name an existing server-side CustomNPC clone. For `wartecmod:garrison_npc`, `garrisonRole` sets the native role of a site-created recruit. A named slot without a clone or garrison role only binds an existing NPC. A site records its initial spawner state and reuses the chosen entity UUID or the fallback deployment receipt across restarts.
+
+Use `registeredRosters` at the root of the same config for existing registered territories and Techguns structures. Select one roster per faction, facility archetype, and dimension. Here `offset` starts at the minimum corner of the registered bounds. Techguns and WarTech vehicle adoption requires `existingName`. WarTech vehicles must already belong to the site's native team without a player owner. A roster with a radar and launcher can use the existing `defense` configuration with `LOCAL` autonomy. Native player recruits can be explicitly enrolled through the faction actor command by the recruit owner with a matching faction. WarTech continues to manage native training, orders, and crew assignments.
+
+The mobile interception path requires a hostile eligible target, a powered radar and operational launcher, coverage, ammunition, and a site authorized to engage. dev148's mobile launchers exclude strategic missiles in their native eligibility check. Use the site readiness command to distinguish an armed network from one held by its site or equipment state.
+
 ## Source and profile
 
 Implementation starts from release commit `db47a8c4b304aa6242e5699104b61921fc372b33`. The active installation was read from the Prism instance `RDP-V3-Lab`. The active profile is `balanced-post-harvest`. Prism selects Minecraft 1.12.2 and Forge 14.23.5.2859. The active and lightweight server logs report Forge 14.23.5.2864 and Cleanroom 0.6.12-alpha. Builds use ForgeGradle 2.3, Forge 14.23.5.2847 userdev and Java 8.

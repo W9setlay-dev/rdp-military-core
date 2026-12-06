@@ -13,6 +13,7 @@ import net.minecraft.entity.EntityLiving;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.AxisAlignedBB;
@@ -69,8 +70,11 @@ final class SiteDeployment {
         if (slot.vehicle) {
             return Vehicle.available(slot) ? null : "Unsupported or unavailable WarTech profile " + slot.type;
         }
+        if ("wartecmod:garrison_npc".equals(slot.type) && !NativeSiteNpc.validGarrisonRole(slot.garrisonRole)) {
+            return "Unsupported WarTech garrison provider or role " + slot.garrisonRole;
+        }
         return ForgeRegistries.ENTITIES.containsKey(new ResourceLocation(slot.type))
-                ? null : "Unknown Techguns entity " + slot.type;
+                ? null : "Unknown native roster entity " + slot.type;
     }
 
     void tick(WorldServer world, RecurrentComplexProvider provider, RecurrentComplexProvider.Placement placement,
@@ -82,8 +86,10 @@ final class SiteDeployment {
             radios.put(site.id, new Radio(mapping, radio, site.bounds.dimension, tick));
         }
         if (runtime.isWritePending()) return;
+        if (mapping.slots.stream().anyMatch(RcSiteConfig.Slot::fallbackNpc)) initiallySpawnerFree(world, site);
         for (RcSiteConfig.Slot slot : mapping.slots) {
-            UUID id = RegisteredSites.uuid("rc-slot:" + site.id + ":" + slot.id);
+            UUID id = RegisteredSites.uuid(provider == null ? "registered-slot:" + site.id + ":" + mapping.id + ":" + slot.id
+                    : "rc-slot:" + site.id + ":" + slot.id);
             deploy(world, provider, placement, mapping, size, site, slot, id);
             if (runtime.isWritePending()) return;
         }
@@ -93,7 +99,7 @@ final class SiteDeployment {
                    RcSiteConfig.Site mapping, int[] size, SimulationData.Site site, RcSiteConfig.Slot slot, UUID id)
             throws ReflectiveOperationException {
         SimulationData data = runtime.data();
-        if (!data.canUseSite(site.id)) return false;
+        if (!data.canUseSite(site.id) || (!slot.vehicle && !runtime.actorProvidersReady())) return false;
         SimulationData.Asset existing = data.getAsset(id);
         if (existing != null && existing.status == SimulationData.AssetState.RETIRED) return true;
         Entity entity = world.getEntityFromUuid(id);
@@ -114,19 +120,22 @@ final class SiteDeployment {
                 lastStatus = "Routine role unavailable for " + slot.id + ": " + slot.role;
                 return false;
             }
-            schedule = new RoutineSchedule(provider.position(placement, slot.routine.duty, size),
-                    provider.position(placement, slot.routine.rest, size));
+            schedule = new RoutineSchedule(position(provider, placement, slot.routine.duty, size),
+                    position(provider, placement, slot.routine.rest, size));
             if (!site.bounds.contains(schedule.duty) || !site.bounds.contains(schedule.rest)) {
                 lastStatus = "Routine leaves site bounds for " + slot.id;
                 return false;
             }
             routineRevision = "|" + schedule.duty.toLong() + "|" + schedule.rest.toLong();
         }
+        BlockPos pos = position(provider, placement, slot.offset, size);
+        String npcRevision = slot.fallbackNpc()
+                ? "|" + slot.cloneName + "|" + slot.cloneTab + "|" + slot.garrisonRole + "|" + slot.existingName : "";
         UUID revision = RegisteredSites.uuid(site.id + "|" + site.owner + "|" + placement.id + "|" + slot.id
                 + "|" + slot.type + "|" + slot.role + "|" + slot.offset + "|" + slot.facing
                 + "|" + slot.waypoint + "|" + slot.initialPower + "|" + slot.interceptors
                 + "|" + slot.ammunition + routineRevision + (slot.duty == null ? ""
-                : "|" + slot.duty + "|" + slot.frontline + "|" + slot.texture + "|" + slot.gunnerSeat));
+                : "|" + slot.duty + "|" + slot.frontline + "|" + slot.texture + "|" + slot.gunnerSeat) + npcRevision);
         UUID recordedRevision = existing == null ? null : existing.deploymentRevision;
         if (recordedRevision != null && !revision.equals(recordedRevision)) {
             lastStatus = "Slot definition changed since deployment was prepared: " + slot.id;
@@ -146,14 +155,17 @@ final class SiteDeployment {
             Map<UUID, Long> next = attempts.computeIfAbsent(world, ignored -> new HashMap<>());
             if (now < next.getOrDefault(id, 0L)) return false;
             next.put(id, now + settings.get().spawnRetryTicks);
-            BlockPos pos = provider.position(placement, slot.offset, size);
             if (!world.isBlockLoaded(pos) || !site.bounds.contains(pos)) return false;
             String problem = diagnose(slot);
             if (problem != null) {
                 lastStatus = problem;
                 return false;
             }
-            BlockPos post = slot.frontline == null ? null : provider.position(placement, slot.frontline, size);
+            if (existing == null && bindAuthored(world, mapping, site, slot, pos, schedule)) return false;
+            if (provider == null && !slot.fallbackNpc()) return true;
+            if (slot.fallbackNpc() && ((slot.cloneName.isEmpty() && slot.garrisonRole.isEmpty())
+                    || !initiallySpawnerFree(world, site))) return true;
+            BlockPos post = slot.frontline == null ? null : position(provider, placement, slot.frontline, size);
             if (slot.duty == McHeliGround.Duty.AIR_PATROL || slot.duty == McHeliGround.Duty.FPV) {
                 if (slot.duty == McHeliGround.Duty.FPV && McHeliAir.helipad(world, site, pos) == null) {
                     lastStatus = "FPV deployment requires a registered Wingman HELIPAD marker at " + pos.down();
@@ -183,9 +195,12 @@ final class SiteDeployment {
                 lastStatus = "RECONCILE_NEEDED for " + slot.id + " (" + id + "): no matching loaded entity";
                 return false;
             }
-            EnumFacing direction = provider.facing(placement, slot.facing);
+            EnumFacing direction = provider == null ? slot.facing : provider.facing(placement, slot.facing);
             entity = slot.duty != null ? McHeliGround.create(world, slot, pos, post, direction)
                     : slot.vehicle ? Vehicle.create(world, slot, site.owner)
+                    : "customnpcs:customnpc".equals(slot.type) ? NativeSiteNpc.createCustomNpc(world, slot)
+                    : "wartecmod:garrison_npc".equals(slot.type)
+                        ? NativeSiteNpc.createGarrison(world, slot, pos, site.owner, site.id)
                     : EntityList.createEntityByIDFromName(new ResourceLocation(slot.type), world);
             if (entity == null || (!slot.vehicle && (!(entity instanceof EntityLiving)
                     || runtime.verifiedActorHash(entity) == null))) {
@@ -194,7 +209,7 @@ final class SiteDeployment {
             }
             entity.setLocationAndAngles(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5,
                     direction.getHorizontalAngle(), 0);
-            BlockPos waypoint = slot.waypoint == null ? null : provider.position(placement, slot.waypoint, size);
+            BlockPos waypoint = slot.waypoint == null ? null : position(provider, placement, slot.waypoint, size);
             if (!clear(world, entity, pos, waypoint == null) || (waypoint != null && !world.isBlockLoaded(waypoint))) {
                 lastStatus = "Blocked slot " + slot.id + " at " + pos;
                 return false;
@@ -216,7 +231,7 @@ final class SiteDeployment {
             else if (slot.vehicle && slot.duty == null) Vehicle.supply(entity, slot);
             if (entity instanceof EntityLiving) {
                 EntityLiving actor = (EntityLiving) entity;
-                actor.onInitialSpawn(world.getDifficultyForLocation(pos), null);
+                if (!slot.fallbackNpc()) actor.onInitialSpawn(world.getDifficultyForLocation(pos), null);
                 actor.enablePersistence();
             }
             if (!world.spawnEntity(entity) || world.getEntityFromUuid(id) != entity || entity.isDead) {
@@ -224,6 +239,7 @@ final class SiteDeployment {
                 lastStatus = "Native spawn declined for " + slot.id;
                 return false;
             }
+            if ("wartecmod:garrison_npc".equals(slot.type)) NativeSiteNpc.observeGarrison(entity);
             spawnedNow = true;
         }
         if (slot.waypoint != null && !entity.getEntityData().getBoolean("RdpRcFlightStarted")) {
@@ -251,6 +267,111 @@ final class SiteDeployment {
         lastStatus = "Deployed " + slot.id + " for " + site.owner + " " + id;
         LOG.info(lastStatus);
         return false;
+    }
+
+    static BlockPos position(RecurrentComplexProvider provider, RecurrentComplexProvider.Placement placement,
+                                     BlockPos offset, int[] size) throws ReflectiveOperationException {
+        return provider == null ? placement.bounds.min.add(offset) : provider.position(placement, offset, size);
+    }
+
+    static UUID authoredSlotEntity(WorldServer world, SimulationData.Site site, RcSiteConfig.Site mapping,
+                                   RcSiteConfig.Slot slot) {
+        NBTTagCompound receipt = RegisteredSites.Journal.get(world).operation(site.id, authoredSlotKey(mapping, slot.id), false);
+        return site.owner.equals(receipt.getString("Owner")) && slot.type.equals(receipt.getString("Type"))
+                && receipt.hasUniqueId("Entity")
+                ? receipt.getUniqueId("Entity") : null;
+    }
+
+    private static String authoredSlotKey(RcSiteConfig.Site mapping, String slot) {
+        return "authored-slot:" + mapping.id + ":" + slot;
+    }
+
+    private boolean bindAuthored(WorldServer world, RcSiteConfig.Site mapping, SimulationData.Site site,
+                                 RcSiteConfig.Slot slot, BlockPos pos, RoutineSchedule schedule)
+            throws ReflectiveOperationException {
+        boolean garrison = "wartecmod:garrison_npc".equals(slot.type);
+        if (slot.existingName.isEmpty() && !garrison) return false;
+        RegisteredSites.Journal journal = RegisteredSites.Journal.get(world);
+        String key = authoredSlotKey(mapping, slot.id);
+        NBTTagCompound receipt = journal.operation(site.id, key, false);
+        Entity candidate;
+        if (receipt.hasUniqueId("Entity")) {
+            if (!site.owner.equals(receipt.getString("Owner")) || !slot.type.equals(receipt.getString("Type"))) return true;
+            UUID id = receipt.getUniqueId("Entity");
+            candidate = world.getEntityFromUuid(id);
+            if (candidate == null || candidate.isDead) return true;
+            SimulationData.Asset asset = runtime.data().getAsset(id);
+            if (asset != null) {
+                if (slot.vehicle && site.id.equals(asset.siteId) && site.owner.equals(asset.owner)) {
+                    liveVehicles.put(id, candidate);
+                    candidate.getEntityData().setUniqueId(VEHICLE_SITE, site.id);
+                } else if (!slot.vehicle && site.id.equals(asset.siteId) && site.owner.equals(asset.owner)
+                        && runtime.data().getActor(id) != null && runtime.data().getActorSquad(id) == null
+                        && !runtime.data().getActor(id).siteSquadInitialized) {
+                    assignSquad(mapping, site, slot, id);
+                }
+                return true;
+            }
+        } else {
+            candidate = null;
+            AxisAlignedBB search = new AxisAlignedBB(pos).grow(3);
+            for (Entity match : world.getEntitiesWithinAABB(Entity.class, search)) {
+                SimulationData.Asset asset = runtime.data().getAsset(match.getUniqueID());
+                if (match.isDead || (asset != null && (!site.id.equals(asset.siteId) || !site.owner.equals(asset.owner)))
+                        || !matchesAuthored(site, slot, match, garrison)) continue;
+                if (candidate != null) {
+                    lastStatus = "Ambiguous authored roster slot " + slot.id + " at " + pos;
+                    return true;
+                }
+                candidate = match;
+            }
+            if (candidate == null) return false;
+            UUID id = candidate.getUniqueID();
+            if (journal.operations(site.id, "authored-slot:").stream().anyMatch(row -> id.equals(row.getUniqueId("Entity")))) {
+                lastStatus = "Authored actor already assigned to another slot: " + id;
+                return true;
+            }
+            receipt = journal.operation(site.id, key, true);
+            receipt.setUniqueId("Entity", id);
+            receipt.setString("Owner", site.owner);
+            receipt.setString("Type", slot.type);
+            journal.markDirty();
+            journal.flush(world);
+            if (runtime.data().getAsset(id) != null) return true;
+        }
+        if (!matchesAuthored(site, slot, candidate, garrison)) return true;
+        if (slot.vehicle) runtime.bindLoadedAsset(candidate, site.id, slot.role, CONFIG_OPERATOR);
+        else enrollRosterActor(candidate, mapping, site, slot, candidate.getUniqueID(), schedule);
+        return true;
+    }
+
+    private boolean matchesAuthored(SimulationData.Site site, RcSiteConfig.Slot slot, Entity entity, boolean garrison)
+            throws ReflectiveOperationException {
+        String authoredName = "customnpcs:customnpc".equals(slot.type) ? entity.getName() : entity.getCustomNameTag();
+        if (!site.bounds.contains(entity.getPosition())
+                || (!slot.existingName.isEmpty() && !slot.existingName.equals(authoredName))) return false;
+        if (slot.vehicle) {
+            if (slot.duty != null || !WarTechProvider.verified()
+                    || !"com.wartec.wartecmod.port.entity.EntityModernVehicle".equals(entity.getClass().getName())) return false;
+            Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
+            return profile instanceof Enum && slot.type.equals(((Enum<?>) profile).name())
+                    && site.owner.equals(Vehicle.team(entity))
+                    && entity.getClass().getMethod("getOwnerUuid").invoke(entity) == null;
+        }
+        return new ResourceLocation(slot.type).equals(EntityList.getKey(entity))
+                && runtime.verifiedActorHash(entity) != null
+                && (!garrison || NativeSiteNpc.matchesGarrison(entity, site.owner, slot.garrisonRole));
+    }
+
+    private static boolean initiallySpawnerFree(WorldServer world, SimulationData.Site site) {
+        RegisteredSites.Journal journal = RegisteredSites.Journal.get(world);
+        NBTTagCompound receipt = journal.operation(site.id, "initial-npc-spawners", true);
+        if (!receipt.hasKey("Present", 1)) {
+            receipt.setBoolean("Present", NativeSiteNpc.hasSpawner(world, site.bounds));
+            journal.markDirty();
+            journal.flush(world);
+        }
+        return !receipt.getBoolean("Present");
     }
 
     private void enrollRosterActor(Entity entity, RcSiteConfig.Site mapping, SimulationData.Site site,

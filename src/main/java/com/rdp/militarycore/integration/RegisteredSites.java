@@ -155,8 +155,12 @@ public final class RegisteredSites {
     }
 
     boolean configuredDefenseSite(SimulationData.Site site) {
-        return site != null && config.sites.values().stream().anyMatch(mapping -> mapping.defense != null
+        return site != null && defenseMappings().anyMatch(mapping -> mapping.defense != null
                 && mapping.archetype.equals(site.archetype) && mapping.dimensions.contains(site.bounds.dimension));
+    }
+
+    private Stream<RcSiteConfig.Site> defenseMappings() {
+        return Stream.concat(config.sites.values().stream(), config.registeredRosters.values().stream());
     }
 
     SimulationData.Site defenseVehicleSite(WorldServer world, Entity launcher) {
@@ -179,7 +183,7 @@ public final class RegisteredSites {
         }
         int dimension = world.provider.getDimension();
         Set<String> archetypes = new HashSet<>();
-        for (RcSiteConfig.Site mapping : config.sites.values()) {
+        for (RcSiteConfig.Site mapping : (Iterable<RcSiteConfig.Site>) defenseMappings()::iterator) {
             if (mapping.defense != null && faction.equals(mapping.faction)
                     && mapping.dimensions.contains(dimension)) {
                 archetypes.add(mapping.archetype);
@@ -367,7 +371,7 @@ public final class RegisteredSites {
         receipt.setString("Phase", "NATIVE_REPAIR_OBSERVED");
         receipt.setUniqueId("Asset", asset.id);
         if (player != null) receipt.setUniqueId("Operator", player.getUniqueID());
-        receipt.setString("ProviderSHA256", WarTechProvider.SHA256);
+        receipt.setString("ProviderSHA256", WarTechProvider.activeHash());
         receipt.setLong("Tick", world.getTotalWorldTime());
         receipt.setFloat("HealthBefore", healthBefore);
         receipt.setFloat("HealthAfter", healthAfter);
@@ -718,6 +722,19 @@ public final class RegisteredSites {
                 candidate.errors.add(site.id + ": " + (failure.getCause() == null ? failure : failure.getCause()));
             }
         }
+        for (RcSiteConfig.Site roster : candidate.registeredRosters.values()) {
+            if (!factions.factions.containsKey(roster.faction.substring(4))
+                    || !factions.facilities.containsKey(roster.archetype)) {
+                candidate.errors.add(roster.id + ": Unknown faction or facility");
+            }
+            for (RcSiteConfig.Slot slot : roster.slots) {
+                String problem = diagnose(slot, ai);
+                if (problem == null) continue;
+                String field = roster.id + "/" + slot.id + ": " + problem;
+                if (missingWarTech(slot)) unavailableSlots.add(field);
+                else candidate.errors.add(field);
+            }
+        }
         if (!candidate.errors.isEmpty()) {
             throw new IOException("Recurrent Complex mappings rejected in " + path + ": " + String.join("; ", candidate.errors));
         }
@@ -760,7 +777,8 @@ public final class RegisteredSites {
     }
 
     private static boolean missingWarTech(RcSiteConfig.Slot slot) {
-        return slot.vehicle && slot.duty == null && !net.minecraftforge.fml.common.Loader.isModLoaded("wartecmod");
+        return "wartecmod:garrison_npc".equals(slot.type) ? !WarTechProvider.garrisonVerified()
+                : slot.vehicle && slot.duty == null && !net.minecraftforge.fml.common.Loader.isModLoaded("wartecmod");
     }
 
     private String diagnose(RcSiteConfig.Slot slot, AiDirectorConfig ai) {
@@ -1165,12 +1183,15 @@ public final class RegisteredSites {
         processPendingTechguns(world);
         updateLocalMobDefense(world);
         if (world.getTotalWorldTime() % 20 == 0) updateLocalPlayerDefense(world);
-        if (provider == null) return;
         try {
             operations.prune(world);
             nuclear.prune(world);
             deployment.reconcile(world);
             if (runtime.isWritePending()) return;
+            if (!config.registeredRosters.isEmpty() && world.getTotalWorldTime() % 20 == 0) {
+                deployRegisteredRosters(world);
+            }
+            if (provider == null || runtime.isWritePending()) return;
             if (settings.nuclearEscalation && world.getTotalWorldTime() % 20 == 0) nuclear.tickRecon(world);
             Journal journal = Journal.get(world);
             for (NBTTagCompound binding : journal.in(world)) {
@@ -1249,6 +1270,21 @@ public final class RegisteredSites {
             status = "RC placement API failed: " + failure;
             LOG.error(status, failure);
             provider = null;
+        }
+    }
+
+    private void deployRegisteredRosters(WorldServer world) throws ReflectiveOperationException {
+        int dimension = world.provider.getDimension();
+        for (SimulationData.Site site : runtime.data().getSites()) {
+            if (site.bounds.dimension != dimension || !runtime.data().canUseSite(site.id)) continue;
+            for (RcSiteConfig.Site roster : config.registeredRosters.values()) {
+                if (!roster.dimensions.contains(dimension) || !roster.faction.equals(site.owner)
+                        || !roster.archetype.equals(site.archetype) || !loaded(world, site.bounds)) continue;
+                Placement placement = new Placement(site.id, roster.id, site.bounds, null, true);
+                deployment.tick(world, null, placement, roster, null, site);
+                if (runtime.isWritePending()) return;
+                if (roster.defense != null) operations.tick(world, null, placement, roster, null, site);
+            }
         }
     }
 

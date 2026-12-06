@@ -34,6 +34,7 @@ final class RcSiteConfig {
     enum Autonomy { MANUAL, LOCAL, LINKED }
 
     final Map<String, Site> sites = new LinkedHashMap<>();
+    final Map<String, Site> registeredRosters = new LinkedHashMap<>();
     final Map<String, Site> campaign = new LinkedHashMap<>();
     final List<String> errors = new ArrayList<>();
     final List<DisabledNavalMapping> disabledNavalMappings = new ArrayList<>();
@@ -42,7 +43,7 @@ final class RcSiteConfig {
         RcSiteConfig config = new RcSiteConfig();
         if (!Files.exists(path)) return config;
         JsonObject root = StrictJson.parseObject(StrictJson.readBytes(path), path.toString());
-        checkFields(root, "version", "sites");
+        checkFields(root, "version", "sites", "registeredRosters");
         if (integer(root.get("version")) != 1 || !root.has("sites") || !root.get("sites").isJsonArray()
                 || root.getAsJsonArray("sites").size() > 128) {
             throw new IOException("Expected version 1 and at most 128 sites in " + path);
@@ -81,6 +82,27 @@ final class RcSiteConfig {
         config.sites.values().forEach(site -> {
             if (!site.campaign.isEmpty()) config.campaign.put(site.campaign, site);
         });
+        if (root.has("registeredRosters")) {
+            if (!root.get("registeredRosters").isJsonArray() || root.getAsJsonArray("registeredRosters").size() > 32) {
+                throw new IOException("Expected at most 32 registered site rosters in " + path);
+            }
+            Set<String> selectors = new LinkedHashSet<>();
+            for (JsonElement item : root.getAsJsonArray("registeredRosters")) {
+                try {
+                    Site site = new Site(item.getAsJsonObject(), true);
+                    if (config.registeredRosters.putIfAbsent(site.id, site) != null) {
+                        throw new IllegalArgumentException("Duplicate registered roster ID " + site.id);
+                    }
+                    for (int dimension : site.dimensions) {
+                        if (!selectors.add(site.faction + '/' + site.archetype + '/' + dimension)) {
+                            throw new IllegalArgumentException("Overlapping registered roster " + site.id);
+                        }
+                    }
+                } catch (RuntimeException failure) {
+                    config.errors.add("Registered roster: " + failure.getMessage());
+                }
+            }
+        }
         return config;
     }
 
@@ -153,8 +175,14 @@ final class RcSiteConfig {
         final String link;
 
         Site(JsonObject row) {
-            checkFields(row, "id", "faction", "facility", "campaign", "natural", "manual", "dimensions", "anchors",
-                    "techguns", "wartech", "squads", "launches", "defense", "reports", "nuclear",
+            this(row, false);
+        }
+
+        private Site(JsonObject row, boolean registeredRoster) {
+            if (registeredRoster) checkFields(row, "id", "faction", "facility", "dimensions", "npcs", "techguns",
+                    "wartech", "squads", "autonomy", "defense");
+            else checkFields(row, "id", "faction", "facility", "campaign", "natural", "manual", "dimensions", "anchors",
+                    "npcs", "techguns", "wartech", "squads", "launches", "defense", "reports", "nuclear",
                     "abstractResources", "mcheli", "nativeHbmOil", "optionalTemplate", "autonomy", "strikes");
             id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
             faction = FactionIds.requireValid(string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}"));
@@ -186,7 +214,7 @@ final class RcSiteConfig {
                 throw new IllegalArgumentException(
                         "Optional templates cannot enable site capabilities other than their nuclear silo");
             }
-            if (!natural && campaign.isEmpty() && !manual) {
+            if (!registeredRoster && !natural && campaign.isEmpty() && !manual) {
                 throw new IllegalArgumentException("Specify dimensions and at least one placement source");
             }
             if (row.has("anchors")) row.getAsJsonObject("anchors").entrySet().forEach(
@@ -209,11 +237,17 @@ final class RcSiteConfig {
                 throw new IllegalArgumentException("Station repair must use a separate window anchor");
             }
             Set<String> slotIds = new LinkedHashSet<>();
-            for (String kind : new String[]{"techguns", "wartech", "mcheli"}) {
+            for (String kind : new String[]{"techguns", "wartech", "mcheli", "npcs"}) {
                 if (!row.has(kind)) continue;
                 if (row.getAsJsonArray(kind).size() > 32) throw new IllegalArgumentException("Too many " + kind + " slots");
                 for (JsonElement slot : row.getAsJsonArray(kind)) {
                     Slot parsed = new Slot(slot.getAsJsonObject(), kind.equals("wartech"), false, kind.equals("mcheli"));
+                    if (kind.equals("npcs") != parsed.fallbackNpc()) {
+                        throw new IllegalArgumentException("CustomNPC and WarTech garrison slots belong in npcs");
+                    }
+                    if (registeredRoster && !parsed.fallbackNpc() && parsed.existingName.isEmpty()) {
+                        throw new IllegalArgumentException("Registered roster vehicle and Techguns slots require existingName");
+                    }
                     if (!slotIds.add(parsed.id)) throw new IllegalArgumentException("Duplicate slot " + parsed.id);
                     slots.add(parsed);
                 }
@@ -365,6 +399,10 @@ final class RcSiteConfig {
         final BlockPos frontline;
         final String texture;
         final int gunnerSeat;
+        final String existingName;
+        final String cloneName;
+        final int cloneTab;
+        final String garrisonRole;
 
         Slot(JsonObject row, boolean vehicle, boolean drone) {
             this(row, vehicle, drone, false);
@@ -372,11 +410,12 @@ final class RcSiteConfig {
 
         Slot(JsonObject row, boolean vehicle, boolean drone, boolean mcheli) {
             if (mcheli) checkFields(row, "id", "type", "offset", "facing", "duty", "frontline",
-                    "texture", "gunnerSeat", "fuel", "rounds");
+                    "texture", "gunnerSeat", "fuel", "rounds", "existingName");
             else if (drone) checkFields(row, "id", "offset", "facing", "waypoint");
             else if (vehicle) checkFields(row, "id", "type", "offset", "facing", "initialPower",
-                    "interceptors", "ammunition", "routine");
-            else checkFields(row, "id", "type", "role", "offset", "facing", "routine");
+                    "interceptors", "ammunition", "routine", "existingName");
+            else checkFields(row, "id", "type", "role", "offset", "facing", "routine",
+                    "existingName", "clone", "cloneTab", "garrisonRole");
             this.vehicle = vehicle || drone || mcheli;
             duty = mcheli ? McHeliGround.Duty.valueOf(string(row, "duty",
                     "PARKED|TURRET|FRONTLINE|AIR_PATROL|FPV|TRANSPORT")) : null;
@@ -393,7 +432,18 @@ final class RcSiteConfig {
             }
             waypoint = drone ? position(row.get("waypoint")) : null;
             id = string(row, "id", "[a-z][a-z0-9_]{0,31}");
-            type = drone ? "RECON_UAV" : string(row, "type", mcheli ? "mcheli:[a-z0-9_./-]+" : vehicle ? "[A-Z][A-Z0-9_]{0,63}" : "techguns:[a-z0-9_./-]+");
+            type = drone ? "RECON_UAV" : string(row, "type", mcheli ? "mcheli:[a-z0-9_./-]+" : vehicle
+                    ? "[A-Z][A-Z0-9_]{0,63}" : "techguns:[a-z0-9_./-]+|customnpcs:customnpc|wartecmod:garrison_npc");
+            existingName = row.has("existingName") ? string(row, "existingName", "[^\\p{Cntrl}]{1,96}") : "";
+            cloneName = row.has("clone") ? string(row, "clone", "[\\p{L}\\p{N}_ -]{1,80}") : "";
+            cloneTab = bounded(row, "cloneTab", 0, 19);
+            garrisonRole = row.has("garrisonRole") ? string(row, "garrisonRole", "[A-Z_]{1,32}") : "";
+            if ((row.has("cloneTab") && cloneName.isEmpty())
+                    || (!cloneName.isEmpty() && !"customnpcs:customnpc".equals(type))
+                    || (!garrisonRole.isEmpty() && !"wartecmod:garrison_npc".equals(type))
+                    || (fallbackNpc() && existingName.isEmpty() && cloneName.isEmpty() && garrisonRole.isEmpty())) {
+                throw new IllegalArgumentException("Native NPC slot requires an authored name, CustomNPC clone, or WarTech role");
+            }
             if (mcheli && duty == McHeliGround.Duty.FPV && !supportsFpvType(type)) {
                 throw new IllegalArgumentException("FPV duty requires a verified registered FPV model");
             }
@@ -418,6 +468,10 @@ final class RcSiteConfig {
             }
             routine = schedule == null ? null
                     : new RoutineSchedule(position(schedule.get("duty")), position(schedule.get("rest")));
+        }
+
+        boolean fallbackNpc() {
+            return "customnpcs:customnpc".equals(type) || "wartecmod:garrison_npc".equals(type);
         }
 
         void addOffsets(List<BlockPos> result) {

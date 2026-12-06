@@ -27,7 +27,7 @@ public final class ProviderArchive {
         return matchedHash(archive, sha256) != null;
     }
 
-    static String matchedHash(Path archive, String... sha256) {
+    public static String matchedHash(Path archive, String... sha256) {
         if (archive == null) return null;
         try {
             String actual = digest(archive);

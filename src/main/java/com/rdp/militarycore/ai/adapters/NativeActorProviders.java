@@ -1,5 +1,6 @@
 package com.rdp.militarycore.ai.adapters;
 
+import com.rdp.militarycore.integration.WarTechProvider;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.nbt.NBTTagCompound;
@@ -19,6 +20,7 @@ import java.util.concurrent.Executor;
 
 public final class NativeActorProviders {
     private static final String CUSTOM_NPC_CLASS = "noppes.npcs.entity.EntityCustomNpc";
+    private static final String GARRISON_NPC_CLASS = "com.wartec.wartecmod.port.garrison.EntityGarrisonNpc";
     public static final String MCHELI_CREW_CLASS = "com.norwood.mcheli.mob.MCH_EntityGunner";
     public static final String MCHELI_PROVIDER_SHA256 =
             "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
@@ -43,6 +45,7 @@ public final class NativeActorProviders {
         pins.put(MCHELI_CREW_CLASS, new Pin("mcheli", MCHELI_PROVIDER_SHA256));
         pins.put(CUSTOM_NPC_CLASS, new Pin("customnpcs",
                 "3cca966c65b6b6f84593813864176a518cfa47de7f5355ec4897adead5416df9"));
+        pins.put(GARRISON_NPC_CLASS, new Pin("wartecmod", WarTechProvider.GARRISON_SHA256));
         PINS = Collections.unmodifiableMap(pins);
     }
 
@@ -75,6 +78,19 @@ public final class NativeActorProviders {
     public boolean isVerifiedCustomNpc(Entity entity) {
         return entity != null && CUSTOM_NPC_CLASS.equals(entity.getClass().getName())
                 && verifiedHash(entity) != null;
+    }
+
+    public void checkGarrisonEnrollment(Entity entity, String faction, java.util.UUID operator) {
+        if (!GARRISON_NPC_CLASS.equals(entity.getClass().getName())) return;
+        try {
+            String team = (String) entity.getClass().getMethod("getOwnerTeam").invoke(entity);
+            Object owner = entity.getClass().getField("owner").get(entity);
+            if (!faction.equals(team) || (owner != null && !owner.equals(operator))) {
+                throw new IllegalArgumentException("Enroll a WarTech recruit as its owner and into its existing faction");
+            }
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalArgumentException("Verified WarTech recruit ownership is unavailable", failure);
+        }
     }
 
     public String mobilityStatus(Entity entity) {

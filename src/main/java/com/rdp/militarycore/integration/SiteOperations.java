@@ -48,7 +48,9 @@ final class SiteOperations {
     void tick(WorldServer world, RecurrentComplexProvider provider, RecurrentComplexProvider.Placement placement,
               RcSiteConfig.Site mapping, int[] size, SimulationData.Site site) throws ReflectiveOperationException {
         ActiveSite point = active.get(site.id);
-        if (point == null || point.world != world || !point.site.owner.equals(site.owner)) {
+        if (point != null && point.world == world && point.mapping != mapping && provider == null
+                && current(point, world)) return;
+        if (point == null || point.mapping != mapping || point.world != world || !point.site.owner.equals(site.owner)) {
             point = new ActiveSite(world, mapping, site);
             active.put(site.id, point);
         }
@@ -240,7 +242,7 @@ final class SiteOperations {
         operation.setString("Phase", "RESERVED");
         operation.setString("Strike", definition.id);
         operation.setString("Provider", "WARTECH_ISKANDER");
-        operation.setString("ProviderSHA256", WarTechProvider.SHA256);
+        operation.setString("ProviderSHA256", WarTechProvider.activeHash());
         operation.setUniqueId("Operation", operationId);
         operation.setUniqueId("Entity", entityId);
         operation.setUniqueId("OriginSite", source.site.id);
@@ -323,7 +325,7 @@ final class SiteOperations {
             if (!ledger.hasKey("Config", 8)) {
                 result.append(" UNINITIALIZED");
             } else if (!definition.signature.equals(ledger.getString("Config"))
-                    || !WarTechProvider.SHA256.equals(ledger.getString("ProviderSHA256"))) {
+                    || !WarTechProvider.acceptsStoredHash(ledger.getString("ProviderSHA256"))) {
                 result.append(" RECONCILE_NEEDED");
             } else {
                 result.append(" ").append(ledger.getString("LastPhase"))
@@ -340,11 +342,11 @@ final class SiteOperations {
                                                   NBTTagCompound ledger, RcSiteConfig.Strike definition) {
         if (ledger.hasKey("Config", 8)) {
             return definition.signature.equals(ledger.getString("Config"))
-                    && WarTechProvider.SHA256.equals(ledger.getString("ProviderSHA256"))
+                    && WarTechProvider.acceptsStoredHash(ledger.getString("ProviderSHA256"))
                     && ledger.hasKey("Stock", 3) && ledger.hasKey("Launches", 3) && ledger.hasKey("Next", 4);
         }
         ledger.setString("Config", definition.signature);
-        ledger.setString("ProviderSHA256", WarTechProvider.SHA256);
+        ledger.setString("ProviderSHA256", WarTechProvider.activeHash());
         ledger.setInteger("Stock", definition.initialStock);
         ledger.setInteger("Launches", 0);
         ledger.setLong("Next", 0);
@@ -406,11 +408,11 @@ final class SiteOperations {
         if (defense == null) return;
         for (RcSiteConfig.Slot slot : point.mapping.slots) {
             if (!defense.pads.contains(slot.id)) continue;
-            Entity vehicle = point.world.getEntityFromUuid(padId(point.site.id, slot.id));
+            Entity vehicle = point.world.getEntityFromUuid(padId(point, slot));
             SimulationData.Asset asset = vehicle == null ? null : runtime.activeAsset(vehicle);
             if (asset == null || !point.site.id.equals(asset.siteId) || !point.site.owner.equals(asset.owner)
                     || vehicle.isBeingRidden()) continue;
-            BlockPos pad = provider.position(placement, slot.offset, size);
+            BlockPos pad = SiteDeployment.position(provider, placement, slot.offset, size);
             if (vehicle.getDistanceSqToCenter(pad) > 9) continue;
             vehicle.getEntityData().setLong("RdpDefensePad", pad.toLong());
             vehicle.getClass().getMethod("setOwnerTeam", String.class).invoke(vehicle, point.site.owner);
@@ -430,7 +432,7 @@ final class SiteOperations {
         if (!currentForDefense(point, world)) return "native defense held by site autonomy";
         for (RcSiteConfig.Slot pad : point.mapping.slots) {
             if (!point.mapping.defense.pads.contains(pad.id) || "RADAR_9S18".equals(pad.type)) continue;
-            Entity launcher = world.getEntityFromUuid(padId(site.id, pad.id));
+            Entity launcher = world.getEntityFromUuid(padId(point, pad));
             if (launcher == null || !livePad(point, launcher) || !site.owner.equals(SiteDeployment.Vehicle.team(launcher))
                     || !operational(launcher)) continue;
             for (ActiveSite peer : active.values()) {
@@ -493,7 +495,7 @@ final class SiteOperations {
         int distance = Math.min(range, point.mapping.defense.linkRange);
         for (RcSiteConfig.Slot pad : point.mapping.slots) {
             if (!point.mapping.defense.pads.contains(pad.id) || !"RADAR_9S18".equals(pad.type)) continue;
-            Entity radar = point.world.getEntityFromUuid(padId(point.site.id, pad.id));
+            Entity radar = point.world.getEntityFromUuid(padId(point, pad));
             if (radar == null || !livePad(point, radar) || radar.getDistanceSq(launcher) > distance * distance
                     || !point.site.owner.equals(SiteDeployment.Vehicle.team(radar))) continue;
             if (operational(radar)) return true;
@@ -529,10 +531,14 @@ final class SiteOperations {
     }
 
     private static boolean configuredPad(ActiveSite point, Entity vehicle) {
-        return point.mapping.defense.pads.stream().anyMatch(id -> padId(point.site.id, id).equals(vehicle.getUniqueID()));
+        return point.mapping.slots.stream().anyMatch(slot -> point.mapping.defense.pads.contains(slot.id)
+                && padId(point, slot).equals(vehicle.getUniqueID()));
     }
 
-    private static UUID padId(UUID site, String id) { return RegisteredSites.uuid("rc-slot:" + site + ":" + id); }
+    private static UUID padId(ActiveSite site, RcSiteConfig.Slot slot) {
+        UUID authored = SiteDeployment.authoredSlotEntity(site.world, site.site, site.mapping, slot);
+        return authored != null ? authored : RegisteredSites.uuid("rc-slot:" + site.site.id + ":" + slot.id);
+    }
 
     private boolean networkPeers(ActiveSite left, ActiveSite right, WorldServer world) {
         if (right.mapping.defense == null || !left.site.owner.equals(right.site.owner)

@@ -24,7 +24,17 @@
       "facility": "rpuc_logistics_hub",
       "campaign": "rdp.site.rduc_relay",
       "dimensions": [0],
-      "anchors": {"console": [1, 1, 4]}
+      "anchors": {"console": [1, 1, 4]},
+      "npcs": [
+        {
+          "id": "relay_garrison_guard",
+          "type": "wartecmod:garrison_npc",
+          "role": "guard",
+          "garrisonRole": "RIFLEMAN",
+          "offset": [2, 1, 2],
+          "facing": "north"
+        }
+      ]
     },
     {
       "id": "rdp_campaign_farmstead",

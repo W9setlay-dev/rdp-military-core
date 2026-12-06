@@ -20,6 +20,34 @@ public class RcSiteConfigTest {
     @Rule public TemporaryFolder folder = new TemporaryFolder();
 
     @Test
+    public void nativeNpcSlotsRetainAuthoredSelectorsAndFallbacks() throws Exception {
+        String slots = ",\"npcs\":[{\"id\":\"authored\",\"type\":\"customnpcs:customnpc\",\"role\":\"guard\","
+                + "\"existingName\":\"Authored guard\",\"clone\":\"Relay Guard\",\"cloneTab\":2,"
+                + "\"offset\":[2,1,2],\"facing\":\"north\"},"
+                + "{\"id\":\"recruit\",\"type\":\"wartecmod:garrison_npc\",\"role\":\"guard\","
+                + "\"garrisonRole\":\"RIFLEMAN\",\"offset\":[3,1,2],\"facing\":\"north\"}]";
+        RcSiteConfig config = read(site("Roster", slots));
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Slot custom = config.sites.get("Roster").slots.get(0);
+        assertEquals("Authored guard", custom.existingName);
+        assertEquals("Relay Guard", custom.cloneName);
+        assertEquals(2, custom.cloneTab);
+        assertEquals("RIFLEMAN", config.sites.get("Roster").slots.get(1).garrisonRole);
+        assertFalse(read(site("Misplaced", slots.replace("\"npcs\"", "\"techguns\""))).errors.isEmpty());
+        assertFalse(read(site("Traversal", slots.replace("Relay Guard", "../Relay Guard"))).errors.isEmpty());
+    }
+
+    @Test
+    public void registeredRostersAllowOnlyExplicitVehicleAdoptionAndRejectOverlappingSelectors() throws Exception {
+        String row = "{\"id\":\"depot\",\"faction\":\"rdp:rduc\",\"facility\":\"rpuc_manufacturing\","
+                + "\"dimensions\":[0],\"wartech\":[{\"id\":\"sam\",\"type\":\"OSA\",\"existingName\":\"Depot SAM\","
+                + "\"offset\":[5,1,5],\"facing\":\"north\"}]}";
+        assertTrue(readRegistered(row).errors.isEmpty());
+        assertFalse(readRegistered(row + "," + row.replace("\"depot\"", "\"other\"")).errors.isEmpty());
+        assertFalse(readRegistered(row.replace("\"existingName\":\"Depot SAM\",", "")).errors.isEmpty());
+    }
+
+    @Test
     public void exactIdsEventsAndDefensePadsAreRetained() throws Exception {
         RcSiteConfig config = read(site("PreparedBase",
                 ",\"wartech\":[{\"id\":\"radar\",\"type\":\"RADAR_9S18\",\"offset\":[4,1,4],\"facing\":\"north\"}]"
@@ -611,6 +639,13 @@ public class RcSiteConfigTest {
     private RcSiteConfig read(String rows) throws Exception {
         Path file = folder.newFile().toPath();
         Files.write(file, ("{\"version\":1,\"sites\":[" + rows + "]}").getBytes(StandardCharsets.UTF_8));
+        return RcSiteConfig.load(file);
+    }
+
+    private RcSiteConfig readRegistered(String rows) throws Exception {
+        Path file = folder.newFile().toPath();
+        Files.write(file, ("{\"version\":1,\"sites\":[],\"registeredRosters\":[" + rows + "]}")
+                .getBytes(StandardCharsets.UTF_8));
         return RcSiteConfig.load(file);
     }
 

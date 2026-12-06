@@ -697,6 +697,7 @@ public final class SimulationRuntime {
         }
         String hash = actorProviders.verifiedHash(entity);
         if (hash == null) throw new IllegalArgumentException("Native actor provider is unavailable or unverified");
+        actorProviders.checkGarrisonEnrollment(entity, faction, operator);
         return enrollActor(entity, siteId, faction, role, UUID.randomUUID(), operator, hash, null);
     }
 
@@ -978,6 +979,8 @@ public final class SimulationRuntime {
     public RegisteredSites registeredSites() { return registeredSites; }
 
     public String verifiedActorHash(Entity entity) { return actorProviders.verifiedHash(entity); }
+
+    public boolean actorProvidersReady() { return actorProviders.isReady(); }
 
     public void receiveActorReport(UUID recipient, UUID subject, net.minecraft.util.math.BlockPos position, long expires) {
         actorTasks.report(recipient, subject, position, expires);

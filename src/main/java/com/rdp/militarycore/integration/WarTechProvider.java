@@ -9,9 +9,10 @@ import java.util.UUID;
 import java.nio.file.Path;
 
 public final class WarTechProvider {
-    public static final String SHA256 = "6bbe1a31bb3efce6af35e4501e38c4cbad31cf137f70ef0173950658becda4e0";
+    private static final String LEGACY_SHA256 = "6bbe1a31bb3efce6af35e4501e38c4cbad31cf137f70ef0173950658becda4e0";
+    public static final String GARRISON_SHA256 = "72f2b2e7e9694d70b70eb663f600f56a8166429c11e936596f80626b00cf963e";
     private static final Path SOURCE = ProviderArchive.sourceOf("wartecmod");
-    private static final boolean VERIFIED = ProviderArchive.matches(SOURCE, SHA256);
+    private static final String ACTIVE_SHA256 = ProviderArchive.matchedHash(SOURCE, GARRISON_SHA256, LEGACY_SHA256);
 
     private WarTechProvider() {}
 
@@ -92,7 +93,21 @@ public final class WarTechProvider {
     }
 
     public static boolean verified() {
-        return VERIFIED;
+        return ACTIVE_SHA256 != null;
+    }
+
+    public static boolean garrisonVerified() {
+        return GARRISON_SHA256.equals(ACTIVE_SHA256);
+    }
+
+    static String activeHash() {
+        if (!verified()) throw new IllegalStateException("WarTech provider is unverified");
+        return ACTIVE_SHA256;
+    }
+
+    static boolean acceptsStoredHash(String stored) {
+        return stored != null && (stored.equals(ACTIVE_SHA256)
+                || (GARRISON_SHA256.equals(ACTIVE_SHA256) && LEGACY_SHA256.equals(stored)));
     }
 
     static boolean hasDefenseReservation(Entity target) {
