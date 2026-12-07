@@ -45,6 +45,15 @@
       "anchors": {"home": [2, 1, 2], "shelter": [10, 1, 2], "register": [10, 1, 3]}
     },
     {
+      "id": "rdp_military_base_v1",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_forward_base",
+      "natural": true,
+      "manual": false,
+      "optionalTemplate": true,
+      "dimensions": [0]
+    },
+    {
       "id": "militar",
       "faction": "rdp:rduc",
       "facility": "rpuc_forward_base",

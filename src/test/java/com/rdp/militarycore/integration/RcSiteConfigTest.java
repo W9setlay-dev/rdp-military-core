@@ -339,6 +339,28 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void packagedMilitaryBaseIsOptionalManualOnlyRducSiteWithoutExtraCapabilities() throws Exception {
+        Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
+        RcSiteConfig config = RcSiteConfig.load(configPath);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("rdp_military_base_v1");
+        assertNotNull(site);
+        assertEquals("rdp:rduc", site.faction);
+        assertEquals("rpuc_forward_base", site.archetype);
+        assertTrue(site.optionalTemplate);
+        assertFalse(site.natural);
+        assertTrue(site.manual);
+        assertTrue(site.campaign.isEmpty());
+        assertEquals(java.util.Collections.singleton(0), site.dimensions);
+        assertTrue(site.slots.isEmpty());
+        assertTrue(site.anchors.isEmpty());
+        assertTrue(site.abstractResources.isEmpty());
+        assertTrue(site.launches.isEmpty());
+        assertTrue(site.strikes.isEmpty());
+    }
+
+    @Test
     public void packagedOilSiteUsesNativeHbmOilAndPersistentRducGarrison() throws Exception {
         Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
         RcSiteConfig config = RcSiteConfig.load(configPath);
