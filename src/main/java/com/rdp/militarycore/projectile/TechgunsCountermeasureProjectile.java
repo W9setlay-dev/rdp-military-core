@@ -10,9 +10,23 @@ import java.util.Objects;
 
 public final class TechgunsCountermeasureProjectile {
     public static final int LIFETIME_TICKS = 60;
+    private static final String NEXT_RELEASE = "RdpTechgunsFlareCooldown";
+    private static final int RELEASE_COOLDOWN_TICKS = 100;
     private static final float SIZE = 1.0F;
 
     private TechgunsCountermeasureProjectile() {
+    }
+
+    public static boolean tryRelease(AttackHelicopter aircraft) {
+        if (!(aircraft.world instanceof WorldServer) || !aircraft.isEntityAlive()) return false;
+        long now = aircraft.world.getTotalWorldTime();
+        if (now < aircraft.getEntityData().getLong(NEXT_RELEASE)) return false;
+        Vec3d look = aircraft.getLookVec();
+        Vec3d motion = new Vec3d(aircraft.motionX * 0.5D - look.x * 0.2D,
+                Math.max(0.25D, aircraft.motionY * 0.5D), aircraft.motionZ * 0.5D - look.z * 0.2D);
+        if (spawnFromHelicopter(aircraft, motion) == null) return false;
+        aircraft.getEntityData().setLong(NEXT_RELEASE, now + RELEASE_COOLDOWN_TICKS);
+        return true;
     }
 
     public static MCH_EntityFlare spawnFromHelicopter(AttackHelicopter aircraft, Vec3d launchMotion) {
@@ -41,7 +55,7 @@ public final class TechgunsCountermeasureProjectile {
         flare.setOwnerUUID(aircraft.getUniqueID());
 
         if (!serverWorld.spawnEntity(flare)) {
-            throw new IllegalStateException("The server rejected the Techguns countermeasure projectile.");
+            return null;
         }
         return flare;
     }

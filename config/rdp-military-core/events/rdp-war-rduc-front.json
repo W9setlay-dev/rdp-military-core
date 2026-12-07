@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 3,
+  "id": "rdp-war-rduc-front",
+  "enabled": true,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "WAR_FRONT",
+  "value": "rdp:chaos_insurgency",
+  "timeoutTicks": 3600,
+  "steps": [
+    {
+      "id": "observe",
+      "action": "lab-rduc-observation-action",
+      "siteOrigin": true,
+      "airspace": "NOT_DENIED",
+      "onUnavailable": "ground-fire",
+      "maxConcurrent": 1
+    },
+    {
+      "id": "ground-fire",
+      "action": "wartech-grad-strike",
+      "siteOrigin": true,
+      "airspace": "DENIED",
+      "onUnavailable": "patrol",
+      "maxConcurrent": 1
+    },
+    {
+      "id": "patrol",
+      "action": "lab-rduc-m1a2-patrol-action",
+      "siteOrigin": true,
+      "maxConcurrent": 1
+    }
+  ]
+}

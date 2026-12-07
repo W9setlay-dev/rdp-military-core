@@ -28,9 +28,9 @@ public final class EscalationTracker extends WorldSavedData {
     private static final String STAGES_KEY = "UnlockedStages";
 
     private final Map<UUID, OperationProgress> operations =
-            new HashMap<UUID, OperationProgress>();
+            new HashMap<>();
     private final Map<String, FactionProgress> factions =
-            new HashMap<String, FactionProgress>();
+            new HashMap<>();
     private final Map<Integer, Long> contactsByDimension = new HashMap<Integer, Long>();
     private transient Integer boundDimension;
 

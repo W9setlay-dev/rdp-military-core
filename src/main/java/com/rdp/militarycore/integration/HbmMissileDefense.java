@@ -57,8 +57,11 @@ public final class HbmMissileDefense {
                             && !type.getField("jammed").getBoolean(tile)
                             && type.getField("power").getLong(tile) >= type.getField("consumption").getInt(null);
                 }
-                if (!launcher && Archive.PAD.isInstance(tile) && hasInterceptor(tile)) {
-                    launcher = Boolean.TRUE.equals(Archive.PAD.getMethod("canLaunch").invoke(tile));
+                if (!launcher) {
+                    assert Archive.PAD != null;
+                    if (Archive.PAD.isInstance(tile) && hasInterceptor(tile)) {
+                        launcher = Boolean.TRUE.equals(Archive.PAD.getMethod("canLaunch").invoke(tile));
+                    }
                 }
             } catch (ReflectiveOperationException unavailable) {
                 return "pinned HBMCE readiness unavailable";

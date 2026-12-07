@@ -2,6 +2,7 @@ package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.player.FactionPlayerCapability;
+import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
@@ -12,14 +13,27 @@ import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingSetAttackTargetEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import techguns.capabilities.TGSpawnerNPCData;
 import techguns.entities.npcs.AttackHelicopter;
 
-/** Filters managed helicopter targets while leaving the native attack task in control. */
+/** Resolves site affiliation and filters managed helicopter attacks. */
 public final class TechgunsBridge {
     private final FactionCore core;
 
     public TechgunsBridge(FactionCore core) {
         this.core = core;
+    }
+
+    public static String helicopterFaction(AttackHelicopter helicopter) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (core == null || !(helicopter.world instanceof WorldServer)) return null;
+        WorldServer world = (WorldServer) helicopter.world;
+        if (!world.getMinecraftServer().isCallingFromMinecraftThread()) return null;
+        ResourceLocation claim = core.getEntityFaction(helicopter);
+        if (claim != null) return claim.toString();
+        TGSpawnerNPCData spawner = TGSpawnerNPCData.get(helicopter);
+        SimulationData.Site site = spawner == null ? null : TechgunsSiteSpawns.at(world, spawner.getSpawnerPos());
+        return site == null ? null : site.owner;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -49,7 +63,7 @@ public final class TechgunsBridge {
         if (!world.getMinecraftServer().isCallingFromMinecraftThread()) {
             return true;
         }
-        ResourceLocation owner = core.getEntityFaction(source);
+        String owner = helicopterFaction((AttackHelicopter) source);
         if (owner == null) {
             return false;
         }
@@ -57,9 +71,8 @@ public final class TechgunsBridge {
         if (target instanceof EntityPlayer) {
             targetFaction = FactionPlayerCapability.get((EntityPlayer) target).getFactionId();
         } else {
-            ResourceLocation claim = core.getEntityFaction(target);
-            targetFaction = claim == null ? null : claim.toString();
+            targetFaction = TechgunsAirCombat.faction(target);
         }
-        return targetFaction == null || !core.areHostile(owner.toString(), targetFaction);
+        return targetFaction == null || !core.areHostile(owner, targetFaction);
     }
 }

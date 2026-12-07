@@ -1,10 +1,9 @@
 package com.rdp.militarycore.projectile;
 
-import com.rdp.militarycore.FactionCore;
-import net.minecraft.entity.EntityLivingBase;
+import com.rdp.militarycore.integration.TechgunsAirCombat;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.SoundEvents;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.SoundCategory;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
@@ -18,7 +17,7 @@ public final class TechgunsGuidedProjectileLauncher {
     private TechgunsGuidedProjectileLauncher() {
     }
 
-    public static boolean launch(AttackHelicopter helicopter, EntityLivingBase target) {
+    public static boolean launch(AttackHelicopter helicopter, Entity target) {
         if (helicopter == null || target == null) {
             return false;
         }
@@ -26,18 +25,10 @@ public final class TechgunsGuidedProjectileLauncher {
         if (!(world instanceof WorldServer) || world.isRemote) {
             return false;
         }
-        if (target.world != world || !(target instanceof EntityLivingBase)) {
-            return false;
-        }
+        if (target.world != world || !TechgunsAirCombat.isAirborneAircraft(target)) return false;
 
-        FactionCore core = FactionCore.INSTANCE;
-        if (core == null) {
-            return false;
-        }
-        ResourceLocation sourceFaction = core.getEntityFaction(helicopter);
-        ResourceLocation targetFaction = core.getEntityFaction(target);
-        boolean hostile = sourceFaction != null && targetFaction != null
-                && core.isHostile(sourceFaction, targetFaction);
+        String sourceFaction = TechgunsAirCombat.faction(helicopter);
+        boolean hostile = TechgunsAirCombat.hostile(sourceFaction, target);
         double distanceSquared = helicopter.getDistanceSq(target);
         if (!ProjectileGuidancePolicy.isLaunchAllowed(true, target.world == world,
                 helicopter.isEntityAlive(), target.isEntityAlive(), target instanceof EntityPlayer,
@@ -46,7 +37,7 @@ public final class TechgunsGuidedProjectileLauncher {
         }
 
         CoreGuidedProjectile projectile = new CoreGuidedProjectile(
-                world, helicopter, target, sourceFaction.toString());
+                world, helicopter, target, sourceFaction);
         if (!((WorldServer) world).spawnEntity(projectile)) {
             LOGGER.error("Server rejected a core guided projectile from Techguns AttackHelicopter {}.",
                     helicopter.getUniqueID());

@@ -72,6 +72,7 @@ public final class SimulationRuntime {
     private final V2ConfigLoader config;
     private final ActorTaskArbiter actorTasks = new ActorTaskArbiter();
     private final DecisionDirector decisions = new DecisionDirector(this);
+    private final WarDirector war;
     private AiDirectorConfig aiConfig;
     private final StructurePlacementBridge placement;
     private final RegisteredSites registeredSites;
@@ -99,11 +100,16 @@ public final class SimulationRuntime {
         this.config = config;
         placement = new StructurePlacementBridge();
         registeredSites = new RegisteredSites(this, aiConfigPath.getParent());
+        war = new WarDirector(this, aiConfigPath.getParent().resolve("warfare.json"));
         java.nio.file.Path rewriter = ProviderArchive.sourceOf("rdpchunkrewriter");
         // Repairs reconcile known job IDs. Placement discovery verifies its separate receipt API.
         repairProvider = CompletableFuture.supplyAsync(() -> ProviderArchive.matchesAny(rewriter,
                 "0012990e0a9f27059012259718005cf3328af68cf4599a3f1f728421a5a2317d",
                 "433dfb684563b633b99d935b53e7c6758e491610e351804fa04bc1ed4e362b91"), writer);
+    }
+
+    public WarDirector war() {
+        return war;
     }
 
     public void publishAiConfig(AiDirectorConfig candidate) {
@@ -1034,7 +1040,12 @@ public final class SimulationRuntime {
             long produced = legacyResources.advance(tick, data);
             if (produced > 0) LOGGER.debug("Advanced {} abstract strategic resource units", produced);
         }
-        if (aiConfig != null) actorTasks.assignments(decisions.tick(tick));
+        war.tick(tick);
+        if (aiConfig != null) {
+            Map<UUID, BlockPos> assignments = decisions.tick(tick);
+            war.addMovementOrders(assignments);
+            actorTasks.assignments(assignments);
+        }
         actorTasks.tick(data, aiConfig, tick);
         if (!data.isWritePending() && tick % 20 == 0 && data.hasExpiredPlayerResponses(tick)) {
             submit(() -> data.expirePlayerResponses(tick));

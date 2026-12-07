@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 3,
+  "id": "rdp-rduc-local-military-aid",
+  "enabled": true,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "FACTION_CONTACT",
+  "value": "rdp:local_military_group",
+  "timeoutTicks": 3600,
+  "cooldownTicks": 2400,
+  "steps": [
+    { "id": "local-patrol", "action": "lab-rduc-m1a2-patrol-action", "siteOrigin": true, "maxConcurrent": 1, "onSuccess": "air-survey" },
+    { "id": "air-survey", "action": "lab-rduc-observation-action", "siteOrigin": true, "requiredPhase": "flood:CONVERGENCE", "maxConcurrent": 1 }
+  ]
+}

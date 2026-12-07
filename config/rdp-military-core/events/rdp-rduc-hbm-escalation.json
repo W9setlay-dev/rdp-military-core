@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "rdp-rduc-hbm-escalation",
+  "enabled": true,
+  "triggerPhase": "military:escalation-only",
+  "dimension": 0,
+  "delayTicks": 900,
+  "durationTicks": 0,
+  "spawnType": "HBM_MISSILE",
+  "spawnOrigin": { "x": 0.0, "y": 80.0, "z": 0.0 },
+  "faction": "rdp:rduc",
+  "variant": "GENERIC",
+  "target": {
+    "mode": "SHARED_COORDINATES",
+    "coordinates": { "x": 0.0, "y": 64.0, "z": 0.0 }
+  },
+  "escalationTrigger": {
+    "mode": "HOSTILE_FACTION_RECON",
+    "sourceFaction": "rdp:rduc",
+    "maxContactAgeTicks": 1800
+  }
+}

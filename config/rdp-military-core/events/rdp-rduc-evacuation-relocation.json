@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 3,
+  "id": "rdp-rduc-evacuation-relocation",
+  "enabled": true,
+  "faction": "rdp:rduc",
+  "dimension": 0,
+  "trigger": "FACTION_CONTACT",
+  "value": "rdp:civilian_settlements",
+  "timeoutTicks": 4800,
+  "cooldownTicks": 3600,
+  "steps": [
+    { "id": "civilian-relocation", "action": "lab-rduc-kurganets-transport-action", "siteOrigin": true, "squad": "rduc_evacuation", "minimumPassengers": 1, "onSuccess": "safe-observation" },
+    { "id": "safe-observation", "action": "lab-rduc-observation-action", "siteOrigin": true, "requiredPhase": "flood:CONVERGENCE", "maxConcurrent": 1 }
+  ]
+}

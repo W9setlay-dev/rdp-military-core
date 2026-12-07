@@ -287,6 +287,7 @@ public final class FactionCore {
     public void applyConfiguration(ConfigSnapshot snapshot, V3Profile profile, AiDirectorConfig ai,
                                    boolean publish) throws IOException {
         JsonEventScheduler.Configuration events = eventScheduler == null ? null : eventScheduler.readConfiguration(true);
+        com.rdp.militarycore.simulation.WarConfig war = simulation.war().readConfiguration(snapshot, events);
         simulation.registeredSites().configure(snapshot, ai,
                 profile == null ? V3Profile.SiteSettings.DEFAULTS : profile.sites, publish);
         if (publish) {
@@ -294,6 +295,7 @@ public final class FactionCore {
             publishV3Profile(profile);
             simulation.publishAiConfig(ai);
             if (events != null) eventScheduler.publish(events);
+            simulation.war().publish(war);
         }
     }
 

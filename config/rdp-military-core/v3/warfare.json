@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "enabled": false,
+  "fronts": [
+    {
+      "id": "rduc-chaos-factory",
+      "attacker": "rdp:rduc",
+      "defender": "rdp:chaos_insurgency",
+      "origin": "rpuc_forward_base",
+      "objective": "chaos_insurgency_factory",
+      "template": "rdp-war-rduc-front",
+      "dimension": 0,
+      "radius": 4096,
+      "captureTicks": 1200,
+      "cooldownTicks": 4800
+    },
+    {
+      "id": "chaos-rduc-outpost",
+      "attacker": "rdp:chaos_insurgency",
+      "defender": "rdp:rduc",
+      "origin": "chaos_insurgency_factory",
+      "objective": "rpuc_forward_base",
+      "template": "rdp-war-chaos-front",
+      "dimension": 0,
+      "radius": 4096,
+      "captureTicks": 1200,
+      "cooldownTicks": 4800
+    }
+  ],
+  "supplyLinks": [
+    {
+      "id": "rduc-relay-to-forward-base",
+      "front": "rduc-chaos-factory",
+      "depot": "rpuc_logistics_hub",
+      "courierRole": "guard",
+      "dropX": 5,
+      "dropY": 1,
+      "dropZ": 3,
+      "refillBelow": 8,
+      "units": 4,
+      "range": 48,
+      "timeoutTicks": 2400,
+      "cooldownTicks": 600
+    }
+  ]
+}

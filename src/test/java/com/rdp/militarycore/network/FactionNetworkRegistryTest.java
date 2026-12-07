@@ -4,6 +4,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import org.junit.Test;
 
+import java.util.Objects;
 import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
@@ -42,7 +43,7 @@ public class FactionNetworkRegistryTest {
         assertTrue(restored.areNodesLinked(networkId, "radar", "command"));
         assertNull(restored.getNetworkForEntity(UUID.randomUUID()));
         assertEquals(networkId,
-                restored.getNetworkForEntity(commandEntity).getId());
+                Objects.requireNonNull(restored.getNetworkForEntity(commandEntity)).getId());
     }
 
     @Test

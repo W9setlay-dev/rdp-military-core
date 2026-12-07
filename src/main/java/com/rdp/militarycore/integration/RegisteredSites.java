@@ -128,6 +128,12 @@ public final class RegisteredSites {
         return operations.defenseHold(site, world);
     }
 
+    public int airDefenseCoverage(SimulationData.Site site) {
+        return defenseMappings().filter(mapping -> mapping.defense != null
+                && mapping.archetype.equals(site.archetype) && mapping.dimensions.contains(site.bounds.dimension))
+                .mapToInt(mapping -> mapping.defense.territoryRadius).max().orElse(0);
+    }
+
     public String ballisticDefenseHold(SimulationData.Site site, WorldServer world) {
         if (!settings.nativeDefense) return "disabled by profile";
         if (!runtime.data().serviceAvailable(site.id)) return "site service unavailable";
@@ -508,12 +514,15 @@ public final class RegisteredSites {
         String targetFaction = SiteOperations.faction(FactionCore.INSTANCE, target);
         boolean hostile = actor != null && targetFaction != null
                 && FactionCore.INSTANCE.areHostile(actor.owner, targetFaction);
+        if (hostile && runtime.war().blocksLocalEngagement(actor.owner, targetFaction)) return false;
         boolean playerTarget = target instanceof EntityPlayer;
         boolean localHostile = actorAtHome && !civilianActor && hostile && targetFaction != null
                 && target != troop && target.world == troop.world
                 && site.bounds.dimension == target.dimension && site.bounds.contains(target.getPosition());
         boolean selfDefense = civilianActor && actorAtHome && isRecentCivilianAggressor(actor.id, troop, target);
         if (civilianTarget && !civilianActor) return false;
+        if (!civilianActor && operating && hostile
+                && runtime.war().permitsFieldEngagement(troop, actor, target, targetAsset)) return true;
         if (!playerTarget && targetFaction == null && !civilianActor) {
             return actorAtHome && site.bounds.contains(target.getPosition())
                     && SiteCombat.isEnvironmentalThreat(target);
@@ -522,7 +531,9 @@ public final class RegisteredSites {
             return operating && troop.world instanceof WorldServer && troop.dimension == site.bounds.dimension
                     && SiteCombat.withinOperatingArea(FactionCore.INSTANCE, runtime.data(), site,
                         target.getUniqueID(), troop.getPosition())
-                    && SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, (WorldServer) troop.world, site, target);
+                    && SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, (WorldServer) troop.world, site, target)
+                    && runtime.war().permitsPlayerPursuit(site, troop,
+                            target, ((WorldServer) troop.world).getMinecraftServer().getWorld(0).getTotalWorldTime());
         }
         if (enrolledCustomNpc) {
             return permitsCustomNpcTarget(checkpointAuthorized, operating, actorAtHome,
@@ -1032,8 +1043,7 @@ public final class RegisteredSites {
 
     public UUID observeEscalationContact(String template, Entity defender, Entity subject) {
         FactionCore core = FactionCore.INSTANCE;
-        if (core == null || core.getEventScheduler() == null || !core.getEventScheduler().usesCombatContacts()
-                || defender == null || subject == null || !(defender.world instanceof WorldServer)
+        if (core == null || core.getEventScheduler() == null || defender == null || subject == null || !(defender.world instanceof WorldServer)
                 || defender.world != subject.world || !runtime.belongsToServer(defender.world)
                 || !runtime.isLoaded() || !defender.isEntityAlive() || !subject.isEntityAlive()) return null;
         SimulationData.Asset asset = runtime.activeAsset(defender);
@@ -1043,6 +1053,11 @@ public final class RegisteredSites {
                 || !site.bounds.contains(defender.getPosition()) || !matchesEscalationContact(site, subject)) return null;
         SimulationData.Asset opponent = runtime.activeAsset(subject);
         boolean factionContact = opponent != null;
+        if (factionContact && template == null) {
+            long now = ((WorldServer) defender.world).getMinecraftServer().getWorld(0).getTotalWorldTime();
+            runtime.war().observeFactionContact(site, opponent, now);
+        }
+        if (!core.getEventScheduler().usesCombatContacts()) return null;
         String value = escalationContactType(subject);
         return core.getEventScheduler().offerCombatContact(template, (WorldServer) defender.world,
                 site, subject, factionContact, value);
@@ -1061,7 +1076,8 @@ public final class RegisteredSites {
         }
         SimulationData.Asset opponent = runtime.activeAsset(subject);
         if (opponent != null) return runtime.data().getActor(opponent.id) != null
-                && FactionCore.INSTANCE.areHostile(site.owner, opponent.owner);
+                && FactionCore.INSTANCE.areHostile(site.owner, opponent.owner)
+                && !runtime.war().blocksLocalEngagement(site.owner, opponent.owner);
         return net.minecraft.entity.EntityList.getKey(subject) != null && SiteOperations.faction(FactionCore.INSTANCE, subject) == null
                 && SiteCombat.isEnvironmentalThreat(subject);
     }

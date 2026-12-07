@@ -19,7 +19,7 @@ import java.util.function.Supplier;
 public final class FactionReconEventHandler {
     private final Supplier<FactionReconSavedData> dataSupplier;
     private final List<FactionEventBus.Subscription> subscriptions =
-            new ArrayList<FactionEventBus.Subscription>();
+            new ArrayList<>();
     private FactionEventBus startedEventBus;
 
     public FactionReconEventHandler(Supplier<FactionReconSavedData> dataSupplier) {

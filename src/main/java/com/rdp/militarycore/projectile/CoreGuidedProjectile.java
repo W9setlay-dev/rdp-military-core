@@ -1,6 +1,6 @@
 package com.rdp.militarycore.projectile;
 
-import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.integration.TechgunsAirCombat;
 import com.rdp.militarycore.faction.FactionIds;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -8,7 +8,6 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.projectile.EntityThrowable;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.DamageSource;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -32,7 +31,7 @@ public final class CoreGuidedProjectile extends EntityThrowable {
         setSize(0.35F, 0.35F);
     }
 
-    public CoreGuidedProjectile(World world, EntityLivingBase thrower, EntityLivingBase target,
+    public CoreGuidedProjectile(World world, EntityLivingBase thrower, Entity target,
                                 String ownerFactionId) {
         super(world, thrower);
         setSize(0.35F, 0.35F);
@@ -67,7 +66,7 @@ public final class CoreGuidedProjectile extends EntityThrowable {
             return;
         }
 
-        EntityLivingBase target = resolveTarget();
+        Entity target = resolveTarget();
         if (!isValidTarget(target)) {
             setDead();
             return;
@@ -96,15 +95,11 @@ public final class CoreGuidedProjectile extends EntityThrowable {
             return;
         }
         try {
-            if (result.entityHit instanceof EntityLivingBase) {
-                EntityLivingBase hit = (EntityLivingBase) result.entityHit;
-                EntityLivingBase expectedTarget = resolveTarget();
-                if (expectedTarget != null && expectedTarget == hit && canApplyImpact(hit)) {
-                    Entity owner = resolveOwner();
-                    hit.attackEntityFrom(DamageSource.causeThrownDamage(this,
-                            owner == null ? this : owner),
-                            ProjectileGuidancePolicy.IMPACT_DAMAGE);
-                }
+            Entity hit = result.entityHit;
+            if (hit != null && hit == resolveTarget() && isValidTarget(hit)) {
+                Entity owner = resolveOwner();
+                hit.attackEntityFrom(DamageSource.causeThrownDamage(this, owner == null ? this : owner),
+                        ProjectileGuidancePolicy.IMPACT_DAMAGE);
             }
         } finally {
             setDead();
@@ -145,12 +140,11 @@ public final class CoreGuidedProjectile extends EntityThrowable {
         return new UUID(compound.getLong(mostKey), compound.getLong(leastKey));
     }
 
-    private EntityLivingBase resolveTarget() {
+    private Entity resolveTarget() {
         if (targetUuid == null || !(world instanceof WorldServer)) {
             return null;
         }
-        Entity target = ((WorldServer) world).getEntityFromUuid(targetUuid);
-        return target instanceof EntityLivingBase ? (EntityLivingBase) target : null;
+        return ((WorldServer) world).getEntityFromUuid(targetUuid);
     }
 
     private Entity resolveOwner() {
@@ -164,29 +158,14 @@ public final class CoreGuidedProjectile extends EntityThrowable {
         return thrower != null && thrower.world == world && thrower.isEntityAlive() ? thrower : null;
     }
 
-    private boolean isValidTarget(EntityLivingBase target) {
-        if (target == null || FactionCore.INSTANCE == null || ownerFactionId == null) {
-            return false;
-        }
-        ResourceLocation targetFaction = FactionCore.INSTANCE.getEntityFaction(target);
-        return ProjectileGuidancePolicy.isValidTarget(target.world == world, target.isEntityAlive(),
-                target instanceof EntityPlayer, targetFaction != null
-                        && FactionCore.INSTANCE.areHostile(ownerFactionId, targetFaction.toString()),
+    private boolean isValidTarget(Entity target) {
+        return target != null && target.world == world
+                && ProjectileGuidancePolicy.isValidTarget(true, target.isEntityAlive(),
+                target instanceof EntityPlayer, TechgunsAirCombat.hostile(ownerFactionId, target),
                 getDistanceSq(target));
     }
 
-    private boolean canApplyImpact(EntityLivingBase target) {
-        if (FactionCore.INSTANCE == null || ownerFactionId == null) {
-            return false;
-        }
-        ResourceLocation targetFaction = FactionCore.INSTANCE.getEntityFaction(target);
-        return ProjectileGuidancePolicy.isImpactAllowed(target.world == world, target.isEntityAlive(),
-                target instanceof EntityPlayer, targetUuid.equals(target.getUniqueID()),
-                targetFaction != null && FactionCore.INSTANCE.areHostile(ownerFactionId,
-                        targetFaction.toString()), getDistanceSq(target));
-    }
-
-    private Vec3d targetPoint(EntityLivingBase target) {
+    private Vec3d targetPoint(Entity target) {
         return new Vec3d(target.posX, target.posY + target.height * 0.5D, target.posZ);
     }
 }

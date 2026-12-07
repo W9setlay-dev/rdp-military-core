@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "rdp-rduc-grad-escalation",
+  "enabled": true,
+  "triggerPhase": "military:escalation-only",
+  "dimension": 0,
+  "delayTicks": 300,
+  "durationTicks": 0,
+  "spawnType": "WARTECH_MLRS_DEPLOYMENT",
+  "spawnOrigin": { "x": 0.0, "y": 72.0, "z": 0.0 },
+  "faction": "rdp:rduc",
+  "variant": "GRAD",
+  "target": {
+    "mode": "PLAYER_NEAREST",
+    "searchCenter": { "x": 0.0, "y": 64.0, "z": 0.0 },
+    "radius": 96
+  },
+  "escalationTrigger": {
+    "mode": "HOSTILE_PLAYER_INCIDENT",
+    "sourceFaction": "rdp:rduc",
+    "minimumReputation": -35
+  }
+}

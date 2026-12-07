@@ -27,7 +27,7 @@ import java.util.UUID;
 /** Faction-owned FPV strike policy and finite native payload handling. */
 public final class McHeliFpvCombat {
     private static final String ASSIGNMENT = ParkedVehicleAccess.MCHELI_ASSIGNMENT;
-    private static final int TARGET_RANGE = 64;
+    private static final int TARGET_RANGE = 128;
 
     private McHeliFpvCombat() {}
 

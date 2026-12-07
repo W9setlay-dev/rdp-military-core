@@ -75,6 +75,22 @@ public final class WarTechProvider {
         return null;
     }
 
+    public static int mobileDefenseCoverage(Entity entity, String owner, int configuredCoverage, boolean radar) {
+        com.rdp.militarycore.network.FactionNetworkRole role = mobileDefenseRole(entity, owner);
+        if (role != (radar ? com.rdp.militarycore.network.FactionNetworkRole.RADAR_TRUCK
+                : com.rdp.militarycore.network.FactionNetworkRole.MOBILE_AIR_DEFENSE)) return 0;
+        try {
+            Class<?> type = entity.getClass();
+            if (!Boolean.TRUE.equals(type.getMethod("isLegacyOperational").invoke(entity))) return 0;
+            if (radar) return configuredCoverage;
+            if ((Integer) type.getMethod("loadedCount").invoke(entity) <= 0) return 0;
+            int nativeRange = (Integer) type.getMethod("getDefenseEngagementRange").invoke(entity);
+            return configuredCoverage > 0 ? Math.min(configuredCoverage, nativeRange) : nativeRange;
+        } catch (ReflectiveOperationException | LinkageError incompatible) {
+            return 0;
+        }
+    }
+
     public static String mobileDefenseStatus(Entity entity, String owner) {
         if (entity == null) return "unavailable=unloaded_or_removed";
         if (!verified()) return "unavailable=provider";
@@ -90,6 +106,31 @@ public final class WarTechProvider {
         } catch (ReflectiveOperationException | LinkageError incompatible) {
             return "unavailable=unsupported_telemetry";
         }
+    }
+
+    public enum ReconRecall { UNAVAILABLE, RETURNING, RETURNED }
+
+    public static ReconRecall recallSiteRecon(Entity entity, String faction) {
+        if (!verified() || !(entity instanceof com.wartec.wartecmod.port.entity.EntityCustomUav)
+                || entity.world.isRemote || !entity.isEntityAlive() || entity.isBeingRidden()) {
+            return ReconRecall.UNAVAILABLE;
+        }
+        com.wartec.wartecmod.port.entity.EntityCustomUav uav =
+                (com.wartec.wartecmod.port.entity.EntityCustomUav) entity;
+        if (!faction.equals(uav.getOwnerTeam()) || uav.hasStrikeWarhead()) return ReconRecall.UNAVAILABLE;
+        int state = uav.getLegacyState();
+        // Native EntityCustomUav states on the verified provider archives.
+        final int ready = 0;
+        final int takeoff = 1;
+        final int outbound = 2;
+        final int loiter = 3;
+        final int returnToOrigin = 4;
+        final int landing = 5;
+        if (state == ready) return ReconRecall.RETURNED;
+        if (state == returnToOrigin || state == landing) return ReconRecall.RETURNING;
+        if (state != takeoff && state != outbound && state != loiter) return ReconRecall.UNAVAILABLE;
+        uav.setLegacyState(returnToOrigin);
+        return ReconRecall.RETURNING;
     }
 
     public static boolean verified() {

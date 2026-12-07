@@ -1503,6 +1503,23 @@ public final class FactionCommand extends CommandBase {
 
     private void escalation(ICommandSender sender, String[] args) throws CommandException {
         SimulationRuntime runtime = simulation();
+        if (args.length == 2 && ("war".equals(args[1]) || "front".equals(args[1]) || "airspace".equals(args[1]))) {
+            runtime.war().describe().forEach(line -> send(sender, line));
+            return;
+        }
+        if (args.length == 4 && ("ceasefire".equals(args[1]) || "truce".equals(args[1]))) {
+            try {
+                com.rdp.militarycore.simulation.WarCampaign.Phase next =
+                        com.rdp.militarycore.simulation.WarCampaign.Phase.valueOf(args[1].toUpperCase(java.util.Locale.ROOT));
+                long now = sender.getServer().getWorld(0).getTotalWorldTime();
+                runtime.war().transition(args[2], args[3], next, now).whenComplete((changed, failure) ->
+                        send(sender, failure == null ? (changed ? "Faction war is now " + next : "Faction war already " + next)
+                                : "War transition refused. " + failure.getMessage()));
+            } catch (IllegalArgumentException invalid) {
+                throw new CommandException(invalid.getMessage());
+            }
+            return;
+        }
         if (args.length >= 2 && "capabilities".equals(args[1])) {
             if (args.length == 2) {
                 send(sender, "HBM CE verified=" + com.rdp.militarycore.integration.HbmMissileDefense.verified()
@@ -1619,7 +1636,8 @@ public final class FactionCommand extends CommandBase {
         } catch (IllegalArgumentException invalid) {
             throw new CommandException("Escalation request rejected: " + invalid.getMessage());
         }
-        throw new WrongUsageException("/faction escalation <capabilities|site <uuid>|network <uuid>|"
+        throw new WrongUsageException("/faction escalation <war|front|airspace|ceasefire <faction> <faction>|"
+                + "truce <faction> <faction>|capabilities|site <uuid>|network <uuid>|"
                 + "bind-mobile <faction> <vehicle-uuid> <coverage-blocks>|"
                 + "explain <uuid>|mission <uuid>|run <scenario> <defender-uuid> <contact-uuid>>");
     }

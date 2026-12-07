@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 3,
+  "id": "rdp-chaos-rduc-interdiction",
+  "enabled": true,
+  "faction": "rdp:chaos_insurgency",
+  "dimension": 0,
+  "trigger": "FACTION_CONTACT",
+  "value": "rdp:rduc",
+  "timeoutTicks": 3600,
+  "cooldownTicks": 2400,
+  "steps": [
+    { "id": "chaos-observe", "action": "lab-chaos-observation-action", "siteOrigin": true }
+  ]
+}

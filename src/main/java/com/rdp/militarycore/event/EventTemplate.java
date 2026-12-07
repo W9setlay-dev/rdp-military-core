@@ -16,7 +16,7 @@ import java.util.Set;
 final class EventTemplate {
     enum Trigger {
         PHASE, PLAYER_INCIDENT, FACTION_RECON, MISSION_COMPLETED, NATIVE_OUTCOME, HBM_INTERCEPTION,
-        FACTION_CONTACT, HOSTILE_THREAT;
+        FACTION_CONTACT, HOSTILE_THREAT, WAR_FRONT;
 
         boolean isCombatContact() {
             return this == FACTION_CONTACT || this == HOSTILE_THREAT;
@@ -71,7 +71,7 @@ final class EventTemplate {
         if (usesValue != (value != null) || value != null && value.length() > 64) {
             throw new IllegalArgumentException("This event trigger has an invalid value");
         }
-        if (trigger == Trigger.FACTION_CONTACT) {
+        if (trigger == Trigger.FACTION_CONTACT || trigger == Trigger.WAR_FRONT) {
             value = FactionIds.requireValid(value);
             if (value.equals(faction)) throw new IllegalArgumentException("value must identify the opposing faction");
         }
@@ -80,7 +80,7 @@ final class EventTemplate {
         }
         int cooldown = root.has("cooldownTicks")
                 ? JsonEventScheduler.boundedInt(root, "cooldownTicks", 20, 72000) : 1200;
-        if (root.has("cooldownTicks") && !trigger.isCombatContact()) {
+        if (root.has("cooldownTicks") && !trigger.isCombatContact() && trigger != Trigger.WAR_FRONT) {
             throw new IllegalArgumentException("cooldownTicks requires a combat contact trigger");
         }
         int timeout = JsonEventScheduler.boundedInt(root, "timeoutTicks", 20, 72000);
@@ -97,7 +97,7 @@ final class EventTemplate {
             }
             JsonObject row = element.getAsJsonObject();
             JsonEventScheduler.requireOnlyKeys(row, "id", "action", "stockCost", "ownedHbmPad",
-                    "siteOrigin", "requiredPhase", "maxConcurrent", "squad", "minimumPassengers", "onSuccess", "onUnavailable");
+                    "siteOrigin", "requiredPhase", "maxConcurrent", "squad", "minimumPassengers", "airspace", "onSuccess", "onUnavailable");
             String stepId = key(row, "id");
             String actionId = JsonEventScheduler.requiredString(row, "action");
             ScheduledEventDefinition action = actions.get(actionId);
@@ -116,6 +116,9 @@ final class EventTemplate {
             }
             int maxConcurrent = row.has("maxConcurrent")
                     ? JsonEventScheduler.boundedInt(row, "maxConcurrent", 1, 5) : 0;
+            if (trigger == Trigger.WAR_FRONT && !siteOrigin) {
+                throw new IllegalArgumentException("WAR_FRONT requires a native site origin for every step");
+            }
             boolean transport = action.getSpawnType() == EventSpawnType.SITE_TRANSPORT;
             String squad = JsonEventScheduler.optionalString(row, "squad");
             if (transport != (squad != null) || squad != null && !squad.matches("[a-z][a-z0-9_]{0,31}")
@@ -124,8 +127,12 @@ final class EventTemplate {
             }
             int minimumPassengers = row.has("minimumPassengers") ? JsonEventScheduler.boundedInt(row,
                     "minimumPassengers", 1, com.rdp.militarycore.ai.squad.SquadRecord.MAX_MEMBERS - 1) : 1;
+            String airspace = JsonEventScheduler.optionalString(row, "airspace");
+            if (airspace != null && (trigger != Trigger.WAR_FRONT || !airspace.matches("PERMISSIVE|NOT_DENIED|DENIED"))) {
+                throw new IllegalArgumentException("Step " + stepId + " has invalid airspace policy");
+            }
             Step step = new Step(stepId, action, cost, ownedHbmPad, siteOrigin, requiredPhase, maxConcurrent, squad, minimumPassengers,
-                    JsonEventScheduler.optionalString(row, "onSuccess"), JsonEventScheduler.optionalString(row, "onUnavailable"));
+                    airspace, JsonEventScheduler.optionalString(row, "onSuccess"), JsonEventScheduler.optionalString(row, "onUnavailable"));
             if (trigger.isCombatContact() && action.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
                 throw new IllegalArgumentException("Step " + stepId + " action " + actionId
                         + " lacks a physical artillery assignment interface");
@@ -133,12 +140,13 @@ final class EventTemplate {
             if ((step.outcome() == Outcome.PATROL_RETURN || transport) && !siteOrigin) {
                 throw new IllegalArgumentException("Step " + stepId + " needs siteOrigin for " + action.getSpawnType());
             }
-            if (transport && !trigger.isCombatContact() && trigger != Trigger.PLAYER_INCIDENT) {
+            if (transport && !trigger.isCombatContact() && trigger != Trigger.PLAYER_INCIDENT && trigger != Trigger.WAR_FRONT) {
                 throw new IllegalArgumentException("Step " + stepId + " requires a trigger with a responding site for SITE_TRANSPORT");
             }
             if (siteOrigin && !ownedHbmPad && step.outcome() != Outcome.RECON_ARRIVAL
                     && step.outcome() != Outcome.PATROL_RETURN && !transport
-                    && !(trigger == Trigger.FACTION_RECON && action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT)) {
+                    && !((trigger == Trigger.FACTION_RECON || trigger == Trigger.WAR_FRONT)
+                            && action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT)) {
                 throw new IllegalArgumentException("siteOrigin requires a site ground mission, owned HBM pad, WarTech UAV or recon-assigned MLRS");
             }
             if (steps.put(stepId, step) != null) throw new IllegalArgumentException("Duplicate step " + stepId);
@@ -213,11 +221,13 @@ final class EventTemplate {
         final int maxConcurrent;
         final String squad;
         final int minimumPassengers;
+        final String airspace;
         final String onSuccess;
         final String onUnavailable;
 
         Step(String id, ScheduledEventDefinition action, int stockCost, boolean ownedHbmPad, boolean siteOrigin,
-             String requiredPhase, int maxConcurrent, String squad, int minimumPassengers, String onSuccess, String onUnavailable) {
+             String requiredPhase, int maxConcurrent, String squad, int minimumPassengers, String airspace,
+             String onSuccess, String onUnavailable) {
             this.id = id;
             this.action = action;
             this.stockCost = stockCost;
@@ -227,6 +237,7 @@ final class EventTemplate {
             this.maxConcurrent = maxConcurrent;
             this.squad = squad;
             this.minimumPassengers = minimumPassengers;
+            this.airspace = airspace;
             this.onSuccess = onSuccess;
             this.onUnavailable = onUnavailable;
         }

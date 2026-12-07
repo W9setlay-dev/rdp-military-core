@@ -78,6 +78,8 @@ final class FactionCommandRoutes {
             route(2, "ai learning <site>"), route(2, "ai config validate"), route(4, "ai config reload"),
             route(4, "escalation capabilities [mcheli|wartecmod|hbm]"),
             route(4, "escalation capabilities mcheli helicopter|plane|ship|tank|vehicle <page-or-definition>"),
+            route(4, "escalation war"), route(4, "escalation front"), route(4, "escalation airspace"),
+            route(4, "escalation ceasefire <faction> <faction>"), route(4, "escalation truce <faction> <faction>"),
             route(4, "escalation site <site>"), route(4, "escalation network <network-uuid>"),
             route(4, "escalation bind-mobile <faction> <local-entity> <coverage>"),
             route(4, "escalation explain|mission <event-uuid>"),

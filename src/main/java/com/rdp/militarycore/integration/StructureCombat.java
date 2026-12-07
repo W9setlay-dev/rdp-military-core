@@ -85,7 +85,8 @@ public final class StructureCombat {
         Policy objective = site == null ? null : config.objectives.getOrDefault(site.id, Policy.CAPTURE_ONLY);
         if (site == null && runtime.territoryOwner(world, position) != null) return deny("protected territorial claim");
         String defender = site == null ? area.defender : site.owner;
-        boolean factionConflict = defender != null && core.areHostile(event.faction, defender);
+        boolean factionConflict = defender != null && core.areHostile(event.faction, defender)
+                && !runtime.war().blocksLocalEngagement(event.faction, defender);
         boolean playerConflict = area.player != null && area.player.equals(event.player)
                 && permitsPlayerClaim(data.playerConflict(area.player, event.faction), event.conflictRevision);
         return resolve(config, area, dimension, position, site == null ? null : site.id, objective,

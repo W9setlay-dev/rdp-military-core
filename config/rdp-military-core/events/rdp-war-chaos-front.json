@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 3,
+  "id": "rdp-war-chaos-front",
+  "enabled": true,
+  "faction": "rdp:chaos_insurgency",
+  "dimension": 0,
+  "trigger": "WAR_FRONT",
+  "value": "rdp:rduc",
+  "timeoutTicks": 3600,
+  "steps": [
+    {
+      "id": "observe",
+      "action": "lab-chaos-observation-action",
+      "siteOrigin": true,
+      "airspace": "NOT_DENIED",
+      "maxConcurrent": 1
+    }
+  ]
+}

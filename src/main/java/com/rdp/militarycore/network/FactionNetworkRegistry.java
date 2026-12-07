@@ -99,6 +99,13 @@ public final class FactionNetworkRegistry extends WorldSavedData {
         markDirty();
     }
 
+    public List<NetworkSnapshot> getNetworks() {
+        List<NetworkSnapshot> snapshots = new ArrayList<>();
+        networks.values().forEach(network -> snapshots.add(new NetworkSnapshot(network)));
+        snapshots.sort(Comparator.comparing(NetworkSnapshot::getId));
+        return Collections.unmodifiableList(snapshots);
+    }
+
     public NetworkSnapshot getNetwork(UUID networkId) {
         NetworkRecord network = networks.get(Objects.requireNonNull(networkId, "networkId"));
         return network == null ? null : new NetworkSnapshot(network);

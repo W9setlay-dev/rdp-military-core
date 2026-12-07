@@ -26,9 +26,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -688,7 +690,7 @@ public final class SimulationData {
     }
 
     private boolean setSquadMember(SquadRecord squad, UUID entity, boolean join, boolean initializeSiteSquad) throws IOException {
-        if (checkpointLeases(squad.id) || groundTransportReserved(squad.id)) {
+        if (checkpointLeases(squad.id) || groundTransportReserved(squad.id) || warCourierReserved(entity)) {
             throw new IllegalArgumentException("An active assignment has reserved this squad");
         }
         UUID prior = state.actorSquads.get(entity);
@@ -713,7 +715,8 @@ public final class SimulationData {
     public boolean orderSquad(UUID squadId, SquadRecord.Order order) throws IOException {
         requireWritable();
         SquadRecord squad = requireSquad(squadId);
-        if (order != SquadRecord.Order.STAND_DOWN && (checkpointLeases(squadId) || groundTransportReserved(squadId))) {
+        if (order != SquadRecord.Order.STAND_DOWN && (checkpointLeases(squadId)
+                || groundTransportReserved(squadId) || squadHasWarCourier(squad))) {
             throw new IllegalArgumentException("An active assignment has reserved this squad");
         }
         if (order != SquadRecord.Order.STAND_DOWN && !squadCanOperate(squad)) {
@@ -918,7 +921,7 @@ public final class SimulationData {
 
     boolean isActorCommitted(UUID actor) {
         SquadRecord squad = getActorSquad(actor);
-        return squad != null && (checkpointLeases(squad.id) || groundPassengerReserved(actor)
+        return warCourierReserved(actor) || squad != null && (checkpointLeases(squad.id) || groundPassengerReserved(actor)
                 || squad.order == SquadRecord.Order.RELIEF || squad.order == SquadRecord.Order.EVACUATE);
     }
 
@@ -962,6 +965,7 @@ public final class SimulationData {
                 && requireSite(defense.site).stock >= CheckpointRecord.ORDER_STOCK
                 && requireSite(challenge.site).stock >= CheckpointRecord.ORDER_STOCK
                 && !checkpointLeases(defense.id) && !checkpointLeases(challenge.id)
+                && !squadHasWarCourier(defense) && !squadHasWarCourier(challenge)
                 && !groundTransportReserved(defense.id) && !groundTransportReserved(challenge.id);
     }
 
@@ -1609,7 +1613,8 @@ public final class SimulationData {
     public boolean canReserveGroundTransport(UUID squadId, UUID home) {
         SquadRecord squad = getSquad(squadId);
         return squad != null && squad.site.equals(home) && squad.order == SquadRecord.Order.ROUTINE
-                && squadCanOperate(squad) && !checkpointLeases(squadId) && !groundTransportReserved(squadId);
+                && squadCanOperate(squad) && !checkpointLeases(squadId) && !groundTransportReserved(squadId)
+                && !squadHasWarCourier(squad);
     }
 
     public boolean groundTransportReserved(UUID squad) {
@@ -2285,7 +2290,7 @@ public final class SimulationData {
         return passenger != null && actor != null && actor.schedule == null && passenger.status == AssetState.ACTIVE
                 && passenger.deploymentRevision == null && aircraft.owner.equals(passenger.owner)
                 && aircraft.siteId.equals(passenger.siteId) && aircraft.dimension == passenger.dimension
-                && !state.actorSquads.containsKey(id) && !aviationCrewAssigned(id);
+                && !state.actorSquads.containsKey(id) && !aviationCrewAssigned(id) && !warCourierReserved(id);
     }
 
     public OperationRecord aviationRelocationForRequest(UUID request) {
@@ -2503,6 +2508,171 @@ public final class SimulationData {
         State next = new State(state);
         next.relations.put(pair, relation);
         commit(next, false);
+    }
+
+    public WarCampaign factionWar(String first, String second) {
+        return state.wars.get(WarCampaign.key(first, second));
+    }
+
+    List<WarCampaign> factionWars() {
+        return new ArrayList<>(state.wars.values());
+    }
+
+    boolean recordWarContact(String first, String second, UUID incident, long now) throws IOException {
+        requireWritable();
+        if (!checkpointHostile(first, second)) return false;
+        String key = WarCampaign.key(first, second);
+        WarCampaign previous = state.wars.get(key);
+        WarCampaign campaign = WarCampaign.contact(previous, first, second, incident, now);
+        if (previous == campaign) return false;
+        State next = new State(state);
+        next.wars.put(key, campaign);
+        commit(next, false);
+        return true;
+    }
+
+    boolean changeWarPhase(String first, String second, WarCampaign.Phase phase, long now) throws IOException {
+        requireWritable();
+        WarCampaign previous = factionWar(first, second);
+        if (previous == null) throw new IllegalArgumentException("No faction war for this pair");
+        WarCampaign changed = previous.transition(phase, now);
+        if (changed == previous) return false;
+        State next = new State(state);
+        next.wars.put(WarCampaign.key(first, second), changed);
+        commit(next, false);
+        return true;
+    }
+
+    boolean updateWarCommandLoss(WarCampaign previous, String side, long now) throws IOException {
+        requireWritable();
+        String key = WarCampaign.key(previous.first, previous.second);
+        if (state.wars.get(key) != previous) return false;
+        WarCampaign changed = previous.observeCommandLoss(side, now);
+        if (changed == previous) return false;
+        State next = new State(state);
+        next.wars.put(key, changed);
+        commit(next, false);
+        return true;
+    }
+
+    WarFrontRecord warFront(String id) {
+        return state.warFronts.get(id);
+    }
+
+    boolean squadOnOtherFront(UUID squad, String front, long now) {
+        return state.warFronts.values().stream().anyMatch(order -> !order.id.equals(front) && squad.equals(order.squad)
+                && now - order.orderedAt < WarCampaign.DAY);
+    }
+
+    boolean orderWarFront(WarFrontRecord previous, WarFrontRecord order) throws IOException {
+        requireWritable();
+        if (state.warFronts.get(order.id) != previous) return false;
+        State next = new State(state);
+        next.warFronts.put(order.id, order);
+        commit(next, false);
+        return true;
+    }
+
+    WarSupplyRun warSupplyRun(String link) {
+        return state.warSupplyRuns.get(link);
+    }
+
+    List<WarSupplyRun> activeWarSupplyRuns() {
+        List<WarSupplyRun> active = new ArrayList<>();
+        state.warSupplyRuns.values().stream().filter(run -> run.phase.active()).forEach(active::add);
+        return active;
+    }
+
+    private boolean warCourierReserved(UUID courier) {
+        return state.warSupplyRuns.values().stream().anyMatch(run -> run.phase.active() && run.courier.equals(courier));
+    }
+
+    private boolean squadHasWarCourier(SquadRecord squad) {
+        return state.warSupplyRuns.values().stream().anyMatch(run -> run.phase.active() && squad.members.contains(run.courier));
+    }
+
+    boolean warCourierEligible(UUID courier, UUID depot, String faction) {
+        Asset asset = getAsset(courier);
+        FactionActorRecord actor = getActor(courier);
+        SquadRecord squad = getActorSquad(courier);
+        return asset != null && asset.status == AssetState.ACTIVE && depot.equals(asset.siteId)
+                && faction.equals(asset.owner) && actor != null && !aviationCrewAssigned(courier)
+                && !NativeActorProviders.MCHELI_CREW_CLASS.equals(actor.provenance.providerClass)
+                && (squad == null || squad.order == SquadRecord.Order.ROUTINE
+                    && !checkpointLeases(squad.id) && !groundTransportReserved(squad.id));
+    }
+
+    boolean warSupplyAuthorized(WarSupplyRun run) {
+        WarCampaign war = factionWar(run.owner, run.opponent);
+        return war != null && war.phase == WarCampaign.Phase.WAR && war.changedAt == run.warSince
+                && checkpointHostile(run.owner, run.opponent);
+    }
+
+    private boolean warSupplySite(Site site, String faction, BlockPos anchor) {
+        return site != null && faction.equals(site.owner) && canOperate(site) && site.bounds.contains(anchor);
+    }
+
+    private boolean canReceiveWarSupply(Site site, int units) {
+        return units <= 4096 - site.stock - (reservedRepair(site.id) ? SiteRepair.COST : 0);
+    }
+
+    boolean reserveWarSupply(WarSupplyRun run, int dimension) throws IOException {
+        requireWritable();
+        Site depot = getSite(run.depot);
+        Site destination = getSite(run.destination);
+        WarSupplyRun prior = warSupplyRun(run.link);
+        if (run.phase != WarSupplyRun.Phase.IN_TRANSIT || !warSupplyAuthorized(run)
+                || prior != null && (prior.phase.active() || run.started <= prior.changed)
+                || prior == null && state.warSupplyRuns.size() >= MAX_RECORDS
+                || !warSupplySite(depot, run.owner, run.pickup) || !warSupplySite(destination, run.owner, run.drop)
+                || depot.bounds.dimension != dimension || destination.bounds.dimension != dimension
+                || depot.stock < run.units || !canReceiveWarSupply(destination, run.units)
+                || !warCourierEligible(run.courier, run.depot, run.owner)
+                || state.warSupplyRuns.values().stream().anyMatch(other -> other.phase.active()
+                    && (other.courier.equals(run.courier) || other.destination.equals(run.destination)))) return false;
+        State next = new State(state);
+        next.warSupplyRuns.put(run.link, run);
+        next.sites.put(depot.id, depot.withState(depot.owner, depot.stock - run.units, depot.condition));
+        commit(next, true);
+        return true;
+    }
+
+    boolean recallWarSupply(WarSupplyRun expected, long now) throws IOException {
+        if (expected.phase != WarSupplyRun.Phase.IN_TRANSIT || now >= expected.deadline) return false;
+        return updateWarSupply(expected, WarSupplyRun.Phase.RETURNING, null, now);
+    }
+
+    boolean loseWarSupply(WarSupplyRun expected, long now) throws IOException {
+        return updateWarSupply(expected, WarSupplyRun.Phase.LOST, null, now);
+    }
+
+    boolean finishWarSupply(WarSupplyRun expected, UUID courier, int dimension, BlockPos observed, long now)
+            throws IOException {
+        if (!expected.phase.active() || now >= expected.deadline || !expected.courier.equals(courier)
+                || !warCourierEligible(courier, expected.depot, expected.owner)) return false;
+        boolean returning = expected.phase == WarSupplyRun.Phase.RETURNING;
+        BlockPos anchor = returning ? expected.pickup : expected.drop;
+        Site recipient = getSite(returning ? expected.depot : expected.destination);
+        if (!warSupplySite(recipient, expected.owner, anchor)
+                || recipient.bounds.dimension != dimension || !recipient.bounds.contains(observed)
+                || anchor.distanceSq(observed) > 4 || !canReceiveWarSupply(recipient, expected.units)
+                || !returning && (!warSupplyAuthorized(expected)
+                    || !warSupplySite(getSite(expected.depot), expected.owner, expected.pickup))) return false;
+        return updateWarSupply(expected, returning ? WarSupplyRun.Phase.RETURNED : WarSupplyRun.Phase.DELIVERED,
+                recipient, now);
+    }
+
+    private boolean updateWarSupply(WarSupplyRun expected, WarSupplyRun.Phase phase, Site credit, long now)
+            throws IOException {
+        requireWritable();
+        if (!expected.phase.active() || warSupplyRun(expected.link) != expected || now < expected.changed) return false;
+        State next = new State(state);
+        next.warSupplyRuns.put(expected.link, expected.advance(phase, now));
+        if (credit != null) {
+            next.sites.put(credit.id, credit.withState(credit.owner, credit.stock + expected.units, credit.condition));
+        }
+        commit(next, credit != null);
+        return true;
     }
 
     public Conflict rducConflict(UUID player) {
@@ -3439,6 +3609,9 @@ public final class SimulationData {
         final Map<UUID, SiteIncident> siteIncidents = new TreeMap<>();
         final Map<UUID, MissionContract> missions = new TreeMap<>();
         final Map<String, ConflictRecord> playerConflicts = new TreeMap<>();
+        final Map<String, WarCampaign> wars = new TreeMap<>();
+        final Map<String, WarFrontRecord> warFronts = new TreeMap<>();
+        final Map<String, WarSupplyRun> warSupplyRuns = new TreeMap<>();
         final Map<String, SiteGrant> siteGrants = new TreeMap<>();
         final Map<UUID, List<Zone>> zones = new TreeMap<>();
         final Map<String, String> civilizationPhases = new TreeMap<>();
@@ -3481,6 +3654,9 @@ public final class SimulationData {
             siteIncidents.putAll(old.siteIncidents);
             missions.putAll(old.missions);
             playerConflicts.putAll(old.playerConflicts);
+            wars.putAll(old.wars);
+            warFronts.putAll(old.warFronts);
+            warSupplyRuns.putAll(old.warSupplyRuns);
             siteGrants.putAll(old.siteGrants);
             zones.putAll(old.zones);
             civilizationPhases.putAll(old.civilizationPhases);
@@ -3680,6 +3856,21 @@ public final class SimulationData {
             NBTTagList conflictRows = new NBTTagList();
             playerConflicts.forEach((key, conflict) -> conflictRows.appendTag(conflict.write(key)));
             root.setTag("PlayerConflicts", conflictRows);
+            if (!wars.isEmpty()) {
+                NBTTagList warRows = new NBTTagList();
+                wars.values().forEach(war -> warRows.appendTag(war.write()));
+                root.setTag("FactionWars", warRows);
+            }
+            if (!warFronts.isEmpty()) {
+                NBTTagList frontRows = new NBTTagList();
+                warFronts.values().forEach(front -> frontRows.appendTag(front.write()));
+                root.setTag("WarFronts", frontRows);
+            }
+            if (!warSupplyRuns.isEmpty()) {
+                NBTTagList supplyRows = new NBTTagList();
+                warSupplyRuns.values().forEach(run -> supplyRows.appendTag(run.write()));
+                root.setTag("WarSupplyRuns", supplyRows);
+            }
             if (!civilizationPhases.isEmpty()) {
                 NBTTagCompound phases = new NBTTagCompound();
                 phases.setString("Harvest", civilizationPhases.get("harvest"));
@@ -3696,6 +3887,33 @@ public final class SimulationData {
                 throw new IllegalArgumentException("Unsupported military simulation schema version");
             }
             State loaded = new State();
+            if (root.hasKey("FactionWars")) {
+                NBTTagList rows = requireList(root, "FactionWars");
+                for (int index = 0; index < rows.tagCount(); index++) {
+                    WarCampaign war = WarCampaign.read(rows.getCompoundTagAt(index));
+                    putUnique(loaded.wars, WarCampaign.key(war.first, war.second), war);
+                }
+            }
+            if (root.hasKey("WarFronts")) {
+                NBTTagList rows = requireList(root, "WarFronts");
+                for (int index = 0; index < rows.tagCount(); index++) {
+                    WarFrontRecord front = WarFrontRecord.read(rows.getCompoundTagAt(index));
+                    putUnique(loaded.warFronts, front.id, front);
+                }
+            }
+            if (root.hasKey("WarSupplyRuns")) {
+                NBTTagList rows = requireList(root, "WarSupplyRuns");
+                if (rows.tagCount() > MAX_RECORDS) throw new IllegalArgumentException("Too many war supply runs");
+                Set<UUID> couriers = new HashSet<>();
+                Set<UUID> destinations = new HashSet<>();
+                for (int index = 0; index < rows.tagCount(); index++) {
+                    WarSupplyRun run = WarSupplyRun.read(rows.getCompoundTagAt(index));
+                    if (run.phase.active() && (!couriers.add(run.courier) || !destinations.add(run.destination))) {
+                        throw new IllegalArgumentException("Duplicate war supply commitment");
+                    }
+                    putUnique(loaded.warSupplyRuns, run.link, run);
+                }
+            }
             if (root.hasKey("ResourceLedger")) {
                 if (!root.hasKey("ResourceLedger", 10)) throw new IllegalArgumentException("Malformed resource ledger");
                 loaded.resourceLedger = MilitaryResourceData.readSnapshot(root.getCompoundTag("ResourceLedger"));

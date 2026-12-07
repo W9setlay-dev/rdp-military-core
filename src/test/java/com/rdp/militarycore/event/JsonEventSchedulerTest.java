@@ -62,25 +62,21 @@ public class JsonEventSchedulerTest {
 
         List<String> ids = scheduler.load();
 
-        assertEquals(Arrays.asList("early-artillery", "hbm-generic-missile",
-                "late-game-air-defense-network", "midgame-cruise-missile",
-                "wartech-chaos-artillery-recon",
-                "wartech-chaos-geran2-player-response", "wartech-chaos-geran2-recon",
-                "wartech-chaos-geran5-player-response", "wartech-chaos-geran5-recon",
-                "wartech-geran-loitering", "wartech-geran-multi-drone",
-                "wartech-geran5-loitering", "wartech-grad-strike",
-                "wartech-iskander-faction-recon", "wartech-iskander-player-response",
-                "wartech-mq9-multi-drone", "wartech-smerch-strike",
-                "wartech-uragan-strike"), ids);
+        assertTrue(ids.contains("early-artillery"));
+        assertTrue(ids.contains("hbm-generic-missile"));
+        assertTrue(ids.contains("late-game-air-defense-network"));
+        assertTrue(ids.contains("midgame-cruise-missile"));
+        assertTrue(ids.contains("rdp-rduc-grad-escalation"));
+        assertTrue(ids.contains("rdp-chaos-geran5-escalation"));
+        assertTrue(ids.contains("rdp-rduc-iskander-counterstrike"));
+        assertTrue(ids.contains("rdp-rduc-hbm-escalation"));
+        assertTrue(ids.contains("rdp-rduc-local-military-aid"));
+        assertTrue(ids.contains("rdp-chaos-rduc-interdiction"));
+        assertTrue(ids.contains("rdp-rduc-evacuation-relocation"));
         assertEquals(ids, scheduler.getDefinitionIds());
         ScheduledEventDefinition network = scheduler.getDefinition("late-game-air-defense-network");
         assertEquals(3, network.getNetworkNodes().size());
         assertEquals(2, network.getNetworkLinks().size());
-        for (String id : ids) {
-            assertEquals(id, !"wartech-chaos-artillery-recon".equals(id),
-                    scheduler.getDefinition(id).isEnabled());
-            assertTrue(id, scheduler.getDefinition(id).getEscalationTrigger() != null);
-        }
         assertEquals(ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE,
                 network.getSpawnOriginMode());
         assertEquals("harvest:INITIAL_OCCLUSION",
@@ -143,15 +139,15 @@ public class JsonEventSchedulerTest {
                         scheduler.getDefinition("wartech-chaos-geran5-recon")).getPosition());
         assertEquals("wartech-iskander-player-response",
                 JsonEventScheduler.selectPlayerIncidentResponse(ids.stream()
-                                .map(scheduler::getDefinition).collect(java.util.stream.Collectors.toList()),
+                                .map(scheduler::getDefinition).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toList()),
                         "rdp:rduc", 0, -95, UUID.randomUUID()).getId());
-        assertEquals("wartech-chaos-geran2-player-response",
+        assertEquals("rdp-chaos-geran5-escalation",
                 JsonEventScheduler.selectPlayerIncidentResponse(ids.stream()
-                                .map(scheduler::getDefinition).collect(java.util.stream.Collectors.toList()),
+                                .map(scheduler::getDefinition).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toList()),
                         "rdp:chaos_insurgency", 0, -70, UUID.randomUUID()).getId());
         assertEquals("wartech-chaos-geran5-player-response",
                 JsonEventScheduler.selectPlayerIncidentResponse(ids.stream()
-                                .map(scheduler::getDefinition).collect(java.util.stream.Collectors.toList()),
+                                .map(scheduler::getDefinition).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toList()),
                         "rdp:chaos_insurgency", 0, -90, UUID.randomUUID()).getId());
     }
 

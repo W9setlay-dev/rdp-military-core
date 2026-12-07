@@ -3,10 +3,9 @@ package com.rdp.militarycore.mixin;
 import com.norwood.mcheli.weapon.MCH_EntityBaseBullet;
 import com.norwood.mcheli.weapon.MCH_WeaponGuidanceSystem;
 import com.norwood.mcheli.weapon.MCH_WeaponInfo;
-import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.integration.TechgunsAirCombat;
 import com.rdp.militarycore.integration.TechgunsTargetingPolicy;
 import net.minecraft.entity.Entity;
-import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -47,15 +46,9 @@ public abstract class MixinMCHAirTargeting {
         }
 
         Entity shooter = projectile.shootingAircraft;
-        if (shooter == null || FactionCore.INSTANCE == null) {
-            callbackInfo.setReturnValue(false);
-            return;
-        }
-
-        ResourceLocation shooterFaction = FactionCore.INSTANCE.getEntityFaction(shooter);
-        ResourceLocation targetFaction = FactionCore.INSTANCE.getEntityFaction(target);
-        boolean hostile = shooterFaction != null && targetFaction != null
-                && FactionCore.INSTANCE.isHostile(shooterFaction, targetFaction);
+        String shooterFaction = TechgunsAirCombat.faction(shooter);
+        if (shooterFaction == null) shooterFaction = TechgunsAirCombat.faction(projectile.shootingEntity);
+        boolean hostile = TechgunsAirCombat.hostile(shooterFaction, target);
         double angle = calculateAngle(target, guidanceVector);
         callbackInfo.setReturnValue(TechgunsTargetingPolicy.isValid(
                 hostile, angle, maximumAngle));

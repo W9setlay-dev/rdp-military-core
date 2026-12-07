@@ -14,7 +14,6 @@ import com.rdp.militarycore.events.PlayerSiteIncidentEvent;
 import com.rdp.militarycore.integration.WarTechProvider;
 import com.rdp.militarycore.network.FactionNetworkLink;
 import com.rdp.militarycore.network.FactionNetworkNode;
-import com.rdp.militarycore.network.FactionNetworkRegistry;
 import com.rdp.militarycore.network.FactionNetworkRole;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.player.FactionReconReport;
@@ -75,7 +74,18 @@ public final class JsonEventScheduler {
             "wartech-geran-loitering.json",
             "wartech-geran5-loitering.json",
             "wartech-mq9-multi-drone.json",
-            "wartech-geran-multi-drone.json"
+            "wartech-geran-multi-drone.json",
+            "rdp-rduc-local-military-aid.json",
+            "rdp-chaos-rduc-interdiction.json",
+            "rdp-rduc-evacuation-relocation.json",
+            "rdp-rduc-grad-escalation.json",
+            "rdp-chaos-geran5-escalation.json",
+            "rdp-rduc-iskander-counterstrike.json",
+            "rdp-rduc-hbm-escalation.json",
+            "lab-rduc-m1a2-patrol-action.json",
+            "lab-rduc-observation-action.json",
+            "lab-chaos-observation-action.json",
+            "lab-rduc-kurganets-transport-action.json"
     };
     private static final int MAX_DELAY_TICKS = 72000;
     private static final int MAX_DURATION_TICKS = 72000;
@@ -231,6 +241,12 @@ public final class JsonEventScheduler {
         private final Map<String, ScheduledEventDefinition> actions;
         private final Map<String, EventTemplate> templates;
 
+        public boolean hasWarFront(String id, String attacker, String defender, int dimension) {
+            EventTemplate template = templates.get(id);
+            return template != null && template.enabled && template.trigger == EventTemplate.Trigger.WAR_FRONT
+                    && template.faction.equals(attacker) && template.value.equals(defender) && template.dimension == dimension;
+        }
+
         private Configuration(Map<String, ScheduledEventDefinition> actions, Map<String, EventTemplate> templates) {
             this.actions = Collections.unmodifiableMap(actions);
             this.templates = Collections.unmodifiableMap(templates);
@@ -348,6 +364,11 @@ public final class JsonEventScheduler {
             stock = step.stockCost;
             minimumPassengers = step.action.getSpawnType() == EventSpawnType.SITE_TRANSPORT ? step.minimumPassengers : 0;
         }
+    }
+
+    public boolean offerWarFront(String template, UUID source, WorldServer world, SimulationData.Site origin,
+                                 SimulationData.Site objective, BlockPos target, long plannedAt) {
+        return linkedEvents.offerWarFront(template, source, world, origin, objective, target, plannedAt);
     }
 
     public boolean usesCombatContacts() {

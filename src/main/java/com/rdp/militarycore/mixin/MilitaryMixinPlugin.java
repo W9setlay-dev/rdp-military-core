@@ -75,6 +75,9 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             return hasNativeMethod(targetClassName, "func_70624_b", target)
                     || hasNativeMethod(targetClassName, "setAttackTarget", target);
         }
+        if (mixinClassName.endsWith(".MixinWarTechTechgunsDecoy")) {
+            return hasNativeMethod(targetClassName, "tickAirToAir", "()V");
+        }
         if (mixinClassName.endsWith(".MixinWarTechBlockDefense")) {
             return hasNativeMethod(targetClassName, "engageTarget", "(Lnet/minecraft/entity/Entity;)Z")
                     && hasNativeMethod("com.wartec.wartecmod.port.integration.HbmPoweredTileEntity",
