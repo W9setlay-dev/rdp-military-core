@@ -2,6 +2,7 @@ package com.rdp.militarycore;
 
 import com.rdp.militarycore.events.PhaseAdvanceEvent;
 import com.rdp.militarycore.events.EventExecutionChangedEvent;
+import com.rdp.militarycore.network.FactionComms;
 import com.rdp.militarycore.simulation.EventExecution;
 import org.junit.Test;
 import java.util.ArrayList;
@@ -44,5 +45,28 @@ public class FactionEventBusTest {
         assertSame(failure, reported.get(0));
         assertEquals(1, received.size());
         assertSame(execution, received.get(0));
+    }
+
+    @Test
+    public void commsRetainsTheContactIdentityAcrossRelatedOrders() {
+        FactionEventBus bus = new FactionEventBus();
+        List<FactionComms.Message> received = new ArrayList<>();
+        bus.subscribe(FactionComms.Message.class, received::add);
+        UUID correlation = UUID.randomUUID();
+        UUID site = UUID.randomUUID();
+        UUID defender = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+
+        FactionComms.publish(bus, FactionComms.Type.CONTACT_REPORT, correlation, 7, "rdp:rduc", site, defender, target);
+        FactionComms.publish(bus, FactionComms.Type.ENGAGEMENT_ORDER, correlation, 7, "rdp:rduc", site, defender, target);
+
+        assertEquals(FactionComms.Type.CONTACT_REPORT, received.get(0).type);
+        FactionComms.Message order = received.get(1);
+        assertEquals(FactionComms.Type.ENGAGEMENT_ORDER, order.type);
+        assertEquals(correlation, order.correlation);
+        assertEquals(7, order.dimension);
+        assertEquals(site, order.site);
+        assertEquals(defender, order.actor);
+        assertEquals(target, order.subject);
     }
 }

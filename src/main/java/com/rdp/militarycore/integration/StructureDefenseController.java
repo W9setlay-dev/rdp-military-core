@@ -1,0 +1,31 @@
+package com.rdp.militarycore.integration;
+
+import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.network.FactionComms;
+import com.rdp.militarycore.simulation.SimulationData;
+import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.EntityLivingBase;
+
+import java.util.UUID;
+
+/** Issues an order after the registered site's existing threat and authority checks. */
+public final class StructureDefenseController {
+    private StructureDefenseController() {}
+
+    /** Returns whether the defender accepted the target through its native targeting API. */
+    static boolean engage(EntityLiving defender, EntityLivingBase target, SimulationData.Asset asset) {
+        FactionCore core = FactionCore.INSTANCE;
+        UUID contact = UUID.randomUUID();
+        if (core != null) publish(core, FactionComms.Type.CONTACT_REPORT, contact, defender, target, asset);
+        defender.setAttackTarget(target);
+        if (defender.getAttackTarget() != target) return false;
+        if (core != null) publish(core, FactionComms.Type.ENGAGEMENT_ORDER, contact, defender, target, asset);
+        return true;
+    }
+
+    private static void publish(FactionCore core, FactionComms.Type type, UUID contact, EntityLiving defender,
+                                EntityLivingBase target, SimulationData.Asset asset) {
+        FactionComms.publish(core.getEventBus(), type, contact, defender.dimension, asset.owner, asset.siteId,
+                defender.getUniqueID(), target.getUniqueID());
+    }
+}

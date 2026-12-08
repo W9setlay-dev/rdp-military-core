@@ -1133,7 +1133,7 @@ public final class RegisteredSites {
                 if (asset == null || !localCombatRole(asset) || runtime.data().getActor(asset.id) == null
                         || isCustomNpc(defender) && !runtime.isVerifiedCustomNpc(defender)
                         || !defender.canEntityBeSeen(player)) continue;
-                if (permitsTroopTarget(defender, player)) defender.setAttackTarget(player);
+                if (permitsTroopTarget(defender, player)) StructureDefenseController.engage(defender, player, asset);
             }
         }
     }
@@ -1187,10 +1187,10 @@ public final class RegisteredSites {
                             && (SiteCombat.isEnvironmentalThreat(candidate)
                             || scanFactionContacts && runtime.activeAsset(candidate) != null)
                             && permitsTroopTarget(defender, candidate) && defender.canEntityBeSeen(candidate))
-                    .stream().min(Comparator.comparingDouble(defender::getDistanceSq)).orElse(null);
-            if (threat != null) {
-                defender.setAttackTarget(threat);
-                if (defender.getAttackTarget() == threat) threats.put(asset.siteId, now + 100);
+                    .stream().min(Comparator.<EntityLivingBase>comparingDouble(defender::getDistanceSq)
+                            .thenComparing(EntityLivingBase::getUniqueID)).orElse(null);
+            if (threat != null && StructureDefenseController.engage(defender, threat, asset)) {
+                threats.put(asset.siteId, now + 100);
             }
         }
     }

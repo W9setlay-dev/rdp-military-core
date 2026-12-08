@@ -8,6 +8,7 @@ import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.faction.MissionEligibility.Conflict;
 import com.rdp.militarycore.integration.WarTechProvider;
+import com.rdp.militarycore.network.FactionComms;
 import com.rdp.militarycore.network.FactionNetworkRegistry;
 import com.rdp.militarycore.network.FactionNetworkRole;
 import net.minecraft.entity.Entity;
@@ -234,6 +235,7 @@ public final class WarDirector {
             runtime.submit(() -> data.reserveWarSupply(run, front.dimension)).whenComplete((changed, error) -> {
                 report(error);
                 if (Boolean.TRUE.equals(changed)) {
+                    publishSupply(FactionComms.Type.SUPPLY_REQUEST, run, front.dimension);
                     LOGGER.info("War supply {} departed from {} to {} with {} units, courier {} and escort {}",
                             run.link, run.depot, run.destination, run.units, run.courier, run.escort);
                 }
@@ -298,10 +300,24 @@ public final class WarDirector {
                 .whenComplete((changed, error) -> {
                     report(error);
                     if (Boolean.TRUE.equals(changed)) {
+                        WarSupplyRun settled = data.warSupplyRun(run.link);
+                        if (!returning && (settled.phase == WarSupplyRun.Phase.DELIVERED
+                                || settled.phase == WarSupplyRun.Phase.RETURNING_EMPTY)) {
+                            publishSupply(FactionComms.Type.SUPPLY_DELIVERED, run, site.bounds.dimension);
+                        }
                         LOGGER.info("War supply {} settled at {} with courier {}, escort {}, phase {}",
-                                run.link, site.id, run.courier, run.escort, data.warSupplyRun(run.link).phase);
+                                run.link, site.id, run.courier, run.escort, settled.phase);
                     }
                 });
+    }
+
+    private static void publishSupply(FactionComms.Type type, WarSupplyRun run, int dimension) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (core == null) return;
+        UUID correlation = UUID.nameUUIDFromBytes(("supply/" + run.link + "/" + run.started)
+                .getBytes(StandardCharsets.UTF_8));
+        FactionComms.publish(core.getEventBus(), type, correlation, dimension, run.owner, run.destination,
+                run.courier, run.depot);
     }
 
     private boolean canDeliver(WarSupplyRun run) {

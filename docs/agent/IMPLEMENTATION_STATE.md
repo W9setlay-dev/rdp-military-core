@@ -63,6 +63,17 @@ The packaged S2 JAR started and stopped on a copied fixture. Its
 transformed classes contain both new receipt hooks. An in-flight
 engagement and the target's secondary effects still require testing.
 
+### S4 site defence and supply communications
+
+`FactionComms.Message` exposes the native site contact and accepted
+defence order under a shared correlation ID. The existing site scan
+uses `StructureDefenseController` to assign the authorized target
+through the defender's normal targeting API. The campaign's supply
+reservation and physical delivery publish separately correlated
+messages only after the save acknowledges each stock change.
+An engagement-triggered supply request and nearest-defender selection
+across multiple defenders still need implementation and acceptance.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors
