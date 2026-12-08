@@ -2,6 +2,7 @@ package com.rdp.militarycore.event;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.events.EventExecutionChangedEvent;
+import com.rdp.militarycore.event.JsonEventScheduler.Cancellation;
 import com.rdp.militarycore.integration.HbmMissileDefense;
 import com.rdp.militarycore.integration.McHeliGround;
 import com.rdp.militarycore.integration.McHeliTransport;
@@ -65,6 +66,41 @@ final class LinkedEventRunner {
 
     boolean withdrawTestContact(UUID event) {
         return incoming.remove(event) != null;
+    }
+
+    CompletableFuture<Cancellation> cancel(WorldServer world, UUID id) {
+        SimulationRuntime runtime = world == null || !world.getMinecraftServer().isCallingFromMinecraftThread()
+                ? null : runtime(world);
+        if (runtime == null) return CompletableFuture.completedFuture(Cancellation.UNAVAILABLE);
+        if (runtime.isWritePending()) return CompletableFuture.completedFuture(Cancellation.BUSY);
+        int dimension = world.provider.getDimension();
+        EventExecution event = runtime.data().getEventExecution(id);
+        if (event == null) {
+            EventExecution waiting = incoming.get(id);
+            if (waiting == null || waiting.dimension != dimension) {
+                return CompletableFuture.completedFuture(Cancellation.NOT_FOUND);
+            }
+            incoming.remove(id);
+            return CompletableFuture.completedFuture(Cancellation.CANCELLED);
+        }
+        if (event.dimension != dimension) return CompletableFuture.completedFuture(Cancellation.NOT_FOUND);
+        if (event.phase.terminal()) return CompletableFuture.completedFuture(Cancellation.ALREADY_TERMINAL);
+        if (event.recallRequested()) return CompletableFuture.completedFuture(Cancellation.RECALL_REQUESTED);
+        if (event.phase == EventExecution.Phase.QUEUED) {
+            EventExecution stopped = event.close(EventExecution.Phase.CANCELLED, "operator_stopped_event", now(world));
+            return commitExecution(runtime, event, () -> runtime.data().reviseEvent(event, stopped))
+                    .thenApply(changed -> changed ? Cancellation.CANCELLED : Cancellation.BUSY);
+        }
+        EventTemplate template = templates.get(event.template);
+        EventTemplate.Step step = template == null ? null : template.steps.get(event.step);
+        if (step == null || !event.revision.equals(template.revision)
+                || step.action.getSpawnType() != EventSpawnType.WARTECH_UAV
+                || step.outcome() != EventTemplate.Outcome.RECON_ARRIVAL) {
+            return CompletableFuture.completedFuture(Cancellation.NATIVE_RECOVERY_REQUIRED);
+        }
+        EventExecution recall = event.requestRecall();
+        return commitExecution(runtime, event, () -> runtime.data().reviseEvent(event, recall))
+                .thenApply(changed -> changed ? Cancellation.RECALL_REQUESTED : Cancellation.BUSY);
     }
 
     boolean offerFactionTestRecon(String id, UUID source, WorldServer world, String faction, BlockPos objective) {
@@ -263,6 +299,15 @@ final class LinkedEventRunner {
                 }
                 continue;
             }
+            if (event.recallRequested()) {
+                if (now >= event.deadline) {
+                    close(runtime, event, EventExecution.Phase.RECONCILE_NEEDED, "native_recall_unverified", now);
+                    return;
+                }
+                recallNativeSurvey(runtime, world, event, now);
+                if (runtime.isWritePending()) return;
+                continue;
+            }
             EventTemplate template = templates.get(event.template);
             EventTemplate.Step step = template == null ? null : template.steps.get(event.step);
             FactionCore core = FactionCore.INSTANCE;
@@ -287,7 +332,7 @@ final class LinkedEventRunner {
                 if (template.trigger == EventTemplate.Trigger.WAR_FRONT
                         && step.outcome() == EventTemplate.Outcome.RECON_ARRIVAL
                         && event.phase != EventExecution.Phase.QUEUED && now < event.deadline
-                        && recallWarSurvey(runtime, world, event, now)) {
+                        && recallNativeSurvey(runtime, world, event, now)) {
                     if (runtime.isWritePending()) return;
                     continue;
                 }
@@ -348,7 +393,7 @@ final class LinkedEventRunner {
         }
     }
 
-    private boolean recallWarSurvey(SimulationRuntime runtime, WorldServer world, EventExecution event, long now) {
+    private boolean recallNativeSurvey(SimulationRuntime runtime, WorldServer world, EventExecution event, long now) {
         if (event.expectedReceipts <= 0) return false;
         boolean waiting = false;
         for (int index = 0; index < event.expectedReceipts; index++) {

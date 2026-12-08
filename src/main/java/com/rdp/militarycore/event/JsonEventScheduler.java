@@ -53,6 +53,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 public final class JsonEventScheduler {
     private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-events");
@@ -310,6 +311,18 @@ public final class JsonEventScheduler {
 
     public boolean withdrawTestContact(UUID event) {
         return linkedEvents.withdrawTestContact(event);
+    }
+
+    public enum Cancellation {
+        UNAVAILABLE, BUSY, NOT_FOUND, ALREADY_TERMINAL, CANCELLED, RECALL_REQUESTED, NATIVE_RECOVERY_REQUIRED
+    }
+
+    /**
+     * Stops a linked execution before dispatch or requests a saved native recon recall.
+     * The caller authorizes the operator. A cancellation result does not certify world cleanup.
+     */
+    public CompletableFuture<Cancellation> cancelLinkedEvent(WorldServer world, UUID executionId) {
+        return linkedEvents.cancel(world, Objects.requireNonNull(executionId, "executionId"));
     }
 
     public boolean offerFactionTestRecon(String manualTemplate, UUID source, WorldServer world,

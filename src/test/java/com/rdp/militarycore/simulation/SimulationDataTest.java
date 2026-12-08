@@ -222,6 +222,32 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void nativeRecallRequestSurvivesRestartAndKeepsTheDispatchReservation() throws Exception {
+        SimulationData data = open();
+        data.registerSite(site(site, 0));
+        EventExecution event = new EventExecution(contract, "survey", String.format("%064d", 1),
+                data.getSite(site).owner, 0, null, null, 0, 2, 500, 2, "survey");
+        assertTrue(data.scheduleEvent(event));
+        assertFalse(event.recallRequested());
+        String launcher = "tile/0/12";
+        EventExecution fenced = data.reserveEventDispatch(event, 1, site, 3, launcher);
+        assertNotNull(fenced);
+        assertTrue(data.reviseEvent(fenced, fenced.requestRecall()));
+
+        SimulationData restored = open();
+        EventExecution recalled = restored.getEventExecution(event.id);
+        assertTrue(recalled.recallRequested());
+        assertSame(recalled, recalled.requestRecall());
+        assertTrue(restored.eventLauncherReserved(launcher));
+        assertEquals(fenced.nativeId(0), recalled.nativeId(0));
+        assertTrue(restored.reviseEvent(recalled, recalled.close(EventExecution.Phase.CANCELLED, "native_recon_returned", 60)));
+
+        restored = open();
+        assertFalse(restored.getEventExecution(event.id).recallRequested());
+        assertFalse(restored.eventLauncherReserved(launcher));
+    }
+
+    @Test
     public void unavailableLauncherRefundsOnceAndPersistsItsFallback() throws Exception {
         SimulationData data = open();
         data.registerSite(site(site, 0));

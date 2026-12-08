@@ -87,6 +87,19 @@ verified `EntityModernVehicle.loadedCount()I`,
 `EntityWarTechBase.isLegacyOperational()Z`. Static HBM pad telemetry
 and a crewed network engagement still need live verification.
 
+### S6 linked event cancellation
+
+`JsonEventScheduler.cancelLinkedEvent` withdraws an incoming request
+or closes a queued execution after the save acknowledges cancellation.
+For a native WarTech survey already dispatched, it saves a recall
+intent and the normal scheduler resumes observing the provider on
+restart. The scheduler marks cancellation only after the aircraft
+returns. Missing return evidence leads to reconciliation. Other live
+payloads report that native recovery is required.
+`javap -p -s` on the verified WarTech archive above confirmed
+`EntityCustomUav.setLegacyState(I)V` and `hasStrikeWarhead()Z`, used
+by the existing return-to-origin adapter.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors

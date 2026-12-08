@@ -16,6 +16,7 @@ import java.util.UUID;
 /** The durable cursor and native receipts for one template invocation. */
 public final class EventExecution {
     public static final String NATIVE_TAG = "RdpEventExecution";
+    private static final String RECALL_REQUESTED = "operator_recall_requested";
 
     public enum Phase {
         QUEUED, DISPATCHING, OBSERVING, COMPLETED, FAILED, CANCELLED, EXPIRED, RECONCILE_NEEDED;
@@ -152,6 +153,19 @@ public final class EventExecution {
 
     public boolean allReceipts() {
         return expectedReceipts > 0 && receipts.size() == expectedReceipts;
+    }
+
+    /** Records an operator recall without releasing the native assignment before it returns. */
+    public EventExecution requestRecall() {
+        if (phase != Phase.DISPATCHING && phase != Phase.OBSERVING) {
+            throw new IllegalStateException("Event does not have a native dispatch to recall");
+        }
+        return recallRequested() ? this
+                : replace(step, dueAt, Phase.OBSERVING, RECALL_REQUESTED, expectedReceipts, receipts);
+    }
+
+    public boolean recallRequested() {
+        return !phase.terminal() && RECALL_REQUESTED.equals(detail);
     }
 
     public EventExecution advance(String nextStep, long nextDue, String reason) {
