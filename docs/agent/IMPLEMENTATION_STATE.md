@@ -38,6 +38,31 @@ the latest snapshot by execution ID from `SimulationData` after restart.
 An observer exception is logged and does not interrupt native dispatch.
 This change adds no scheduler admission or cancellation authority.
 
+### S2 native HBM destruction receipts
+
+`javap -p -s -c` on the HBM archive above found the interceptor's
+`PUTFIELD EntityMissileBaseNT.health:I` in `func_70071_h_()V`
+and the target's `killMissile()V`, which calls `func_70106_y()V`.
+The interceptor hook attributes the transition from positive to
+nonpositive health to the managed interceptor and assigned target.
+The target hook publishes `ProjectileInterceptionEvent.DESTROYED`
+after native death, carrying both entity UUIDs and any linked
+execution IDs. Repeated observations consume the attribution once.
+The target's native death also produces explosion and shrapnel effects.
+These require their own containment verification before a live-save
+interception run can be enabled.
+
+### S3 managed guidance authority
+
+`InterceptionAuthority` resolves the saved target UUID in the same
+server world and checks current provider policy before returning
+`INTERCEPT`. Both HBM and WarTech guidance use this resolution. The
+first authorized HBM guidance tick produces an `ENGAGED` receipt.
+A native `DESTROYED` receipt must follow for the same entity pair.
+The packaged S2 JAR started and stopped on a copied fixture. Its
+transformed classes contain both new receipt hooks. An in-flight
+engagement and the target's secondary effects still require testing.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors

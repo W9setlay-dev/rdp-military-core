@@ -2,6 +2,8 @@ package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.ai.adapters.ProviderArchive;
+import com.rdp.militarycore.events.ProjectileInterceptionEvent;
+import com.rdp.militarycore.simulation.EventExecution;
 import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -13,6 +15,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.event.world.ExplosionEvent;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.UUID;
 
@@ -23,6 +27,7 @@ import java.util.UUID;
 public final class HbmMissileDefense {
     public static final String LAUNCH_PAD = "com.hbm.tileentity.bomb.TileEntityLaunchPadBase";
     public static final String INTERCEPTOR = "com.hbm.entity.missile.EntityMissileAntiBallistic";
+    public static final String BALLISTIC = "com.hbm.entity.missile.EntityMissileBaseNT";
     public static final String SHA256 = "43b0a3f71e58cca548d3ff1aa01faf45ad2eaa5477adfcaa9d161300b589266d";
     private static final ResourceLocation ROUND = new ResourceLocation("hbm", "missile_anti_ballistic");
     private static final ResourceLocation GENERIC_ROUND = new ResourceLocation("hbm", "missile_generic");
@@ -30,8 +35,11 @@ public final class HbmMissileDefense {
     private static final String ENGAGEMENT = "RdpHbmDefense";
     private static final String RESERVATION = "RdpHbmDefenseReservation";
     private static final String ORIGIN = "RdpHbmMissileOrigin";
+    private static final String LETHAL_INTERCEPT = "RdpHbmLethalIntercept";
+    private static final String ENGAGEMENT_REPORTED = "RdpHbmEngagementReported";
     private static final String RADAR = "com.hbm.tileentity.machine.TileEntityMachineRadarNT";
     private static final ThreadLocal<Entity> EXPLODING = new ThreadLocal<>();
+    private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-hbm-defense");
 
     private HbmMissileDefense() {
     }
@@ -175,6 +183,58 @@ public final class HbmMissileDefense {
         }
     }
 
+    /** Saves the managed interceptor responsible for reducing its assigned ballistic target to zero health. */
+    public static void recordLethalDamage(Entity interceptor, Entity target, int before, int after) {
+        if (!(interceptor.world instanceof WorldServer) || interceptor.world != target.world
+                || before <= 0 || after > 0 || !managed(interceptor)) return;
+        NBTTagCompound engagement = interceptor.getEntityData().getCompoundTag(ENGAGEMENT);
+        if (!engagement.hasUniqueId("Target") || !target.getUniqueID().equals(engagement.getUniqueId("Target"))) return;
+        NBTTagCompound cause = new NBTTagCompound();
+        cause.setUniqueId("Interceptor", interceptor.getUniqueID());
+        cause.setString("Faction", engagement.getString("Faction"));
+        UUID execution = executionId(interceptor.getEntityData());
+        if (execution != null) cause.setUniqueId("Execution", execution);
+        target.getEntityData().setTag(LETHAL_INTERCEPT, cause);
+    }
+
+    /** Reports the first authorized guidance tick for this native engagement. */
+    public static void observeEngagement(Entity interceptor, Entity target) {
+        if (!(interceptor.world instanceof WorldServer) || target.world != interceptor.world
+                || FactionCore.INSTANCE == null || !managed(interceptor)) return;
+        NBTTagCompound data = interceptor.getEntityData();
+        if (data.getBoolean(ENGAGEMENT_REPORTED)) return;
+        data.setBoolean(ENGAGEMENT_REPORTED, true);
+        publish(new ProjectileInterceptionEvent(ProjectileInterceptionEvent.Outcome.ENGAGED, "hbm",
+                data.getCompoundTag(ENGAGEMENT).getString("Faction"), interceptor.world.provider.getDimension(),
+                interceptor.getUniqueID(), target.getUniqueID(), executionId(data), executionId(target.getEntityData())));
+    }
+
+    /** Publishes a destruction receipt only after the native target has died. */
+    public static void observeDestruction(Entity target) {
+        if (!(target.world instanceof WorldServer) || FactionCore.INSTANCE == null || !target.isDead) return;
+        ProjectileInterceptionEvent receipt = consumeDestruction(target.getEntityData(), target.getUniqueID(),
+                target.world.provider.getDimension());
+        if (receipt != null) publish(receipt);
+    }
+
+    private static void publish(ProjectileInterceptionEvent receipt) {
+        FactionCore.INSTANCE.getEventBus().postObservation(receipt,
+                failure -> LOGGER.warn("HBM interception observer failed for {}", receipt.target, failure));
+    }
+
+    static ProjectileInterceptionEvent consumeDestruction(NBTTagCompound targetData, UUID target, int dimension) {
+        NBTTagCompound cause = targetData.getCompoundTag(LETHAL_INTERCEPT);
+        if (!cause.hasUniqueId("Interceptor") || cause.getString("Faction").isEmpty()) return null;
+        targetData.removeTag(LETHAL_INTERCEPT);
+        return new ProjectileInterceptionEvent(ProjectileInterceptionEvent.Outcome.DESTROYED, "hbm",
+                cause.getString("Faction"), dimension, cause.getUniqueId("Interceptor"), target,
+                cause.hasUniqueId("Execution") ? cause.getUniqueId("Execution") : null, executionId(targetData));
+    }
+
+    private static UUID executionId(NBTTagCompound entityData) {
+        return entityData.hasUniqueId(EventExecution.NATIVE_TAG) ? entityData.getUniqueId(EventExecution.NATIVE_TAG) : null;
+    }
+
     static void filterExplosion(ExplosionEvent.Detonate event) {
         Entity interceptor = EXPLODING.get();
         if (interceptor == null || interceptor.world != event.getWorld())
@@ -199,12 +259,8 @@ public final class HbmMissileDefense {
         if (site == null || !site.id.equals(launch.getUniqueId("Site"))
                 || !site.owner.equals(launch.getString("Faction")))
             return null;
-        UUID id = launch.getUniqueId("Target");
-        Entity target = tracking(missile);
-        if (target == null || !id.equals(target.getUniqueID()) || !target.isAddedToWorld()) {
-            target = world.getEntityFromUuid(id);
-        }
-        return targetAllowed(world, sites, site, target) ? target : null;
+        return InterceptionAuthority.resolve(world, launch.getUniqueId("Target"), tracking(missile),
+                target -> targetAllowed(world, sites, site, target)).target;
     }
 
     private static boolean targetAllowed(WorldServer world, RegisteredSites sites, SimulationData.Site site,
@@ -301,7 +357,7 @@ public final class HbmMissileDefense {
 
     private static final class Archive {
         static final boolean VERIFIED = ProviderArchive.matches(ProviderArchive.sourceOf("hbm"), SHA256);
-        static final Class<?> BALLISTIC = providerClass("com.hbm.entity.missile.EntityMissileBaseNT");
+        static final Class<?> BALLISTIC = providerClass(HbmMissileDefense.BALLISTIC);
         static final Class<?> PAD = providerClass(LAUNCH_PAD);
 
         private static Class<?> providerClass(String name) {

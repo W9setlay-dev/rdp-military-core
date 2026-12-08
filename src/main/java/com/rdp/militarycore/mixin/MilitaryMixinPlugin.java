@@ -161,10 +161,13 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
                         && hasNativeMethod(targetClassName, "updateFiringTick", "()V"));
         }
         if (mixinClassName.endsWith(".MixinHbmDefensePad")
-                || mixinClassName.endsWith(".MixinHbmDefenseInterception")) {
+                || mixinClassName.endsWith(".MixinHbmDefenseInterception")
+                || mixinClassName.endsWith(".MixinHbmBallisticDestruction")) {
             String entity = "Lnet/minecraft/entity/Entity;";
             String result = "Lcom/hbm/interfaces/IBomb$BombReturnCode;";
-            return hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "launchToEntity", "(" + entity + ")" + result)
+            return ProviderArchive.matches(ProviderArchive.sourceOf("hbm"), HbmMissileDefense.SHA256)
+                    && hasNativeMethod(HbmMissileDefense.BALLISTIC, "killMissile", "()V")
+                    && hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "launchToEntity", "(" + entity + ")" + result)
                     && hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "launchToCoordinate", "(II)" + result)
                     && hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "launchFromDesignator", "()" + result)
                     && hasNativeMethod(HbmMissileDefense.LAUNCH_PAD, "finalizeLaunch", "(" + entity + ")V")

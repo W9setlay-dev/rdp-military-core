@@ -46,7 +46,8 @@
     "MixinHbmDefensePad",
     "MixinHbmGenericMissileImpact",
     "MixinHbmFactionImpactBlocks",
-    "MixinHbmDefenseInterception"
+    "MixinHbmDefenseInterception",
+    "MixinHbmBallisticDestruction"
   ],
   "client": [],
   "server": [],

@@ -8,7 +8,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
 
-import java.util.Objects;
+import java.util.UUID;
 
 /** Persists the site and target authorized by a faction defense launch. */
 public final class WarTechDefenseFlight {
@@ -46,13 +46,15 @@ public final class WarTechDefenseFlight {
         WorldServer world = (WorldServer) missile.world;
         NBTTagCompound engagement = missile.getEntityData().getCompoundTag(ENGAGEMENT);
         if (trackedId < 0 || !engagement.hasUniqueId("Site") || !engagement.hasUniqueId("Target")) return false;
-        Entity target = world.getEntityFromUuid(Objects.requireNonNull(engagement.getUniqueId("Target")));
         String faction = engagement.getString("Faction");
         RegisteredSites sites = RegisteredSites.current();
         // The provider may restore an old numeric entity ID when a saved missile rejoins.
-        if (target == null || sites == null || !faction.equals(missile.getOwnerTeam())
-                || !sites.permitsDefenseFlight(world, engagement.getUniqueId("Site"), faction, target)) return false;
-        if (trackedId != target.getEntityId()) missile.setTrackedEntity(target);
+        if (sites == null || !faction.equals(missile.getOwnerTeam())) return false;
+        UUID site = engagement.getUniqueId("Site");
+        InterceptionAuthority.Resolution resolution = InterceptionAuthority.resolve(world, engagement.getUniqueId("Target"),
+                null, target -> sites.permitsDefenseFlight(world, site, faction, target));
+        if (resolution.decision != InterceptionAuthority.Decision.INTERCEPT) return false;
+        if (trackedId != resolution.target.getEntityId()) missile.setTrackedEntity(resolution.target);
         return true;
     }
 

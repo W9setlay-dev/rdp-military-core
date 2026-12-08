@@ -3,9 +3,11 @@ package com.rdp.militarycore.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.hbm.entity.missile.EntityMissileBaseNT;
 import com.rdp.militarycore.integration.HbmMissileDefense;
 import net.minecraft.entity.Entity;
 import net.minecraft.world.World;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -29,6 +31,8 @@ public abstract class MixinHbmDefenseInterception {
         if (tracking == null) {
             interceptor.setDead();
             callback.cancel();
+        } else {
+            HbmMissileDefense.observeEngagement(interceptor, tracking);
         }
     }
 
@@ -37,6 +41,14 @@ public abstract class MixinHbmDefenseInterception {
     private List<Entity> rdp$limitNativeMissileDamage(List<Entity> candidates) {
         if (!HbmMissileDefense.managed((Entity) (Object) this)) return candidates;
         return candidates.contains(tracking) ? Collections.singletonList(tracking) : Collections.emptyList();
+    }
+
+    @WrapOperation(method = "func_70071_h_", at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
+            target = "Lcom/hbm/entity/missile/EntityMissileBaseNT;health:I"))
+    private void rdp$recordLethalDamage(EntityMissileBaseNT target, int health, Operation<Void> original) {
+        int previous = target.health;
+        original.call(target, health);
+        HbmMissileDefense.recordLethalDamage((Entity) (Object) this, target, previous, target.health);
     }
 
     @WrapOperation(method = {"func_70071_h_", "onImpact"}, at = @At(value = "INVOKE", target =
