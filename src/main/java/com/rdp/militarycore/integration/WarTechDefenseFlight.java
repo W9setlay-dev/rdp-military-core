@@ -8,6 +8,8 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
 
+import java.util.Objects;
+
 /** Persists the site and target authorized by a faction defense launch. */
 public final class WarTechDefenseFlight {
     private static final String ENGAGEMENT = "RdpWarTechDefense";
@@ -44,7 +46,7 @@ public final class WarTechDefenseFlight {
         WorldServer world = (WorldServer) missile.world;
         NBTTagCompound engagement = missile.getEntityData().getCompoundTag(ENGAGEMENT);
         if (trackedId < 0 || !engagement.hasUniqueId("Site") || !engagement.hasUniqueId("Target")) return false;
-        Entity target = world.getEntityFromUuid(engagement.getUniqueId("Target"));
+        Entity target = world.getEntityFromUuid(Objects.requireNonNull(engagement.getUniqueId("Target")));
         String faction = engagement.getString("Faction");
         RegisteredSites sites = RegisteredSites.current();
         // The provider may restore an old numeric entity ID when a saved missile rejoins.

@@ -9,6 +9,7 @@ import com.rdp.militarycore.simulation.EventExecution;
 import com.rdp.militarycore.simulation.AviationRelocation;
 import com.rdp.militarycore.simulation.CheckpointRecord;
 import com.rdp.militarycore.simulation.OperationRecord;
+import com.rdp.militarycore.simulation.PlayerIncident;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.command.CommandException;
@@ -106,7 +107,8 @@ public final class FactionTests {
         result.add("frontline-checkpoint — normal faction director with opposed squads, capture and supply handover.");
         scenarios().values().forEach(scenario -> result.add(scenario.id + " (" + scenario.faction + ") — "
                 + (!scenario.enabled ? "disabled" : scenario.recon ? "hostile recon rehearsal"
-                : scenario.contact ? "contact rehearsal" : "trigger fixture unavailable")));
+                : scenario.contact ? "contact rehearsal" : scenario.observesCampaign()
+                    ? "observe the normal survival scheduler" : "trigger fixture unavailable")));
         if (result.size() == 2) result.add("No linked scenarios are loaded.");
         return result;
     }
@@ -125,6 +127,7 @@ public final class FactionTests {
     }
 
     private Selection selection(ICommandSender sender, TestScenario scenario, String preset) throws CommandException {
+        if (scenario.observesCampaign() && "survival".equals(preset)) return campaignSelection(sender, scenario);
         if (preset.startsWith("menu-")) {
             if (!(sender instanceof EntityPlayerMP)) throw new CommandException("Menu selections belong to the player who made them.");
             Selection selection = selections.getOrDefault(((EntityPlayerMP) sender).getUniqueID(),
@@ -179,6 +182,30 @@ public final class FactionTests {
         return selection;
     }
 
+    private Selection campaignSelection(ICommandSender sender, TestScenario scenario) {
+        Selection selection = new Selection();
+        selection.scenario = scenario.id;
+        selection.faction = scenario.faction;
+        selection.survival = true;
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime == null || !runtime.isLoaded()) return selection;
+        Map<UUID, BlockPos> designated = areas();
+        if ("PLAYER_INCIDENT".equals(scenario.trigger) && sender instanceof EntityPlayerMP) {
+            EntityPlayerMP player = (EntityPlayerMP) sender;
+            selection.subject = player.getUniqueID();
+            SimulationData.Site site = runtime.data().findSite(player.dimension, player.getPosition());
+            if (site != null && designated.containsKey(site.id) && site.owner.equals(scenario.faction)) {
+                selection.site = site.id;
+            }
+        } else if ("WAR_FRONT".equals(scenario.trigger)) {
+            selection.site = runtime.data().getSites().stream()
+                    .filter(site -> designated.containsKey(site.id) && runtime.data().canUseSite(site.id)
+                            && runtime.war().isFrontOrigin(scenario.id, site))
+                    .map(site -> site.id).sorted().findFirst().orElse(null);
+        }
+        return selection;
+    }
+
     public List<String> preview(ICommandSender sender, String id, String preset) throws CommandException {
         requirePermission(sender);
         if (FactionTestFlight.SCENARIO.equals(id)) {
@@ -212,6 +239,7 @@ public final class FactionTests {
                 .collect(Collectors.joining(" → ")));
         String hold = hold(scenario, selection);
         out.add(hold == null ? "READY — the scheduler will recheck native readiness at dispatch." : "BLOCKED — " + hold);
+        if (hold == null && scenario.observesCampaign()) out.add(campaignInstruction(scenario));
         if (selection.advanceCooldown) out.add("Contact cooldown override: " + scenario.cooldown + " → 0 ticks for this test only.");
         out.add("/faction test run " + id + " " + preset + " confirm");
         return out;
@@ -228,11 +256,18 @@ public final class FactionTests {
         if (history.runs.values().stream().anyMatch(run -> !run.terminal() && selection.site != null && selection.site.equals(run.site))) {
             throw new CommandException("This area already has an active test.");
         }
-        Run run = new Run(scenario, selection, preset, tick());
+        Run run = scenario.observesCampaign() ? new Run(scenario.id, preset, tick(), scenario.timeout + 72000,
+                selection.site, selection.subject, true, 0) : new Run(scenario, selection, preset, tick());
         String hold = hold(scenario, selection);
         if (hold != null) run.finish("BLOCKED", hold, "Setup");
         history.add(run);
         if (hold != null) return run.summary();
+        if (scenario.observesCampaign()) {
+            run.step = "Campaign event admission";
+            run.detail = campaignInstruction(scenario);
+            history.markDirty();
+            return run.summary();
+        }
         WorldServer world = DimensionManager.getWorld(scenario.dimension);
         Entity defender = selection.defender == null ? null : world.getEntityFromUuid(selection.defender);
         Entity subject = world.getEntityFromUuid(selection.subject);
@@ -366,6 +401,7 @@ public final class FactionTests {
 
     private String hold(TestScenario scenario, Selection selection) {
         if (!scenario.enabled) return "The event is disabled in the loaded configuration.";
+        if (scenario.observesCampaign()) return campaignHold(scenario, selection);
         if (!scenario.contact && !scenario.recon) return "This trigger has no registered test fixture driver.";
         if (selection.advanceCooldown && !scenario.contact) return "This trigger has no contact cooldown to advance.";
         if (!scenario.faction.equals(selection.faction)) return "Choose the scenario's faction, " + scenario.faction + ".";
@@ -435,6 +471,36 @@ public final class FactionTests {
             return "The site's contact cooldown is still active (" + scenario.cooldown + " ticks).";
         }
         return null;
+    }
+
+    private String campaignHold(TestScenario scenario, Selection selection) {
+        if (!selection.survival || selection.advanceCooldown) return "Use the survival observation preset.";
+        if (!designatedSave()) return "Select a disposable save with -Drdp.factionTests.save.";
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime == null || !runtime.isLoaded() || runtime.data().getReadError() != null
+                || runtime.data().requiresMigration()) return "Faction simulation data is unavailable.";
+        SimulationData.Site site = selection.site == null ? null : runtime.data().getSite(selection.site);
+        if (site == null || !areas().containsKey(site.id) || site.bounds.dimension != scenario.dimension
+                || !site.owner.equals(scenario.faction) || !runtime.data().canUseSite(site.id)) {
+            return "Choose an operating, designated test site for this campaign.";
+        }
+        if ("WAR_FRONT".equals(scenario.trigger) && !runtime.war().isFrontOrigin(scenario.id, site)) {
+            return "Enable warfare and designate the configured front's origin in the test area file.";
+        }
+        if ("PLAYER_INCIDENT".equals(scenario.trigger)) {
+            EntityPlayerMP player = selection.subject == null ? null : server.getPlayerList().getPlayerByUUID(selection.subject);
+            if (player == null || player.isSpectator() || player.capabilities.isCreativeMode
+                    || player.dimension != scenario.dimension || !site.bounds.contains(player.getPosition())) {
+                return "Run from a survival operator standing at the designated test site.";
+            }
+        }
+        return null;
+    }
+
+    private static String campaignInstruction(TestScenario scenario) {
+        return "WAR_FRONT".equals(scenario.trigger)
+                ? "Waiting for the war director to authorize this front and dispatch a mission."
+                : "Waiting for your verified player incident, warning interval, and native response.";
     }
 
     private String stepHold(SimulationRuntime runtime, WorldServer world, SimulationData.Site site,
@@ -576,7 +642,8 @@ public final class FactionTests {
         if (history == null || !designatedSave()) return false;
         return history.runs.values().stream().anyMatch(run -> run.stop && event.createdAt >= run.started
                 && event.createdAt < run.deadline && (event.id.equals(run.event) || run.id.equals(event.source)
-                || run.event == null && run.survival && run.site.equals(event.originSite)
+                || run.event == null && run.survival && run.site != null && run.subject != null
+                        && run.site.equals(event.originSite)
                         && run.subject.equals(event.contactEntity)));
     }
 
@@ -600,9 +667,9 @@ public final class FactionTests {
                 history.markDirty();
                 continue;
             }
+            TestScenario scenario = scenarios().get(run.scenario);
             EventExecution event = run.event == null && run.survival ? runtime.data().getEventExecutions().stream()
-                    .filter(entry -> entry.createdAt >= run.started && (run.id.equals(entry.source)
-                            || run.site.equals(entry.originSite) && run.subject.equals(entry.contactEntity)))
+                    .filter(entry -> entry.createdAt >= run.started && matchesObservedEvent(runtime, run, scenario, entry))
                     .findFirst().orElse(null)
                     : run.event == null ? null : runtime.data().getEventExecution(run.event);
             if (event != null) {
@@ -626,6 +693,20 @@ public final class FactionTests {
             }
             history.markDirty();
         }
+    }
+
+    private boolean matchesObservedEvent(SimulationRuntime runtime, Run run, TestScenario scenario, EventExecution event) {
+        if (scenario != null && scenario.observesCampaign()) {
+            if ("WAR_FRONT".equals(scenario.trigger)) {
+                return scenario.id.equals(event.template) && run.site.equals(event.originSite)
+                        && areas().containsKey(event.contactEntity);
+            }
+            if (!scenario.faction.equals(event.faction) || !run.subject.equals(event.player)) return false;
+            PlayerIncident incident = runtime.data().getPlayerIncident(event.source);
+            return incident != null && run.site.equals(incident.site) && incident.observedAt >= run.started;
+        }
+        return run.id.equals(event.source) || run.site != null && run.subject != null
+                && run.site.equals(event.originSite) && run.subject.equals(event.contactEntity);
     }
 
     static boolean verifiedOutcome(EventExecution event, String scenario, boolean stopped) {

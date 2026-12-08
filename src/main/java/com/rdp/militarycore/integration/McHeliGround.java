@@ -519,7 +519,8 @@ public final class McHeliGround {
         if (site == null || !(vehicle.world instanceof WorldServer)
                 || McHeliAir.assigned(vehicle) && !McHeliAir.onMission(vehicle)) return false;
         if (target instanceof net.minecraft.entity.player.EntityPlayer) {
-            return SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, (WorldServer) vehicle.world, site, target);
+            return SiteCombat.permitsPlayerPursuit(FactionCore.INSTANCE, (WorldServer) vehicle.world, site,
+                    gunner, target);
         }
         return site.bounds.contains(target.getPosition())
                 && SiteCombat.hostile(FactionCore.INSTANCE, runtime(vehicle).data(), site.owner, target)

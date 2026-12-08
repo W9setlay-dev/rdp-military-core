@@ -9,9 +9,11 @@ import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.monster.IMob;
 import net.minecraft.entity.passive.EntityTameable;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.WorldServer;
 import net.minecraft.util.math.BlockPos;
@@ -40,10 +42,20 @@ final class SiteCombat {
 
     static boolean permitsPlayerEngagement(FactionCore core, WorldServer world, SimulationData.Site site, Entity player) {
         SimulationData data = core.getSimulation().data();
-        if (player.world != world || player.dimension != site.bounds.dimension
+        if (!(player instanceof EntityPlayerMP) || player.world != world || player.dimension != site.bounds.dimension
+                || world.getMinecraftServer().getPlayerList().getPlayerByUUID(player.getUniqueID()) != player
                 || !player.isEntityAlive() || !data.canUseSite(site.id)
                 || !hostile(core, data, site.owner, player)) return false;
         return withinOperatingArea(core, data, site, player.getUniqueID(), player.getPosition());
+    }
+
+    static boolean permitsPlayerPursuit(FactionCore core, WorldServer world, SimulationData.Site site,
+                                        EntityLivingBase observer, Entity target) {
+        SimulationRuntime runtime = core.getSimulation();
+        return permitsPlayerEngagement(core, world, site, target)
+                && withinOperatingArea(core, runtime.data(), site, target.getUniqueID(), observer.getPosition())
+                && runtime.war().permitsPlayerPursuit(site, observer, (EntityPlayerMP) target,
+                    world.getMinecraftServer().getWorld(0).getTotalWorldTime());
     }
 
     static boolean withinOperatingArea(FactionCore core, SimulationData data, SimulationData.Site site,

@@ -99,7 +99,8 @@ dependencies {
 
         compileOnly files(coreJar, customNpcsJar, techgunsJar, mcheliJar,
                 modularUiJar, gameStagesJar, wartechJar, hbmJar)
-        testCompile files(coreJar, mcheliJar, modularUiJar)
+        def coreTestJar = hasProperty('rdpCoreTestJar') ? requireApiJar('rdpCoreTestJar') : coreJar
+        testCompile files(coreTestJar, mcheliJar, modularUiJar)
         testRuntime files(techgunsJar)
     }
 }
@@ -140,6 +141,10 @@ if (!fullPackBuild) {
 }
 
 test {
+    if (fullPackBuild && project.hasProperty('rdpCoreTestJar')) {
+        def packagedCore = requireApiJar('rdpCoreJar')
+        classpath = files(requireApiJar('rdpCoreTestJar')) + classpath.filter { it != packagedCore }
+    }
     maxHeapSize = '256m'
     maxParallelForks = 1
     testLogging {

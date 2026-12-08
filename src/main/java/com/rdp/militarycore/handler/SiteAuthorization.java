@@ -212,8 +212,20 @@ public final class SiteAuthorization {
 
     @SubscribeEvent
     public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        UUID player = event.player.getUniqueID();
-        occupiedSites.remove(player);
+        forgetPlayerContact(event.player);
+    }
+
+    @SubscribeEvent
+    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        forgetPlayerContact(event.player);
+    }
+
+    private void forgetPlayerContact(EntityPlayer player) {
+        if (player.world.isRemote) return;
+        UUID id = player.getUniqueID();
+        occupiedSites.remove(id);
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime != null) runtime.war().clearPlayerPursuit(id);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

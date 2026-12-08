@@ -12,7 +12,10 @@ import com.rdp.militarycore.network.FactionNetworkRegistry;
 import com.rdp.militarycore.network.FactionNetworkRole;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.WorldServer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -87,33 +90,55 @@ public final class WarDirector {
     public void observeFactionContact(SimulationData.Site site, SimulationData.Asset opponent, long now) {
         if (!config.includes(site.owner, opponent.owner)) return;
         WarCampaign campaign = runtime.data().factionWar(site.owner, opponent.owner);
-        if (campaign != null && (campaign.phase == WarCampaign.Phase.WAR
-                || campaign.phase == WarCampaign.Phase.CEASEFIRE)) return;
+        if (campaign != null && (campaign.phase == WarCampaign.Phase.WAR || campaign.suspendsHostilities(now))) return;
         UUID incident = UUID.nameUUIDFromBytes((site.id + "/" + opponent.id).getBytes(StandardCharsets.UTF_8));
+        if (campaign != null && incident.equals(campaign.incident) && now - campaign.changedAt < WarCampaign.DAY) return;
         if (contacts.size() < MAX_CONTACTS) contacts.putIfAbsent(incident, new Contact(site, opponent, now));
     }
 
-    public boolean permitsPlayerPursuit(SimulationData.Site home, Entity observer, Entity player, long now) {
-        if (!config.enabled || home.bounds.contains(player.getPosition())
-                || runtime.data().playerConflict(player.getUniqueID(), home.owner).status != Conflict.WAR) return true;
-        if (!(observer instanceof EntityLiving) || !observer.isEntityAlive() || observer.world != player.world) return false;
-        if (((EntityLiving) observer).canEntityBeSeen(player)) {
-            playerContacts.put(observer.getUniqueID(), new PlayerContact(player.getUniqueID(), now + PLAYER_CONTACT_TICKS));
+    public boolean awaitsLocalContacts(String faction, long now) {
+        return config.enabled && config.fronts.stream().anyMatch(front -> {
+            if (!front.attacker.equals(faction) && !front.defender.equals(faction)) return false;
+            WarCampaign campaign = runtime.data().factionWar(front.attacker, front.defender);
+            return campaign == null || campaign.phase != WarCampaign.Phase.WAR && !campaign.suspendsHostilities(now);
+        });
+    }
+
+    public boolean permitsPlayerPursuit(SimulationData.Site home, EntityLivingBase observer,
+                                        EntityPlayerMP player, long now) {
+        if (!observer.isEntityAlive() || observer.world != player.world) return false;
+        if (home.bounds.contains(observer.getPosition()) && home.bounds.contains(player.getPosition())) return true;
+        SimulationData.ConflictRecord conflict = runtime.data().playerConflict(player.getUniqueID(), home.owner);
+        UUID observerId = observer.getUniqueID();
+        if (conflict.status != Conflict.WAR) {
+            playerContacts.remove(observerId);
+            return false;
+        }
+        if (observer.canEntityBeSeen(player)) {
+            playerContacts.put(observerId, new PlayerContact(player.getUniqueID(), home, conflict.revision,
+                    now + PLAYER_CONTACT_TICKS));
             return true;
         }
-        PlayerContact contact = playerContacts.get(observer.getUniqueID());
-        return contact != null && contact.player.equals(player.getUniqueID()) && now < contact.expiresAt;
+        PlayerContact contact = playerContacts.get(observerId);
+        return contact != null && contact.player.equals(player.getUniqueID()) && contact.site.equals(home.id)
+                && contact.revision == conflict.revision && now < contact.expiresAt;
+    }
+
+    public void clearPlayerPursuit(UUID player) {
+        playerContacts.values().removeIf(contact -> contact.player.equals(player));
     }
 
     void tick(long now) {
-        if (now % SAMPLE_TICKS != 0 || runtime.data().isWritePending()) return;
+        if (now % SAMPLE_TICKS != 0) return;
+        if (config.enabled) sampleOccupation(now);
+        if (runtime.data().isWritePending()) return;
         List<WarSupplyRun> activeSupply = runtime.data().activeWarSupplyRuns();
         for (WarSupplyRun run : activeSupply) {
             observeSupply(run, now);
             if (runtime.data().isWritePending()) return;
         }
-        if (!config.enabled) return;
         playerContacts.values().removeIf(contact -> now >= contact.expiresAt);
+        if (!config.enabled) return;
         if (!contacts.isEmpty()) {
             UUID incident = contacts.keySet().iterator().next();
             Contact observed = contacts.remove(incident);
@@ -184,7 +209,9 @@ public final class WarDirector {
             supplyStatus.put(link.id, "depot_stock_unavailable");
             return;
         }
-        for (SimulationData.Asset asset : data.getAssets()) {
+        List<SimulationData.Asset> assets = data.getAssets();
+        String waiting = "waiting_for_loaded_courier_in_range";
+        for (SimulationData.Asset asset : assets) {
             SimulationData.Site depot = depots.get(asset.siteId);
             if (depot == null || !link.courierRole.equals(asset.role)
                     || data.isActorCommitted(asset.id) || !data.warCourierEligible(asset.id, depot.id, front.attacker)) continue;
@@ -194,19 +221,39 @@ public final class WarDirector {
             double range = Math.min(link.range, courier.getNavigator().getPathSearchRange());
             if (!Double.isFinite(range) || range <= 0 || !eligibleSupplyPoint(world, depot, pickup)
                     || pickup.distanceSq(drop) > range * range) continue;
+            EntityLiving escort = link.escortRole == null ? null
+                    : findEscort(assets, link, depot, courier, drop, world);
+            if (link.escortRole != null && escort == null) {
+                waiting = "waiting_for_loaded_escort_in_range";
+                continue;
+            }
             WarSupplyRun run = new WarSupplyRun(link.id, front.attacker, front.defender, depot.id, destination.id,
-                    asset.id, pickup, drop, link.units, war.changedAt, now, now + link.timeoutTicks);
+                    asset.id, escort == null ? null : escort.getUniqueID(), escort == null ? null : escort.getPosition(),
+                    pickup, drop, link.units, war.changedAt, now, now + link.timeoutTicks);
             supplyStatus.put(link.id, "waiting_for_reservation");
             runtime.submit(() -> data.reserveWarSupply(run, front.dimension)).whenComplete((changed, error) -> {
                 report(error);
                 if (Boolean.TRUE.equals(changed)) {
-                    LOGGER.info("War supply {} departed from {} to {} with {} units and courier {}",
-                            run.link, run.depot, run.destination, run.units, run.courier);
+                    LOGGER.info("War supply {} departed from {} to {} with {} units, courier {} and escort {}",
+                            run.link, run.depot, run.destination, run.units, run.courier, run.escort);
                 }
             });
             return;
         }
-        supplyStatus.put(link.id, "waiting_for_loaded_courier_in_range");
+        supplyStatus.put(link.id, waiting);
+    }
+
+    private EntityLiving findEscort(List<SimulationData.Asset> assets, WarConfig.SupplyLink link,
+                                    SimulationData.Site depot, EntityLiving courier, BlockPos drop, WorldServer world) {
+        SimulationData data = runtime.data();
+        return assets.stream().filter(asset -> !asset.id.equals(courier.getUniqueID())
+                && link.escortRole.equals(asset.role)
+                && !data.isActorCommitted(asset.id) && data.warCourierEligible(asset.id, depot.id, depot.owner))
+                .map(asset -> runtime.loadedActor(asset.id))
+                .filter(actor -> readyCourier(actor, world) && eligibleSupplyPoint(world, depot, actor.getPosition())
+                        && actor.getDistanceSq(courier) <= 16D
+                        && drop.distanceSq(actor.getPosition()) <= Math.pow(actor.getNavigator().getPathSearchRange(), 2))
+                .min(Comparator.comparingDouble(courier::getDistanceSq)).orElse(null);
     }
 
     private void observeSupply(WarSupplyRun run, long now) {
@@ -222,7 +269,7 @@ public final class WarDirector {
             runtime.submit(() -> data.recallWarSupply(run, now)).whenComplete((changed, error) -> report(error));
             return;
         }
-        boolean returning = run.phase == WarSupplyRun.Phase.RETURNING;
+        boolean returning = run.phase.returning();
         SimulationData.Site site = returning ? depot : data.getSite(run.destination);
         BlockPos anchor = returning ? run.pickup : run.drop;
         WorldServer world = runtime.checkpointWorld(site.bounds.dimension);
@@ -236,13 +283,23 @@ public final class WarDirector {
             supplyStatus.put(run.link, runtime.actorTaskStatus(run.courier));
             return;
         }
-        supplyStatus.put(run.link, "awaiting_stock_credit");
-        runtime.submit(() -> data.finishWarSupply(run, courier.getUniqueID(), courier.dimension, observed, now))
+        EntityLiving escort = run.escort == null ? null : runtime.loadedActor(run.escort);
+        BlockPos escortPosition = readyCourier(escort, world) ? escort.getPosition() : null;
+        BlockPos escortAnchor = returning ? run.escortHome : anchor;
+        if (run.escort != null && data.warCourierEligible(run.escort, run.depot, run.owner)
+                && (escortPosition == null || !site.bounds.contains(escortPosition)
+                    || escortAnchor.distanceSq(escortPosition) > 9)) {
+            supplyStatus.put(run.link, "waiting_for_escort_at_endpoint");
+            return;
+        }
+        supplyStatus.put(run.link, "settling_supply_run");
+        runtime.submit(() -> data.finishWarSupply(run, courier.getUniqueID(), courier.dimension, observed,
+                    escortPosition, now))
                 .whenComplete((changed, error) -> {
                     report(error);
                     if (Boolean.TRUE.equals(changed)) {
-                        LOGGER.info("War supply {} {} {} units at {} with courier {}", run.link,
-                                returning ? "returned" : "delivered", run.units, site.id, run.courier);
+                        LOGGER.info("War supply {} settled at {} with courier {}, escort {}, phase {}",
+                                run.link, site.id, run.courier, run.escort, data.warSupplyRun(run.link).phase);
                     }
                 });
     }
@@ -252,8 +309,11 @@ public final class WarDirector {
         SimulationData.Site depot = runtime.data().getSite(run.depot);
         SimulationData.Site destination = runtime.data().getSite(run.destination);
         if (depot == null || destination == null || !runtime.data().canUseSite(destination.id)) return false;
+        SimulationData.Asset escort = run.escort == null ? null : runtime.data().getAsset(run.escort);
+        if (run.escort != null && !runtime.data().warCourierEligible(run.escort, run.depot, run.owner)) return false;
         return config.supplyLinks.stream().anyMatch(link -> link.id.equals(run.link)
                 && link.front.defender.equals(run.opponent)
+                && (link.escortRole == null ? escort == null : escort != null && link.escortRole.equals(escort.role))
                 && matches(depot, link.front.attacker, link.depot, link.front.dimension)
                 && matches(destination, run.owner, link.front.origin, link.front.dimension)
                 && run.drop.equals(destination.bounds.min.add(link.dropOffset)));
@@ -306,6 +366,21 @@ public final class WarDirector {
         }
         WarFrontRecord order = data.warFront(front.id);
         if (order != null && order.warSince == war.changedAt) {
+            WorldServer world = runtime.checkpointWorld(front.dimension);
+            if (world != null && authorizes(front.template, order.source(), order.origin, order.objective, world)) {
+                SimulationData.Site origin = data.getSite(order.origin);
+                SquadRecord assigned = assignedSquad(order, origin);
+                if (assigned == null || !hasFrontlineMembers(assigned)) {
+                    UUID relief = selectFrontlineSquad(front, origin, now);
+                    if (relief != null) {
+                        WarFrontRecord updated = new WarFrontRecord(order.id, order.origin, order.objective,
+                                relief, order.warSince, order.orderedAt);
+                        runtime.submit(() -> data.orderWarFront(order, updated))
+                                .whenComplete((recorded, error) -> report(error));
+                        return;
+                    }
+                }
+            }
             EventExecution execution = data.getEventExecution(EventExecution.identity(front.template, order.source()));
             if (execution != null && !execution.phase.terminal()) {
                 observeOrderedFront(front, order, sites, now, execution.phase + " " + execution.detail);
@@ -334,14 +409,28 @@ public final class WarDirector {
             status.put(front.id, home == null ? "origin_unavailable" : "objective_unavailable");
             return;
         }
-        UUID squad = data.getSquads().stream()
-                .filter(unit -> unit.site.equals(home.id) && unit.faction.equals(home.owner)
-                        && unit.order == SquadRecord.Order.ROUTINE && !unit.members.isEmpty())
-                .filter(unit -> unit.members.stream().anyMatch(member -> combatActor(data.getAsset(member))))
-                .filter(unit -> !data.squadOnOtherFront(unit.id, front.id, now))
-                .map(unit -> unit.id).findFirst().orElse(null);
+        UUID squad = selectFrontlineSquad(front, home, now);
         WarFrontRecord planned = new WarFrontRecord(front.id, home.id, objective.id, squad, war.changedAt, now);
         runtime.submit(() -> data.orderWarFront(order, planned)).whenComplete((recorded, error) -> report(error));
+    }
+
+    private UUID selectFrontlineSquad(WarConfig.Front front, SimulationData.Site home, long now) {
+        SimulationData data = runtime.data();
+        return data.getSquads().stream()
+                .filter(unit -> unit.site.equals(home.id) && unit.faction.equals(home.owner)
+                        && unit.order == SquadRecord.Order.ROUTINE)
+                .filter(unit -> unit.members.stream().anyMatch(id -> activeCombatMember(id) && !data.isActorCommitted(id)))
+                .filter(unit -> !data.squadOnOtherFront(unit.id, front.id, now))
+                .map(unit -> unit.id).findFirst().orElse(null);
+    }
+
+    private boolean hasFrontlineMembers(SquadRecord squad) {
+        return squad.members.stream().anyMatch(this::activeCombatMember);
+    }
+
+    private boolean activeCombatMember(UUID id) {
+        SimulationData.Asset asset = runtime.data().getAsset(id);
+        return combatActor(asset) && asset.status == SimulationData.AssetState.ACTIVE;
     }
 
     private void dispatch(WarConfig.Front front, WarFrontRecord order) {
@@ -368,6 +457,10 @@ public final class WarDirector {
             return;
         }
         Observation observation = observations.computeIfAbsent(front.id, key -> new Observation());
+        if (!order.source().equals(observation.source)) {
+            observation.clearSince = -1;
+            observation.airspace = Airspace.CONTESTED;
+        }
         Airspace sampled = sampleAirspace(front, world, origin, objective, sites);
         if (sampled == Airspace.PERMISSIVE) {
             if (observation.clearSince < 0) observation.clearSince = now;
@@ -377,9 +470,36 @@ public final class WarDirector {
             observation.clearSince = -1;
         }
         observation.source = order.source();
-        status.put(front.id, "objective=" + objective.id + " stock=" + origin.stock
+        status.put(front.id, "objective=" + objective.id + " squad=" + order.squad + " stock=" + origin.stock
                 + " airspace=" + observation.airspace + " mission=" + mission);
-        observeOccupation(front, order, world, origin, objective, observation, now);
+    }
+
+    private void sampleOccupation(long now) {
+        SimulationData data = runtime.data();
+        for (WarConfig.Front front : config.fronts) {
+            WarFrontRecord order = data.warFront(front.id);
+            WorldServer world = runtime.checkpointWorld(front.dimension);
+            if (order == null || order.squad == null || world == null
+                    || !authorizes(front.template, order.source(), order.origin, order.objective, world)) {
+                Observation stale = observations.get(front.id);
+                if (stale != null) stale.heldSince = -1;
+                continue;
+            }
+            SimulationData.Site home = data.getSite(order.origin);
+            SimulationData.Site target = data.getSite(order.objective);
+            Observation observation = observations.computeIfAbsent(front.id, key -> new Observation());
+            if (!world.isAreaLoaded(target.bounds.min, target.bounds.max, false)
+                    || !world.isBlockLoaded(center(home), false)) {
+                observation.heldSince = -1;
+                continue;
+            }
+            if (!order.source().equals(observation.occupationOrder) || !order.squad.equals(observation.squad)) {
+                observation.heldSince = -1;
+                observation.occupationOrder = order.source();
+                observation.squad = order.squad;
+            }
+            observeOccupation(front, order, world, home, target, observation, now);
+        }
     }
 
     private Airspace sampleAirspace(WarConfig.Front front, WorldServer world, SimulationData.Site origin,
@@ -450,17 +570,30 @@ public final class WarDirector {
             observation.holding = null;
             return;
         }
-        if (!target.id.equals(observation.holding) || now - observation.lastSample != SAMPLE_TICKS) {
+        if (observation.heldSince < 0 || !target.id.equals(observation.holding)
+                || now - observation.lastSample != SAMPLE_TICKS) {
             observation.heldSince = now;
             observation.holding = target.id;
         }
         observation.lastSample = now;
-        if (now - observation.heldSince >= front.captureTicks) {
-            runtime.submit(() -> data.transferSite(target.id, front.defender, front.attacker, now))
+        if (!data.isWritePending() && now - observation.heldSince >= front.captureTicks) {
+            runtime.submit(() -> data.captureWarFront(order, front.attacker, front.defender, now))
                     .whenComplete((captured, error) -> {
                         report(error);
                         if (Boolean.TRUE.equals(captured)) LOGGER.info("Front {} captured {}", front.id, target.id);
                     });
+        }
+    }
+
+    void chunkUnloaded(int dimension, ChunkPos chunk) {
+        for (WarConfig.Front front : config.fronts) {
+            if (front.dimension != dimension || !observations.containsKey(front.id)) continue;
+            WarFrontRecord order = runtime.data().warFront(front.id);
+            SimulationData.Site target = order == null ? null : runtime.data().getSite(order.objective);
+            if (target != null && chunk.x >= (target.bounds.min.getX() >> 4) && chunk.x <= (target.bounds.max.getX() >> 4)
+                    && chunk.z >= (target.bounds.min.getZ() >> 4) && chunk.z <= (target.bounds.max.getZ() >> 4)) {
+                observations.remove(front.id);
+            }
         }
     }
 
@@ -485,16 +618,26 @@ public final class WarDirector {
     void addMovementOrders(Map<UUID, BlockPos> assignments) {
         long now = runtime.checkpointTime();
         for (WarSupplyRun run : runtime.data().activeWarSupplyRuns()) {
-            boolean returning = run.phase == WarSupplyRun.Phase.RETURNING;
+            boolean returning = run.phase.returning();
             if (now >= run.deadline || !returning && !canDeliver(run)) continue;
             SimulationData.Site site = runtime.data().getSite(returning ? run.depot : run.destination);
             if (site == null || !site.owner.equals(run.owner) || !runtime.data().canUseSite(site.id)) continue;
             WorldServer world = runtime.checkpointWorld(site.bounds.dimension);
             EntityLiving courier = runtime.loadedActor(run.courier);
             BlockPos anchor = returning ? run.pickup : run.drop;
-            if (courier != null && courier.world == world && eligibleSupplyPoint(world, site, anchor)
-                    && runtime.data().warCourierEligible(run.courier, run.depot, run.owner)) {
+            EntityLiving escort = run.escort == null ? null : runtime.loadedActor(run.escort);
+            boolean courierAvailable = courier != null && courier.world == world;
+            boolean escortAvailable = escort != null && escort.world == world
+                    && runtime.data().warCourierEligible(run.escort, run.depot, run.owner);
+            boolean together = courierAvailable && escortAvailable && escort.getDistanceSq(courier) <= 64D;
+            if (courierAvailable && eligibleSupplyPoint(world, site, anchor)
+                    && runtime.data().warCourierEligible(run.courier, run.depot, run.owner)
+                    && (returning || run.escort == null || together)) {
                 assignments.putIfAbsent(run.courier, anchor);
+            }
+            if (escortAvailable && (returning || courierAvailable)) {
+                BlockPos waypoint = returning ? run.escortHome : together ? anchor : courier.getPosition();
+                if (world.isBlockLoaded(waypoint, false)) assignments.putIfAbsent(run.escort, waypoint);
             }
         }
         if (!config.enabled) return;
@@ -537,6 +680,7 @@ public final class WarDirector {
                 || !(troop.world instanceof WorldServer) || troop.world != target.world
                 || troop.getDistanceSq(target) > 48D * 48D
                 || runtime.loadedActor(actor.id) != troop || runtime.loadedActor(opponent.id) != target) return false;
+        if (permitsEscortDefense(troop, actor, target, opponent)) return true;
         SquadRecord unit = runtime.data().getActorSquad(actor.id);
         SquadRecord opposingUnit = runtime.data().getActorSquad(opponent.id);
         for (WarConfig.Front front : config.fronts) {
@@ -551,6 +695,23 @@ public final class WarDirector {
                     && order.squad.equals(opposingUnit.id) && order.objective.equals(actor.siteId);
             if ((attacking || defending) && (objective.bounds.contains(troop.getPosition())
                     || objective.bounds.contains(target.getPosition()))) return true;
+        }
+        return false;
+    }
+
+    private boolean permitsEscortDefense(Entity escort, SimulationData.Asset actor, Entity target,
+                                         SimulationData.Asset opponent) {
+        for (WarSupplyRun run : runtime.data().activeWarSupplyRuns()) {
+            if (run.phase != WarSupplyRun.Phase.IN_TRANSIT || !actor.id.equals(run.escort)
+                    || !run.opponent.equals(opponent.owner) || !canDeliver(run)) continue;
+            EntityLiving courier = runtime.loadedActor(run.courier);
+            if (courier == null || courier.world != escort.world || courier.getDistanceSq(escort) > 64D
+                    || courier.getDistanceSq(target) > 144D) continue;
+            WorldServer world = (WorldServer) escort.world;
+            BlockPos position = target.getPosition();
+            SimulationData.Site territory = runtime.data().findSite(escort.dimension, position);
+            if ((territory == null || run.owner.equals(territory.owner) || run.opponent.equals(territory.owner))
+                    && ClaimRegistry.get(world).getBlockOwner(escort.dimension, position) == null) return true;
         }
         return false;
     }
@@ -583,6 +744,11 @@ public final class WarDirector {
         return current.name().equals(policy);
     }
 
+    public boolean isFrontOrigin(String template, SimulationData.Site site) {
+        return config.enabled && config.fronts.stream().anyMatch(front -> front.template.equals(template)
+                && matches(site, front.attacker, front.origin, front.dimension));
+    }
+
     public CompletableFuture<Boolean> transition(String first, String second, WarCampaign.Phase phase, long now) {
         first = FactionIds.requireValid(first);
         second = FactionIds.requireValid(second);
@@ -603,7 +769,8 @@ public final class WarDirector {
         for (WarConfig.SupplyLink link : config.supplyLinks) {
             WarSupplyRun run = runtime.data().warSupplyRun(link.id);
             lines.add("supply " + link.id + (run == null ? "" : " " + run.phase + " courier=" + run.courier
-                    + " units=" + run.units) + " " + supplyStatus.getOrDefault(link.id, "waiting_for_evaluation"));
+                    + " units=" + run.units + (run.escort == null ? "" : " escort=" + run.escort))
+                    + " " + supplyStatus.getOrDefault(link.id, "waiting_for_evaluation"));
         }
         for (WarSupplyRun run : runtime.data().activeWarSupplyRuns()) {
             if (config.supplyLinks.stream().noneMatch(link -> link.id.equals(run.link))) {
@@ -638,6 +805,8 @@ public final class WarDirector {
     }
 
     private static final class Observation {
+        UUID squad;
+        UUID occupationOrder;
         Airspace airspace = Airspace.CONTESTED;
         UUID source;
         UUID holding;
@@ -648,10 +817,14 @@ public final class WarDirector {
 
     private static final class PlayerContact {
         final UUID player;
+        final UUID site;
+        final long revision;
         final long expiresAt;
 
-        PlayerContact(UUID player, long expiresAt) {
+        PlayerContact(UUID player, SimulationData.Site site, long revision, long expiresAt) {
             this.player = player;
+            this.site = site.id;
+            this.revision = revision;
             this.expiresAt = expiresAt;
         }
     }

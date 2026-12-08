@@ -75,6 +75,7 @@ final class FactionTestCatalog {
                             + (scenario.value == null ? "" : " (" + scenario.value + ")") + ". "
                             + (!scenario.enabled ? "Blocked: disabled by event configuration."
                             : scenario.contact || scenario.recon ? "Manual and survival rehearsal available with a matching test fixture."
+                            : scenario.observesCampaign() ? "Survival observation available in a designated test save."
                             : "Full rehearsal blocked: no fixture driver for this trigger."));
                     for (TestStep step : scenario.steps) {
                         String hold = stepHold(step);

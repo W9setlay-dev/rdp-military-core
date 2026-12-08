@@ -268,7 +268,7 @@ public final class MinecraftEventSpawner {
             setPosition(drone, new Vec3d(origin.x + index * 4D, origin.y, origin.z));
             try {
                 WarTechProvider.configureRecon(drone, new BlockPos(target.getPosition()), event.getFactionId());
-                if (!isClearSiteLaunch(world, drone)) throw new EventSpawnException("WarTech recon launch obstructed");
+                if (!isClearSiteLaunch(world, drone)) throw EventSpawnException.obstructedReconLaunch();
                 deployed.addAll(spawnEntities(world, drone));
                 if (!WarTechProvider.launchRecon(drone)) throw new EventSpawnException("WarTech declined recon takeoff");
             } catch (ReflectiveOperationException unavailable) {

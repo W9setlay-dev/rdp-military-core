@@ -1263,6 +1263,7 @@ public final class SimulationRuntime {
     public void onChunkUnload(net.minecraftforge.event.world.ChunkEvent.Unload event) {
         if (data != null && belongsToServer(event.getWorld())) {
             int dimension = event.getWorld().provider.getDimension();
+            war.chunkUnloaded(dimension, event.getChunk().getPos());
             for (net.minecraft.util.ClassInheritanceMultiMap<Entity> section : event.getChunk().getEntityLists()) {
                 for (Entity entity : section) {
                     boolean wasLoaded = loadedAssets.remove(entity.getUniqueID(), entity);

@@ -307,7 +307,8 @@ public final class RegisteredSites {
         EntityPlayer player = world.getPlayerEntityByUUID(incident.player);
         com.rdp.militarycore.config.V3Profile profile = FactionCore.INSTANCE.getV3Profile();
         long now = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
-        if (profile == null || now - incident.observedAt < profile.sites.warWarningTicks
+        if (profile == null || !profile.revision.equals(incident.policyRevision)
+                || now - incident.observedAt < profile.sites.warWarningTicks
                 || runtime.data().getStanding(incident.player, incident.faction).reputation
                     > profile.sites.escalationHostileReputation) return false;
         return site != null && incident.faction.equals(site.owner) && site.bounds.dimension == world.provider.getDimension()
@@ -528,12 +529,9 @@ public final class RegisteredSites {
                     && SiteCombat.isEnvironmentalThreat(target);
         }
         if (playerTarget && !civilianActor) {
-            return operating && troop.world instanceof WorldServer && troop.dimension == site.bounds.dimension
-                    && SiteCombat.withinOperatingArea(FactionCore.INSTANCE, runtime.data(), site,
-                        target.getUniqueID(), troop.getPosition())
-                    && SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, (WorldServer) troop.world, site, target)
-                    && runtime.war().permitsPlayerPursuit(site, troop,
-                            target, ((WorldServer) troop.world).getMinecraftServer().getWorld(0).getTotalWorldTime());
+            return operating && troop instanceof EntityLivingBase && troop.world instanceof WorldServer
+                    && SiteCombat.permitsPlayerPursuit(FactionCore.INSTANCE, (WorldServer) troop.world, site,
+                        (EntityLivingBase) troop, target);
         }
         if (enrolledCustomNpc) {
             return permitsCustomNpcTarget(checkpointAuthorized, operating, actorAtHome,
@@ -1171,6 +1169,9 @@ public final class RegisteredSites {
             queue.put(defender.getUniqueID(), defender);
             SimulationData.Asset asset = runtime.activeAsset(defender);
             if (asset == null || !localCombatRole(asset)) continue;
+            if (now % 20 == 0 && runtime.war().awaitsLocalContacts(asset.owner, now)) {
+                observeNearbyWarContacts(world, defender, asset, now);
+            }
             EntityLivingBase target = defender.getAttackTarget();
             if (target != null) {
                 if (permitsTroopTarget(defender, target)) {
@@ -1190,6 +1191,22 @@ public final class RegisteredSites {
             if (threat != null) {
                 defender.setAttackTarget(threat);
                 if (defender.getAttackTarget() == threat) threats.put(asset.siteId, now + 100);
+            }
+        }
+    }
+
+    private void observeNearbyWarContacts(WorldServer world, EntityLiving defender, SimulationData.Asset asset, long now) {
+        SimulationData.Site site = runtime.data().getSite(asset.siteId);
+        if (site == null || !site.owner.equals(asset.owner) || !runtime.data().canUseSite(site.id)
+                || !site.bounds.contains(defender.getPosition()) || runtime.data().getActor(asset.id) == null
+                || NativeActorProviders.hasCallOfTheHive(defender)) return;
+        for (EntityLiving opponent : world.getEntitiesWithinAABB(EntityLiving.class,
+                defender.getEntityBoundingBox().grow(16D, 8D, 16D),
+                candidate -> candidate != defender && candidate.isEntityAlive() && site.bounds.contains(candidate.getPosition()))) {
+            SimulationData.Asset participant = runtime.activeAsset(opponent);
+            if (participant != null && runtime.data().getActor(participant.id) != null
+                    && permitsTroopTarget(defender, opponent) && defender.canEntityBeSeen(opponent)) {
+                runtime.war().observeFactionContact(site, participant, now);
             }
         }
     }
@@ -1507,6 +1524,7 @@ public final class RegisteredSites {
         public Journal(String name) { super(name); }
 
         static Journal get(WorldServer world) {
+            assert world.getMinecraftServer() != null;
             MapStorage storage = world.getMinecraftServer().getWorld(0).getPerWorldStorage();
             Journal journal = (Journal) storage.getOrLoadData(Journal.class, ID);
             if (journal == null) {
@@ -1609,6 +1627,7 @@ public final class RegisteredSites {
     }
 
     public static RegisteredSites current() {
+        assert FactionCore.INSTANCE.getSimulation() != null;
         return FactionCore.INSTANCE.getSimulation().registeredSites();
     }
 

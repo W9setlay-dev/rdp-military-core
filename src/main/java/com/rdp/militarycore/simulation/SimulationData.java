@@ -690,7 +690,7 @@ public final class SimulationData {
     }
 
     private boolean setSquadMember(SquadRecord squad, UUID entity, boolean join, boolean initializeSiteSquad) throws IOException {
-        if (checkpointLeases(squad.id) || groundTransportReserved(squad.id) || warCourierReserved(entity)) {
+        if (checkpointLeases(squad.id) || groundTransportReserved(squad.id) || warLogisticsReserved(entity)) {
             throw new IllegalArgumentException("An active assignment has reserved this squad");
         }
         UUID prior = state.actorSquads.get(entity);
@@ -716,7 +716,7 @@ public final class SimulationData {
         requireWritable();
         SquadRecord squad = requireSquad(squadId);
         if (order != SquadRecord.Order.STAND_DOWN && (checkpointLeases(squadId)
-                || groundTransportReserved(squadId) || squadHasWarCourier(squad))) {
+                || groundTransportReserved(squadId) || squadHasWarLogistics(squad))) {
             throw new IllegalArgumentException("An active assignment has reserved this squad");
         }
         if (order != SquadRecord.Order.STAND_DOWN && !squadCanOperate(squad)) {
@@ -921,7 +921,7 @@ public final class SimulationData {
 
     boolean isActorCommitted(UUID actor) {
         SquadRecord squad = getActorSquad(actor);
-        return warCourierReserved(actor) || squad != null && (checkpointLeases(squad.id) || groundPassengerReserved(actor)
+        return warLogisticsReserved(actor) || squad != null && (checkpointLeases(squad.id) || groundPassengerReserved(actor)
                 || squad.order == SquadRecord.Order.RELIEF || squad.order == SquadRecord.Order.EVACUATE);
     }
 
@@ -965,7 +965,7 @@ public final class SimulationData {
                 && requireSite(defense.site).stock >= CheckpointRecord.ORDER_STOCK
                 && requireSite(challenge.site).stock >= CheckpointRecord.ORDER_STOCK
                 && !checkpointLeases(defense.id) && !checkpointLeases(challenge.id)
-                && !squadHasWarCourier(defense) && !squadHasWarCourier(challenge)
+                && !squadHasWarLogistics(defense) && !squadHasWarLogistics(challenge)
                 && !groundTransportReserved(defense.id) && !groundTransportReserved(challenge.id);
     }
 
@@ -1614,7 +1614,7 @@ public final class SimulationData {
         SquadRecord squad = getSquad(squadId);
         return squad != null && squad.site.equals(home) && squad.order == SquadRecord.Order.ROUTINE
                 && squadCanOperate(squad) && !checkpointLeases(squadId) && !groundTransportReserved(squadId)
-                && !squadHasWarCourier(squad);
+                && !squadHasWarLogistics(squad);
     }
 
     public boolean groundTransportReserved(UUID squad) {
@@ -1644,10 +1644,14 @@ public final class SimulationData {
     }
 
     public boolean declineEventDispatch(EventExecution expected, String fallback, long now) throws IOException {
+        return declineEventDispatch(expected, fallback, now, "native_launcher_declined");
+    }
+
+    public boolean declineEventDispatch(EventExecution expected, String fallback, long now, String reason) throws IOException {
         if (expected.phase != EventExecution.Phase.DISPATCHING) return false;
         EventExecution replacement = fallback == null
-                ? expected.close(EventExecution.Phase.FAILED, "native_launcher_declined", now)
-                : expected.advance(fallback, now, "native_launcher_declined");
+                ? expected.close(EventExecution.Phase.FAILED, reason, now)
+                : expected.advance(fallback, now, reason);
         return releaseUndispatchedEvent(expected, replacement);
     }
 
@@ -2290,7 +2294,7 @@ public final class SimulationData {
         return passenger != null && actor != null && actor.schedule == null && passenger.status == AssetState.ACTIVE
                 && passenger.deploymentRevision == null && aircraft.owner.equals(passenger.owner)
                 && aircraft.siteId.equals(passenger.siteId) && aircraft.dimension == passenger.dimension
-                && !state.actorSquads.containsKey(id) && !aviationCrewAssigned(id) && !warCourierReserved(id);
+                && !state.actorSquads.containsKey(id) && !aviationCrewAssigned(id) && !warLogisticsReserved(id);
     }
 
     public OperationRecord aviationRelocationForRequest(UUID request) {
@@ -2573,6 +2577,27 @@ public final class SimulationData {
         return true;
     }
 
+    boolean captureWarFront(WarFrontRecord order, String attacker, String defender, long now) throws IOException {
+        requireWritable();
+        WarCampaign war = factionWar(attacker, defender);
+        Site home = getSite(order.origin);
+        Site objective = getSite(order.objective);
+        UUID receipt = order.source();
+        if (war == null || war.phase != WarCampaign.Phase.WAR || war.changedAt != order.warSince
+                || !checkpointHostile(attacker, defender) || state.warFronts.get(order.id) != order
+                || order.squad == null || now < order.orderedAt || home == null || !attacker.equals(home.owner)
+                || !canUseSite(home.id) || objective == null || !defender.equals(objective.owner)
+                || objective.condition == SiteCondition.DESTROYED || state.siteIncidents.containsKey(receipt)
+                || state.siteIncidents.size() >= MAX_RECORDS) return false;
+        State next = new State(state);
+        transferAuthority(next, objective, attacker, SiteCondition.CAPTURED, now);
+        next.siteIncidents.put(receipt, new SiteIncident(receipt, objective.id, SiteCondition.CAPTURED, 0));
+        commit(next, true);
+        LOGGER.info("War front {} transferred site {} from {} to {} with occupation receipt {}",
+                order.id, objective.id, defender, attacker, receipt);
+        return true;
+    }
+
     WarSupplyRun warSupplyRun(String link) {
         return state.warSupplyRuns.get(link);
     }
@@ -2583,12 +2608,13 @@ public final class SimulationData {
         return active;
     }
 
-    private boolean warCourierReserved(UUID courier) {
-        return state.warSupplyRuns.values().stream().anyMatch(run -> run.phase.active() && run.courier.equals(courier));
+    private boolean warLogisticsReserved(UUID actor) {
+        return state.warSupplyRuns.values().stream().anyMatch(run -> run.phase.active() && run.involves(actor));
     }
 
-    private boolean squadHasWarCourier(SquadRecord squad) {
-        return state.warSupplyRuns.values().stream().anyMatch(run -> run.phase.active() && squad.members.contains(run.courier));
+    private boolean squadHasWarLogistics(SquadRecord squad) {
+        return state.warSupplyRuns.values().stream().anyMatch(run -> run.phase.active()
+                && squad.members.stream().anyMatch(run::involves));
     }
 
     boolean warCourierEligible(UUID courier, UUID depot, String faction) {
@@ -2628,8 +2654,11 @@ public final class SimulationData {
                 || depot.bounds.dimension != dimension || destination.bounds.dimension != dimension
                 || depot.stock < run.units || !canReceiveWarSupply(destination, run.units)
                 || !warCourierEligible(run.courier, run.depot, run.owner)
+                || warLogisticsReserved(run.courier)
+                || run.escort != null && (!warSupplySite(depot, run.owner, run.escortHome)
+                    || !warCourierEligible(run.escort, run.depot, run.owner) || warLogisticsReserved(run.escort))
                 || state.warSupplyRuns.values().stream().anyMatch(other -> other.phase.active()
-                    && (other.courier.equals(run.courier) || other.destination.equals(run.destination)))) return false;
+                    && other.destination.equals(run.destination))) return false;
         State next = new State(state);
         next.warSupplyRuns.put(run.link, run);
         next.sites.put(depot.id, depot.withState(depot.owner, depot.stock - run.units, depot.condition));
@@ -2643,23 +2672,35 @@ public final class SimulationData {
     }
 
     boolean loseWarSupply(WarSupplyRun expected, long now) throws IOException {
-        return updateWarSupply(expected, WarSupplyRun.Phase.LOST, null, now);
+        WarSupplyRun.Phase outcome = expected.phase == WarSupplyRun.Phase.RETURNING_EMPTY
+                ? WarSupplyRun.Phase.DELIVERED_RECOVERY_FAILED : WarSupplyRun.Phase.LOST;
+        return updateWarSupply(expected, outcome, null, now);
     }
 
-    boolean finishWarSupply(WarSupplyRun expected, UUID courier, int dimension, BlockPos observed, long now)
-            throws IOException {
+    boolean finishWarSupply(WarSupplyRun expected, UUID courier, int dimension, BlockPos observed,
+                            BlockPos escortPosition, long now) throws IOException {
         if (!expected.phase.active() || now >= expected.deadline || !expected.courier.equals(courier)
                 || !warCourierEligible(courier, expected.depot, expected.owner)) return false;
-        boolean returning = expected.phase == WarSupplyRun.Phase.RETURNING;
+        boolean returning = expected.phase.returning();
+        boolean empty = expected.phase == WarSupplyRun.Phase.RETURNING_EMPTY;
         BlockPos anchor = returning ? expected.pickup : expected.drop;
         Site recipient = getSite(returning ? expected.depot : expected.destination);
         if (!warSupplySite(recipient, expected.owner, anchor)
                 || recipient.bounds.dimension != dimension || !recipient.bounds.contains(observed)
-                || anchor.distanceSq(observed) > 4 || !canReceiveWarSupply(recipient, expected.units)
+                || anchor.distanceSq(observed) > 4 || !empty && !canReceiveWarSupply(recipient, expected.units)
                 || !returning && (!warSupplyAuthorized(expected)
                     || !warSupplySite(getSite(expected.depot), expected.owner, expected.pickup))) return false;
-        return updateWarSupply(expected, returning ? WarSupplyRun.Phase.RETURNED : WarSupplyRun.Phase.DELIVERED,
-                recipient, now);
+        if (expected.escort != null) {
+            boolean escortAvailable = warCourierEligible(expected.escort, expected.depot, expected.owner);
+            if (!returning && !escortAvailable || escortAvailable && (escortPosition == null
+                    || !recipient.bounds.contains(escortPosition)
+                    || (returning ? expected.escortHome : anchor).distanceSq(escortPosition) > 9)) return false;
+        }
+        if (empty) return updateWarSupply(expected, WarSupplyRun.Phase.DELIVERED, null, now);
+        if (returning) return updateWarSupply(expected, WarSupplyRun.Phase.RETURNED, recipient, now);
+        WarSupplyRun.Phase delivered = expected.escort == null ? WarSupplyRun.Phase.DELIVERED
+                : WarSupplyRun.Phase.RETURNING_EMPTY;
+        return updateWarSupply(expected, delivered, recipient, now);
     }
 
     private boolean updateWarSupply(WarSupplyRun expected, WarSupplyRun.Phase phase, Site credit, long now)
@@ -3904,11 +3945,12 @@ public final class SimulationData {
             if (root.hasKey("WarSupplyRuns")) {
                 NBTTagList rows = requireList(root, "WarSupplyRuns");
                 if (rows.tagCount() > MAX_RECORDS) throw new IllegalArgumentException("Too many war supply runs");
-                Set<UUID> couriers = new HashSet<>();
+                Set<UUID> deployedActors = new HashSet<>();
                 Set<UUID> destinations = new HashSet<>();
                 for (int index = 0; index < rows.tagCount(); index++) {
                     WarSupplyRun run = WarSupplyRun.read(rows.getCompoundTagAt(index));
-                    if (run.phase.active() && (!couriers.add(run.courier) || !destinations.add(run.destination))) {
+                    if (run.phase.active() && (!deployedActors.add(run.courier) || !destinations.add(run.destination)
+                            || run.escort != null && !deployedActors.add(run.escort))) {
                         throw new IllegalArgumentException("Duplicate war supply commitment");
                     }
                     putUnique(loaded.warSupplyRuns, run.link, run);

@@ -280,6 +280,8 @@ public final class FactionTestMenu {
         private String preset() {
             if (FactionTestFlight.SCENARIO.equals(setup.scenario)) return "aviation";
             if (FactionTestCheckpoint.SCENARIO.equals(setup.scenario)) return "frontline";
+            TestScenario scenario = tests.scenarios().get(setup.scenario);
+            if (scenario != null && scenario.observesCampaign()) return "survival";
             return tests.publish(player, setupKey());
         }
 
@@ -304,6 +306,11 @@ public final class FactionTestMenu {
                         text = "Mission: McHeliCE relocation\nMode: Manual flight rehearsal\n"
                                 + "Aircraft, pilot, departure, and destination come from the test save's aviation preset.\n"
                                 + command();
+                        return;
+                    }
+                    TestScenario scenario = tests.scenarios().get(setup.scenario);
+                    if (scenario != null && scenario.observesCampaign()) {
+                        text = String.join("\n", tests.preview(player, setup.scenario, "survival"));
                         return;
                     }
                     SimulationData.Site site = tests.sites(setup).stream().filter(item -> item.id.equals(setup.site))

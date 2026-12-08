@@ -111,6 +111,7 @@ public final class WarConfig {
         final Front front;
         final String depot;
         final String courierRole;
+        final String escortRole;
         final BlockPos dropOffset;
         final int refillBelow;
         final int units;
@@ -120,11 +121,15 @@ public final class WarConfig {
 
         SupplyLink(JsonObject row, Front front) {
             only(row, "id", "front", "depot", "courierRole", "dropX", "dropY", "dropZ", "refillBelow",
-                    "units", "range", "timeoutTicks", "cooldownTicks");
+                    "units", "range", "timeoutTicks", "cooldownTicks", "escortRole");
             id = key(row, "id");
             this.front = front;
             depot = key(row, "depot");
             courierRole = key(row, "courierRole");
+            escortRole = row.has("escortRole") ? key(row, "escortRole") : null;
+            if (escortRole != null && !escortRole.equals("guard") && !escortRole.equals("infantry")) {
+                throw new IllegalArgumentException("escortRole must be guard or infantry");
+            }
             dropOffset = new BlockPos(integer(row, "dropX", 0, 511), integer(row, "dropY", 0, 255),
                     integer(row, "dropZ", 0, 511));
             refillBelow = integer(row, "refillBelow", 1, 4096);

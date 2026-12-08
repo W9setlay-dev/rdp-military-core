@@ -537,7 +537,7 @@ final class LinkedEventRunner {
                 return;
             }
             if (launcher == null) {
-                launch(runtime, world, fenced, step, target, launch);
+                launch(runtime, world, fenced, template, step, target, launch);
                 return;
             }
             try {
@@ -545,7 +545,7 @@ final class LinkedEventRunner {
                         && ((WarTechProvider.LinkedMlrs) launcher).rdpQueueLinkedShot(destination, fenced.id)) {
                     update(runtime, fenced, fenced.observe());
                 } else {
-                    refundUnavailable(runtime, world, fenced, template, step);
+                    refundUnavailable(runtime, world, fenced, template, step, "native_launcher_declined");
                 }
             } catch (ReflectiveOperationException | RuntimeException | LinkageError interrupted) {
                 logFailure(event.id, interrupted);
@@ -633,16 +633,16 @@ final class LinkedEventRunner {
     }
 
     private void refundUnavailable(SimulationRuntime runtime, WorldServer world, EventExecution fenced,
-                                   EventTemplate template, EventTemplate.Step step) {
+                                   EventTemplate template, EventTemplate.Step step, String reason) {
         long now = now(world);
         long due = step.onUnavailable == null ? now
                 : now + template.steps.get(step.onUnavailable).action.getDelayTicks();
-        runtime.submit(() -> runtime.data().declineEventDispatch(fenced, step.onUnavailable, due))
+        runtime.submit(() -> runtime.data().declineEventDispatch(fenced, step.onUnavailable, due, reason))
                 .whenComplete((changed, failure) -> logFailure(fenced.id, failure));
     }
 
     private void launch(SimulationRuntime runtime, WorldServer world, EventExecution execution,
-                        EventTemplate.Step step, TargetSelector.Target target, Vec3d origin) {
+                        EventTemplate template, EventTemplate.Step step, TargetSelector.Target target, Vec3d origin) {
         List<Entity> spawned = new ArrayList<>();
         java.util.function.Consumer<Entity> prepare = entity -> {
             if (spawned.size() >= execution.expectedReceipts) throw new IllegalStateException("Unexpected native entity");
@@ -666,6 +666,11 @@ final class LinkedEventRunner {
             }
             update(runtime, execution, execution.observe());
         } catch (EventSpawnException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            if (failure instanceof EventSpawnException && ((EventSpawnException) failure).launchObstructed
+                    && spawned.isEmpty()) {
+                refundUnavailable(runtime, world, execution, template, step, "recon_launch_obstructed");
+                return;
+            }
             spawned.forEach(Entity::setDead);
             LOGGER.warn("Native template event {} requires reconciliation", execution.id, failure);
             close(runtime, execution, EventExecution.Phase.RECONCILE_NEEDED, "native_dispatch_interrupted", now(world));

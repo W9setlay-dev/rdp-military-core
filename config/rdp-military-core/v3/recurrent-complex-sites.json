@@ -48,8 +48,8 @@
       "id": "rdp_military_base_v1",
       "faction": "rdp:rduc",
       "facility": "rpuc_forward_base",
-      "natural": true,
-      "manual": false,
+      "natural": false,
+      "manual": true,
       "optionalTemplate": true,
       "dimensions": [0]
     },

@@ -46,11 +46,11 @@ public class WarSupplyRunTest {
         WarSupplyRun saved = data.warSupplyRun(LINK);
         assertEquals(courier, saved.courier);
         assertTrue(data.isActorCommitted(courier));
-        assertFalse(data.finishWarSupply(saved, courier, 0, PICKUP, 50));
-        assertFalse(data.finishWarSupply(saved, UUID.randomUUID(), 0, DROP, 51));
-        assertFalse(data.finishWarSupply(saved, courier, -1, DROP, 52));
-        assertTrue(data.finishWarSupply(saved, courier, 0, DROP, 60));
-        assertFalse(data.finishWarSupply(saved, courier, 0, DROP, 61));
+        assertFalse(data.finishWarSupply(saved, courier, 0, PICKUP, null, 50));
+        assertFalse(data.finishWarSupply(saved, UUID.randomUUID(), 0, DROP, null, 51));
+        assertFalse(data.finishWarSupply(saved, courier, -1, DROP, null, 52));
+        assertTrue(data.finishWarSupply(saved, courier, 0, DROP, null, 60));
+        assertFalse(data.finishWarSupply(saved, courier, 0, DROP, null, 61));
 
         data = open();
         assertEquals(WarSupplyRun.Phase.DELIVERED, data.warSupplyRun(LINK).phase);
@@ -75,15 +75,15 @@ public class WarSupplyRunTest {
         assertTrue(data.reserveWarSupply(run(LINK, destination, courier, DROP), 0));
         WarSupplyRun inTransit = data.warSupplyRun(LINK);
         assertTrue(data.changeWarPhase(RDUC, CHAOS, WarCampaign.Phase.CEASEFIRE, 50));
-        assertFalse(data.finishWarSupply(inTransit, courier, 0, DROP, 51));
+        assertFalse(data.finishWarSupply(inTransit, courier, 0, DROP, null, 51));
         assertTrue(data.recallWarSupply(inTransit, 52));
 
         data = open();
         WarSupplyRun returning = data.warSupplyRun(LINK);
         assertEquals(WarSupplyRun.Phase.RETURNING, returning.phase);
-        assertFalse(data.finishWarSupply(returning, courier, 0, DROP, 70));
+        assertFalse(data.finishWarSupply(returning, courier, 0, DROP, null, 70));
         assertEquals(5, data.getSite(depot).stock);
-        assertTrue(data.finishWarSupply(returning, courier, 0, PICKUP, 80));
+        assertTrue(data.finishWarSupply(returning, courier, 0, PICKUP, null, 80));
         assertEquals(9, data.getSite(depot).stock);
         assertEquals(1, data.getSite(destination).stock);
     }
@@ -92,10 +92,10 @@ public class WarSupplyRunTest {
         assertTrue(data.reserveWarSupply(run(LINK, destination, courier, DROP), 0));
         WarSupplyRun inTransit = data.warSupplyRun(LINK);
         assertTrue(data.transferSite(destination, RDUC, CHAOS, 50));
-        assertFalse(data.finishWarSupply(inTransit, courier, 0, DROP, 51));
+        assertFalse(data.finishWarSupply(inTransit, courier, 0, DROP, null, 51));
         assertTrue(data.recallWarSupply(inTransit, 52));
         WarSupplyRun returning = data.warSupplyRun(LINK);
-        assertFalse(data.finishWarSupply(returning, courier, 0, PICKUP, returning.deadline));
+        assertFalse(data.finishWarSupply(returning, courier, 0, PICKUP, null, returning.deadline));
         assertTrue(data.loseWarSupply(returning, returning.deadline));
 
         data = open();
@@ -103,6 +103,41 @@ public class WarSupplyRunTest {
         assertEquals(WarSupplyRun.Phase.LOST, data.warSupplyRun(LINK).phase);
         assertEquals(5, data.getSite(depot).stock);
         assertEquals(1, data.getSite(destination).stock);
+    }
+
+    @Test public void escortedDeliveryKeepsBothReservationsThroughEmptyReturnAndRestart() throws IOException {
+        UUID escort = UUID.randomUUID();
+        actor(escort);
+        BlockPos escortHome = PICKUP.north();
+        WarSupplyRun trip = new WarSupplyRun(LINK, RDUC, CHAOS, depot, destination, courier,
+                escort, escortHome, PICKUP, DROP, 4, 30, 40, 240);
+        assertTrue(data.reserveWarSupply(trip, 0));
+
+        data = open();
+        WarSupplyRun outbound = data.warSupplyRun(LINK);
+        assertEquals(escort, outbound.escort);
+        assertEquals(escortHome, outbound.escortHome);
+        assertTrue(data.isActorCommitted(escort));
+        assertFalse(data.finishWarSupply(outbound, courier, 0, DROP, null, 50));
+        assertFalse(data.finishWarSupply(outbound, courier, 0, DROP, PICKUP, 51));
+        assertTrue(data.finishWarSupply(outbound, courier, 0, DROP, DROP.north(), 60));
+        assertEquals(5, data.getSite(destination).stock);
+
+        data = open();
+        WarSupplyRun returning = data.warSupplyRun(LINK);
+        assertEquals(WarSupplyRun.Phase.RETURNING_EMPTY, returning.phase);
+        assertTrue(data.isActorCommitted(courier));
+        assertTrue(data.isActorCommitted(escort));
+        assertTrue(data.changeWarPhase(RDUC, CHAOS, WarCampaign.Phase.CEASEFIRE, 70));
+        assertTrue(data.finishWarSupply(returning, courier, 0, PICKUP, escortHome, 80));
+        assertFalse(data.finishWarSupply(returning, courier, 0, PICKUP, escortHome, 81));
+
+        data = open();
+        assertEquals(WarSupplyRun.Phase.DELIVERED, data.warSupplyRun(LINK).phase);
+        assertFalse(data.isActorCommitted(courier));
+        assertFalse(data.isActorCommitted(escort));
+        assertEquals(5, data.getSite(depot).stock);
+        assertEquals(5, data.getSite(destination).stock);
     }
 
     private SimulationData open() {

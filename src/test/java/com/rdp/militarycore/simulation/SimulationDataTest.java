@@ -231,8 +231,8 @@ public class SimulationDataTest {
         int before = data.getSite(site).stock;
         EventExecution reserved = data.reserveEventDispatch(event, 1, site, 3);
         assertNotNull(reserved);
-        assertTrue(data.declineEventDispatch(reserved, "observe", 15));
-        assertFalse(data.declineEventDispatch(reserved, "observe", 15));
+        assertTrue(data.declineEventDispatch(reserved, "observe", 15, "recon_launch_obstructed"));
+        assertFalse(data.declineEventDispatch(reserved, "observe", 15, "recon_launch_obstructed"));
         SimulationData restored = open();
         assertTrue(restored.hasEventExecutionFrom(contract));
         assertEquals(before, restored.getSite(site).stock);
@@ -240,7 +240,7 @@ public class SimulationDataTest {
         assertEquals(EventExecution.Phase.QUEUED, queued.phase);
         assertEquals("observe", queued.step);
         assertEquals(15, queued.dueAt);
-        assertEquals("native_launcher_declined", queued.previousSteps.get(0).outcome);
+        assertEquals("recon_launch_obstructed", queued.previousSteps.get(0).outcome);
         assertEquals(1, restored.activeEventExecutions().size());
     }
 
@@ -1708,7 +1708,7 @@ public class SimulationDataTest {
         assertEquals(V3Profile.PlayerEscalation.HOSTILE, profile.sites.escalationFor(-50));
         assertEquals(V3Profile.PlayerEscalation.WAR, profile.sites.escalationFor(-80));
         assertTrue(profile.sites.nativeDefense);
-        assertFalse(profile.sites.nuclearEscalation);
+        assertTrue(profile.sites.nuclearEscalation);
     }
 
     @Test

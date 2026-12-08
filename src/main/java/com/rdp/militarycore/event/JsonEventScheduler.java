@@ -328,6 +328,10 @@ public final class JsonEventScheduler {
         public final boolean enabled, contact, recon;
         public final List<TestStep> steps;
 
+        public boolean observesCampaign() {
+            return "WAR_FRONT".equals(trigger) || "PLAYER_INCIDENT".equals(trigger);
+        }
+
         TestScenario(EventTemplate template) {
             id = template.id;
             revision = template.revision;
