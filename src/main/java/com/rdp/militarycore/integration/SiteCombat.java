@@ -5,6 +5,7 @@ import com.rdp.militarycore.config.V3Profile;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.faction.FactionRelation;
 import com.rdp.militarycore.faction.MissionEligibility.Conflict;
+import com.rdp.militarycore.projectile.CoreGuidedProjectile;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
@@ -72,6 +73,20 @@ final class SiteCombat {
                 && position.getZ() <= site.bounds.max.getZ() + radius
                 && position.getY() >= site.bounds.min.getY() - radius
                 && position.getY() <= site.bounds.max.getY() + radius;
+    }
+
+    /** Applies live site hostility to the loaded owner of a core projectile. */
+    static boolean hostileProjectile(String defender, CoreGuidedProjectile projectile) {
+        FactionCore core = FactionCore.INSTANCE;
+        Entity source = projectile.getLaunchOwner();
+        if (core == null || source == null || defender == null || !defender.matches("rdp:[a-z][a-z0-9_]{0,47}")) return false;
+        if (source instanceof EntityPlayer) {
+            SimulationRuntime runtime = core.getSimulation();
+            return runtime != null && runtime.isLoaded() && runtime.belongsToServer(source.world)
+                    && hostile(core, runtime.data(), defender, source);
+        }
+        String faction = projectile.getOwnerFactionId();
+        return faction != null && core.areHostile(defender, faction);
     }
 
     static boolean hostile(FactionCore core, SimulationData data, String owner, Entity target) {

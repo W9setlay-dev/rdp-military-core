@@ -1,6 +1,8 @@
 package com.rdp.militarycore.network;
 
+import com.rdp.militarycore.integration.HbmMissileDefense;
 import com.rdp.militarycore.integration.WarTechProvider;
+import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
@@ -49,6 +51,11 @@ public final class FactionAirDefenseNetwork {
     }
 
     private FactionAirDefenseNetwork() {}
+
+    /** Resolves static ABM readiness from the same loaded site and pad data used by interception. */
+    public static List<HbmMissileDefense.PadReadiness> readStaticPads(WorldServer world, SimulationData.Site site) {
+        return HbmMissileDefense.readPads(world, site);
+    }
 
     /** Resolves native telemetry from the loaded entity table without requesting chunks. */
     public static List<Node> read(WorldServer world, FactionNetworkRegistry registry, Predicate<String> includeFaction) {

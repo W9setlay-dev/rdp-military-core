@@ -167,6 +167,32 @@ and `build/release-evidence/contained-artillery-cold-d0f343be/`. These
 checks cover stationary deployment only. Native firing and other provider
 containment still need coverage before S8.
 
+### Projectile tracking and static ABM readiness
+
+The pinned WarTech dev148 tracker now recognizes an attributed
+`CoreGuidedProjectile`. WarTech resolves its launch faction and uses
+the same hostility policy as registered sites. Managed guidance
+publishes an engagement receipt after authority resolves the UUID and a
+destruction receipt after the native terminal callback.
+`javap -p -c -s` confirmed
+`MissileTrackingService.getTargetTier(Entity)I`,
+`NetworkTeamHelper.getEntityTeam(Entity)String`,
+`NetworkTeamHelper.isFriendly(String, Entity)Z`, and
+`VlsInterceptorGuidance.successfulIntercept(World, EntityWarTechMissile, Entity)V`.
+The copied-server probe demonstrated native classification and correctly
+excluded friendly and unattributed controls. Player launch and unassisted
+interception remain open. See
+`build/release-evidence/core-projectile-runtime-b2e5dd2c/startup.log`.
+
+`FactionAirDefenseNetwork.readStaticPads` exposes loaded native ABM
+round count and readiness using the existing pad, radar, and site gates.
+Disassembly of the pinned HBM archive confirmed
+`TileEntityLaunchPadBase.canLaunch()Z`,
+`TileEntityMachineBase.inventory:ItemStackHandler` and the radar fields
+`scanMissiles:Z`, `jammed:Z`, `power:J`, and `consumption:I`.
+The static view reports loaded pads carrying ABM rounds. Empty pad
+identity and live ammunition transitions still need provider coverage.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors

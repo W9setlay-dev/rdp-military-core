@@ -1,5 +1,9 @@
 package com.rdp.militarycore.integration;
 
+import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.events.ProjectileInterceptionEvent;
+import com.rdp.militarycore.projectile.CoreGuidedProjectile;
+import com.rdp.militarycore.simulation.EventExecution;
 import com.wartec.wartecmod.port.entity.EntityWarTechMissile;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.wartec.wartecmod.port.network.MissileTrackingService;
@@ -7,14 +11,24 @@ import net.minecraft.entity.Entity;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.UUID;
 
 /** Persists the site and target authorized by a faction defense launch. */
 public final class WarTechDefenseFlight {
     private static final String ENGAGEMENT = "RdpWarTechDefense";
+    private static final String ENGAGEMENT_REPORTED = "EngagementReported";
+    private static final String DESTRUCTION_REPORTED = "DestructionReported";
+    private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-wartec-defense");
 
     private WarTechDefenseFlight() {}
+
+    /** Applies faction hostility to a core projectile before the provider selects or guides a shot. */
+    public static boolean hostileProjectile(String defender, CoreGuidedProjectile projectile) {
+        return SiteCombat.hostileProjectile(defender, projectile);
+    }
 
     public static void bindBlock(TileEntity launcher, EntityWarTechMissile missile, Entity target) {
         if (!(launcher.getWorld() instanceof WorldServer) || !WarTechProvider.verified()) return;
@@ -55,7 +69,35 @@ public final class WarTechDefenseFlight {
                 null, target -> sites.permitsDefenseFlight(world, site, faction, target));
         if (resolution.decision != InterceptionAuthority.Decision.INTERCEPT) return false;
         if (trackedId != resolution.target.getEntityId()) missile.setTrackedEntity(resolution.target);
+        if (resolution.target instanceof CoreGuidedProjectile && !engagement.getBoolean(ENGAGEMENT_REPORTED)) {
+            engagement.setBoolean(ENGAGEMENT_REPORTED, true);
+            publish(missile, resolution.target, faction, ProjectileInterceptionEvent.Outcome.ENGAGED);
+        }
         return true;
+    }
+
+    /** Records native destruction of the authorized core projectile after the terminal callback. */
+    public static void recordCoreDestruction(EntityWarTechMissile missile, Entity target) {
+        if (!(target instanceof CoreGuidedProjectile) || !(missile.world instanceof WorldServer)
+                || target.world != missile.world || !target.isDead || !missile.isDead) return;
+        NBTTagCompound engagement = missile.getEntityData().getCompoundTag(ENGAGEMENT);
+        if (!engagement.getBoolean(ENGAGEMENT_REPORTED) || engagement.getBoolean(DESTRUCTION_REPORTED)
+                || !target.getUniqueID().equals(engagement.getUniqueId("Target"))) return;
+        engagement.setBoolean(DESTRUCTION_REPORTED, true);
+        publish(missile, target, engagement.getString("Faction"), ProjectileInterceptionEvent.Outcome.DESTROYED);
+    }
+
+    private static void publish(Entity interceptor, Entity target, String faction, ProjectileInterceptionEvent.Outcome outcome) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (core == null) return;
+        core.getEventBus().postObservation(new ProjectileInterceptionEvent(outcome, "wartech", faction,
+                interceptor.dimension, interceptor.getUniqueID(), target.getUniqueID(), executionId(interceptor),
+                executionId(target)), failure -> LOGGER.warn("WarTech interception observer failed for {}", target.getUniqueID(), failure));
+    }
+
+    private static UUID executionId(Entity entity) {
+        return entity.getEntityData().hasUniqueId(EventExecution.NATIVE_TAG)
+                ? entity.getEntityData().getUniqueId(EventExecution.NATIVE_TAG) : null;
     }
 
     public static void abort(EntityWarTechMissile missile) {

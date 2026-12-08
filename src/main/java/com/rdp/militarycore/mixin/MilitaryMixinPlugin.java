@@ -94,6 +94,18 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             return hasNativeMethod(targetClassName, "tick",
                     "(Lcom/wartec/wartecmod/port/entity/EntityWarTechMissile;I)V");
         }
+        if (mixinClassName.endsWith(".MixinWarTechCoreProjectile")
+                || mixinClassName.endsWith(".MixinWarTechCoreProjectileTeam")) {
+            String entity = "(Lnet/minecraft/entity/Entity;)";
+            return ProviderArchive.matches(ProviderArchive.sourceOf("wartecmod"),
+                    com.rdp.militarycore.integration.WarTechProvider.GARRISON_SHA256)
+                    && hasNativeMethod("com.wartec.wartecmod.port.network.MissileTrackingService",
+                            "getTargetTier", entity + "I")
+                    && hasNativeMethod("com.wartec.wartecmod.port.integration.NetworkTeamHelper",
+                            "getEntityTeam", entity + "Ljava/lang/String;")
+                    && hasNativeMethod("com.wartec.wartecmod.port.integration.NetworkTeamHelper",
+                            "isFriendly", "(Ljava/lang/String;Lnet/minecraft/entity/Entity;)Z");
+        }
         if (mixinClassName.endsWith(".MixinWarTechSiteRepair")) {
             return hasNativeMethod(targetClassName, "tryRepairDefense",
                     "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/item/ItemStack;)Z");

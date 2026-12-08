@@ -8,6 +8,7 @@ import com.rdp.militarycore.event.MinecraftEventSpawner;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
+import com.rdp.militarycore.projectile.CoreGuidedProjectile;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
@@ -564,6 +565,7 @@ final class SiteOperations {
     boolean hostile(String owner, Entity target) {
         FactionCore core = FactionCore.INSTANCE;
         if (core == null) return false;
+        if (target instanceof CoreGuidedProjectile) return SiteCombat.hostileProjectile(owner, (CoreGuidedProjectile) target);
         Entity controller = target.getControllingPassenger();
         if (controller == null && net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) {
             controller = McHeliVehicleProvider.combatController(target);

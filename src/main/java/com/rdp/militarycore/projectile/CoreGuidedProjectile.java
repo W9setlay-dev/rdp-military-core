@@ -31,6 +31,16 @@ public final class CoreGuidedProjectile extends EntityThrowable {
         setSize(0.35F, 0.35F);
     }
 
+    /** Returns the server-assigned faction carried by the projectile after reload. */
+    public String getOwnerFactionId() {
+        return ownerFactionId;
+    }
+
+    /** Resolves the launch owner in the current world so defense can apply live player-conflict rules. */
+    public Entity getLaunchOwner() {
+        return resolveOwner();
+    }
+
     public CoreGuidedProjectile(World world, EntityLivingBase thrower, Entity target,
                                 String ownerFactionId) {
         super(world, thrower);

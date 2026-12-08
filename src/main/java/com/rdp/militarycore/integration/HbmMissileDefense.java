@@ -18,6 +18,10 @@ import net.minecraftforge.event.world.ExplosionEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -46,6 +50,46 @@ public final class HbmMissileDefense {
 
     public static boolean verified() {
         return Archive.VERIFIED;
+    }
+
+    /** Native ammo and launch readiness for a loaded HBM pad in a registered faction site. */
+    public static final class PadReadiness {
+        public final UUID site;
+        public final String faction;
+        public final BlockPos position;
+        public final int loadedRounds;
+        public final boolean ready;
+
+        private PadReadiness(SimulationData.Site site, BlockPos position, int loadedRounds, boolean ready) {
+            this.site = site.id;
+            this.faction = site.owner;
+            this.position = position.toImmutable();
+            this.loadedRounds = loadedRounds;
+            this.ready = ready;
+        }
+    }
+
+    /** Reads currently loaded ABM pads and applies the same site and radar checks as native launch. */
+    public static List<PadReadiness> readPads(WorldServer world, SimulationData.Site site) {
+        RegisteredSites sites = sites();
+        if (!verified() || Archive.PAD == null || sites == null || world == null || site == null
+                || site.bounds.dimension != world.provider.getDimension()
+                || !RegisteredSites.loaded(world, site.bounds)) return Collections.emptyList();
+        boolean siteReady = sites.permitsNativeMissileDefense(world, site) && hold(world, site) == null;
+        List<PadReadiness> rows = new ArrayList<>();
+        for (TileEntity tile : world.loadedTileEntityList) {
+            if (tile.isInvalid() || !site.bounds.contains(tile.getPos()) || !Archive.PAD.isInstance(tile)) continue;
+            try {
+                net.minecraft.item.ItemStack stack = loadedRound(tile);
+                if (!ROUND.equals(stack.getItem().getRegistryName())) continue;
+                boolean ready = siteReady && Boolean.TRUE.equals(Archive.PAD.getMethod("canLaunch").invoke(tile));
+                rows.add(new PadReadiness(site, tile.getPos(), stack.getCount(), ready));
+            } catch (ReflectiveOperationException unavailable) {
+                LOGGER.debug("Native ABM pad readiness unavailable at {}", tile.getPos(), unavailable);
+            }
+        }
+        rows.sort(Comparator.comparing(row -> row.position));
+        return Collections.unmodifiableList(rows);
     }
 
     static String hold(WorldServer world, SimulationData.Site site) {

@@ -27,6 +27,8 @@
     "MixinWarTechSiteDefense",
     "MixinWarTechBlockDefense",
     "MixinWarTechDefenseFlight",
+    "MixinWarTechCoreProjectile",
+    "MixinWarTechCoreProjectileTeam",
     "MixinWarTechSiteRepair",
     "MixinWarTechSiteStrikeImpact",
     "MixinWarTechFactionImpactBlocks",
