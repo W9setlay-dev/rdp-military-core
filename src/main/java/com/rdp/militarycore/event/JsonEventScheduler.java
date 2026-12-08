@@ -169,6 +169,7 @@ public final class JsonEventScheduler {
 
         Map<String, ScheduledEventDefinition> loaded = new LinkedHashMap<>();
         Map<String, String> actionRevisions = new LinkedHashMap<>();
+        Map<String, String> deploymentStages = new HashMap<>();
         Map<String, JsonObject> linkedRoots = new LinkedHashMap<>();
         Map<String, Integer> transportCapacities = new HashMap<>();
         for (File file : files) {
@@ -191,6 +192,8 @@ public final class JsonEventScheduler {
                     throw new IllegalArgumentException("Duplicate event id: " + definition.getId());
                 }
                 actionRevisions.put(definition.getId(), EventTemplate.fingerprint(root.toString()));
+                String stage = optionalString(root, "containedGameStage");
+                if (stage != null) deploymentStages.put(definition.getId(), stage);
             } catch (JsonParseException | IllegalArgumentException exception) {
                 throw new IOException("Invalid event definition " + file.getName() + ": "
                         + exception.getMessage(), exception);
@@ -222,7 +225,7 @@ public final class JsonEventScheduler {
         Map<String, EventTemplate> deployments = new LinkedHashMap<>();
         loaded.forEach((id, action) -> {
             if (action.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
-                deployments.put(id, EventTemplate.containedArtillery(action, actionRevisions.get(id)));
+                deployments.put(id, EventTemplate.containedArtillery(action, actionRevisions.get(id), deploymentStages.get(id)));
             }
         });
         return new Configuration(loaded, templates, deployments);
@@ -337,12 +340,12 @@ public final class JsonEventScheduler {
     public UUID offerContainedArtillery(String definition, UUID run, WorldServer world,
                                         EntityPlayerMP operator,
                                         EventExecution.Containment containment, BlockPos target,
-                                        boolean bypassReputation, BooleanSupplier permits) {
+                                        boolean bypassProgression, BooleanSupplier permits) {
         if (!started || world == null || !Objects.requireNonNull(world.getMinecraftServer()).isCallingFromMinecraftThread()) return null;
         Objects.requireNonNull(containment, "containment");
         return linkedEvents.offerContainedArtillery(definition, Objects.requireNonNull(run, "run"), world,
                 new ContainedArtillery.Authority(Objects.requireNonNull(operator, "operator"), containment.zone,
-                        bypassReputation, Objects.requireNonNull(permits, "permits")), containment,
+                        bypassProgression, Objects.requireNonNull(permits, "permits")), containment,
                 Objects.requireNonNull(target, "target"));
     }
 
@@ -1028,7 +1031,7 @@ public final class JsonEventScheduler {
         requireOnlyKeys(object, "schemaVersion", "id", "enabled", "triggerPhase", "dimension",
                 "delayTicks", "durationTicks", "spawnType", "spawnOrigin", "faction",
                 "module", "variant", "target", "networkNodes", "networkLinks",
-                "escalationTrigger", "spawnOriginMode");
+                "escalationTrigger", "spawnOriginMode", "containedGameStage");
         if (requiredInt(object, "schemaVersion") != 1) {
             throw new IllegalArgumentException("schemaVersion must be 1.");
         }
@@ -1040,6 +1043,11 @@ public final class JsonEventScheduler {
         int duration = boundedInt(object, "durationTicks", 0, MAX_DURATION_TICKS);
         EventSpawnType spawnType = enumValue(EventSpawnType.class,
                 requiredString(object, "spawnType"), "spawnType");
+        String containedStage = optionalString(object, "containedGameStage");
+        if (containedStage != null && (spawnType != EventSpawnType.WARTECH_ARTILLERY
+                || !containedStage.matches("[a-z0-9_./:-]{1,64}"))) {
+            throw new IllegalArgumentException("Invalid containedGameStage for " + spawnType);
+        }
         Vec3d origin = parseVector(requiredObject(object, "spawnOrigin"));
         String faction = FactionIds.requireValid(
                 requireResourceLocation(requiredString(object, "faction"), "faction"));

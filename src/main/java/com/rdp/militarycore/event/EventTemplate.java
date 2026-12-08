@@ -56,14 +56,14 @@ final class EventTemplate {
         return steps.values().iterator().next();
     }
 
-    static EventTemplate containedArtillery(ScheduledEventDefinition action, String revision) {
+    static EventTemplate containedArtillery(ScheduledEventDefinition action, String revision, String gameStage) {
         Step step = new Step("deploy", action, 0, false, false, null, 0, null, 1, null, null, null);
         ScheduledEventDefinition.EscalationTrigger gate = action.getEscalationTrigger();
         Integer maximumReputation = gate != null
                 && gate.getMode() == ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_PLAYER_INCIDENT
                 ? gate.getMinimumReputation() : null;
         return new EventTemplate(action.getId(), revision, action.isEnabled(), action.getFactionId(),
-                action.getDimension(), Trigger.CONTAINED, null, action.getDelayTicks() + 200, maximumReputation, 0,
+                action.getDimension(), Trigger.CONTAINED, gameStage, action.getDelayTicks() + 200, maximumReputation, 0,
                 Collections.singletonMap(step.id, step));
     }
 

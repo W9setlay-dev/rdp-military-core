@@ -3,6 +3,7 @@ package com.rdp.militarycore.event;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.events.EventExecutionChangedEvent;
 import com.rdp.militarycore.event.JsonEventScheduler.Cancellation;
+import com.rdp.militarycore.integration.GameStagesBridge;
 import com.rdp.militarycore.integration.HbmMissileDefense;
 import com.rdp.militarycore.integration.McHeliGround;
 import com.rdp.militarycore.integration.McHeliTransport;
@@ -125,7 +126,7 @@ final class LinkedEventRunner {
                 || !authority.operator.getUniqueID().equals(containment.operator) || !containment.bounds.contains(target)
                 || contained.values().stream().anyMatch(active -> active.operator == authority.operator
                         || containment.zone.equals(active.zone))
-                || !authority.permits(world, containment.bounds) || !eligibleStanding(runtime, template, authority)) return null;
+                || !authority.permits(world, containment.bounds) || !eligibleProgression(runtime, template, authority)) return null;
         long now = now(world);
         EventExecution event = new EventExecution(run, id, template.revision, template.faction, target, now,
                 now + template.timeoutTicks, now + template.first().action.getDelayTicks(), template.first().id, containment);
@@ -134,11 +135,13 @@ final class LinkedEventRunner {
         return event.id;
     }
 
-    private static boolean eligibleStanding(SimulationRuntime runtime, EventTemplate template,
-                                             ContainedArtillery.Authority authority) {
-        return template.maximumReputation == null || authority.bypassReputation
+    private static boolean eligibleProgression(SimulationRuntime runtime, EventTemplate template,
+                                                 ContainedArtillery.Authority authority) {
+        if (authority.bypassProgression) return true;
+        return (template.maximumReputation == null
                 || runtime.data().getStanding(authority.operator.getUniqueID(), template.faction).reputation
-                        <= template.maximumReputation;
+                        <= template.maximumReputation)
+                && (template.value == null || GameStagesBridge.hasStage(authority.operator, template.value));
     }
 
     private EventTemplate template(EventExecution event) {
@@ -902,7 +905,7 @@ final class LinkedEventRunner {
         if (event.containment != null) {
             ContainedArtillery.Authority authority = contained.get(event.id);
             return assigned != null && authority != null && authority.permits(world, event.containment.bounds)
-                    && eligibleStanding(runtime, assigned, authority);
+                    && eligibleProgression(runtime, assigned, authority);
         }
         if (assigned != null && assigned.trigger == EventTemplate.Trigger.WAR_FRONT
                 && !runtime.war().authorizes(event.template, event.source, event.originSite, event.contactEntity, world)) {

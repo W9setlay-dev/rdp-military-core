@@ -192,6 +192,26 @@ public class JsonEventSchedulerTest {
     }
 
     @Test
+    public void acceptsGameStageOnlyForContainedArtilleryDeployments() throws IOException {
+        File directory = temporaryFolder.newFolder("contained-stage");
+        String stage = ",\"containedGameStage\":\"rdp:deployment_training\"";
+        write(directory, "artillery.json",
+                validEvent("artillery", ",\"spawnType\":\"WARTECH_ARTILLERY\",\"module\":\"GREG\"" + stage)
+                        .replace("\"durationTicks\":0,", "\"durationTicks\":600,")
+                        .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
+        JsonEventScheduler scheduler = new JsonEventScheduler(directory);
+        assertEquals(Collections.singletonList("artillery"), scheduler.load());
+        assertTrue(scheduler.getScheduledEventIds().isEmpty());
+        write(directory, "hbm.json", validEvent("hbm", stage));
+        try {
+            scheduler.readConfiguration();
+            fail("Expected a GameStage on an unsupported deployment to be rejected");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("Invalid containedGameStage"));
+        }
+    }
+
+    @Test
     public void playerIncidentSelectsOnlyTheStrongestEligibleEscalationTier() {
         List<ScheduledEventDefinition> definitions = Arrays.asList(
                 playerIncidentDefinition("early", -20, true, 0),

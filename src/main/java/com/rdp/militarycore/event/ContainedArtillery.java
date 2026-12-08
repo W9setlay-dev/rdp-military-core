@@ -66,14 +66,14 @@ public final class ContainedArtillery {
         final EntityPlayerMP operator;
         final int dimension;
         final UUID zone;
-        final boolean bypassReputation;
+        final boolean bypassProgression;
         private final BooleanSupplier permits;
 
-        Authority(EntityPlayerMP operator, UUID zone, boolean bypassReputation, BooleanSupplier permits) {
+        Authority(EntityPlayerMP operator, UUID zone, boolean bypassProgression, BooleanSupplier permits) {
             this.operator = operator;
             this.dimension = operator.dimension;
             this.zone = zone;
-            this.bypassReputation = bypassReputation;
+            this.bypassProgression = bypassProgression;
             this.permits = permits;
         }
 

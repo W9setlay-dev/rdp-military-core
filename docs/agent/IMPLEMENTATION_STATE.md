@@ -203,6 +203,13 @@ checks every chunk claim even when the point owner lookup is ambiguous.
 The claim persistence and checkpoint tests cover the allowed-owner
 exception, inclusive bounds, and isolation across dimensions.
 
+Contained artillery definitions may require a `containedGameStage`.
+The scheduler checks it at submission and immediately before dispatch.
+The optional per-submission override skips reputation and this
+GameStage check. It never grants a stage or applies to ordinary events.
+`javap -p -s` verified `GameStageHelper.hasStage(EntityPlayer, String)Z`
+in GameStages 2.0.123. Dispatch uses the existing GameStages bridge.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors
