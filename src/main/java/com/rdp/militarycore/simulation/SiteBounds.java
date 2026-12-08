@@ -31,7 +31,8 @@ public final class SiteBounds {
                 && position.getZ() >= min.getZ() && position.getZ() <= max.getZ();
     }
 
-    boolean overlaps(SiteBounds other) {
+    /** Tests whether two inclusive footprints intersect in the same dimension. */
+    public boolean overlaps(SiteBounds other) {
         return dimension == other.dimension
                 && min.getX() <= other.max.getX() && max.getX() >= other.min.getX()
                 && min.getY() <= other.max.getY() && max.getY() >= other.min.getY()

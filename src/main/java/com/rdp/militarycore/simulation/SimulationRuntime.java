@@ -5,6 +5,7 @@ import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.ai.squad.SquadRecord;
 import com.rdp.militarycore.ai.actor.ActorLoss;
 import com.rdp.militarycore.claims.SiteAction;
+import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.ai.actor.ActorTaskArbiter;
 import com.rdp.militarycore.ai.actor.FactionActorRecord;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
@@ -321,6 +322,17 @@ public final class SimulationRuntime {
     public String territoryOwner(WorldServer world, BlockPos position) {
         requireServerThread();
         return TerritoryRegistry.get(world).ownerAt(world, position);
+    }
+
+    /** Checks registered sites and both claim registries against a single allowed faction in loaded data. */
+    public boolean permitsClaimFootprint(WorldServer world, SiteBounds bounds, String allowedOwner) {
+        requireServerThread();
+        if (!belongsToServer(world) || data == null || data.getReadError() != null || data.requiresMigration()
+                || bounds.dimension != world.provider.getDimension()) return false;
+        return !ClaimRegistry.get(world).intersectsForeignClaim(bounds, allowedOwner)
+                && !TerritoryRegistry.get(world).intersectsForeignClaim(bounds, allowedOwner)
+                && data.getSites().stream().noneMatch(site -> site.bounds.overlaps(bounds)
+                        && !Objects.equals(allowedOwner, site.owner));
     }
 
     public boolean isLoaded() {

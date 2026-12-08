@@ -1,11 +1,14 @@
 package com.rdp.militarycore.claims;
 
+import com.rdp.militarycore.simulation.SiteBounds;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
 import org.junit.Test;
 import java.util.UUID;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class ClaimRegistryPersistenceTest {
     @Test
@@ -34,6 +37,11 @@ public class ClaimRegistryPersistenceTest {
         assertEquals(0, loaded.countBlockClaims(2, "rdp:blue"));
         assertEquals(1, loaded.countEntityClaims(-1, "rdp:blue"));
         assertEquals(0, loaded.countEntityClaims(2, "rdp:blue"));
+        SiteBounds footprint = new SiteBounds(-1, position.down(), position);
+        assertTrue(loaded.intersects(footprint));
+        assertTrue(loaded.intersectsForeignClaim(footprint, "rdp:red"));
+        assertFalse(loaded.intersectsForeignClaim(footprint, "rdp:blue"));
+        assertFalse(loaded.intersects(new SiteBounds(0, position.down(), position)));
     }
 
     @Test(expected = IllegalArgumentException.class)

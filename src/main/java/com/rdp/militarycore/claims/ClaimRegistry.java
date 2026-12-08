@@ -66,12 +66,13 @@ public final class ClaimRegistry extends WorldSavedData {
     }
 
     public boolean intersects(SiteBounds bounds) {
-        for (BlockClaimKey key : blockClaims.keySet()) {
-            if (key.dimension == bounds.dimension && bounds.contains(key.position)) {
-                return true;
-            }
-        }
-        return false;
+        return intersectsForeignClaim(bounds, null);
+    }
+
+    /** Detects a block claim in the area whose faction differs from the explicitly allowed owner. */
+    public boolean intersectsForeignClaim(SiteBounds bounds, String allowedOwner) {
+        return blockClaims.entrySet().stream().anyMatch(claim -> claim.getKey().dimension == bounds.dimension
+                && bounds.contains(claim.getKey().position) && !Objects.equals(allowedOwner, claim.getValue()));
     }
 
     public int countBlockClaims(int dimension, String factionId) {

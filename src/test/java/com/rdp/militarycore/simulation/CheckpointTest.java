@@ -96,6 +96,11 @@ public class CheckpointTest {
         TerritoryRegistry restoredTerritory = new TerritoryRegistry(TerritoryRegistry.DATA_NAME);
         restoredTerritory.readFromNBT(territorySnapshot);
         assertEquals(CHALLENGE, restoredTerritory.ownerAt(0, captured.objective));
+        BlockPos high = new BlockPos(-1, 200, -1);
+        SiteBounds footprint = new SiteBounds(0, high, high);
+        assertTrue(restoredTerritory.intersectsForeignClaim(footprint, DEFENSE));
+        assertFalse(restoredTerritory.intersectsForeignClaim(footprint, CHALLENGE));
+        assertFalse(restoredTerritory.intersectsForeignClaim(new SiteBounds(2, high, high), null));
 
         NBTTagList legacyRows = new NBTTagList();
         NBTTagList currentRows = territorySnapshot.getTagList("ChunkClaims", 10);

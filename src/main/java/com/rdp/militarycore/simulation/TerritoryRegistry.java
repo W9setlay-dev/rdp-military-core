@@ -71,6 +71,17 @@ public final class TerritoryRegistry extends WorldSavedData {
         return owner;
     }
 
+    boolean intersectsForeignClaim(SiteBounds bounds, String allowedOwner) {
+        for (int x = bounds.min.getX() >> 4; x <= bounds.max.getX() >> 4; x++) {
+            for (int z = bounds.min.getZ() >> 4; z <= bounds.max.getZ() >> 4; z++) {
+                Map<UUID, TerritoryClaim> claimsAtChunk = chunkClaims.get(new ChunkKey(bounds.dimension, x, z));
+                if (claimsAtChunk != null && claimsAtChunk.values().stream()
+                        .anyMatch(claim -> !Objects.equals(allowedOwner, claim.owner))) return true;
+            }
+        }
+        return false;
+    }
+
     CaptureResult recordCapture(WorldServer world, SimulationData data, CheckpointRecord checkpoint) {
         requireBoundWorld(world);
         return recordCapture(world.provider.getDimension(), data, checkpoint);

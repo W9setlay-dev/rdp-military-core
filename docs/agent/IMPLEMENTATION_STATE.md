@@ -193,6 +193,16 @@ Disassembly of the pinned HBM archive confirmed
 The static view reports loaded pads carrying ABM rounds. Empty pad
 identity and live ammunition transitions still need provider coverage.
 
+### Claim validation for a bounded footprint
+
+`SimulationRuntime.permitsClaimFootprint` checks the entire area against
+saved block claims, chunk territory, and registered site bounds. A caller
+can supply an authorized owner faction or require unclaimed land.
+The check uses current server data in the requested dimension and
+checks every chunk claim even when the point owner lookup is ambiguous.
+The claim persistence and checkpoint tests cover the allowed-owner
+exception, inclusive bounds, and isolation across dimensions.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors
