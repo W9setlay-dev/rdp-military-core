@@ -129,12 +129,21 @@ scheduler. Normal events still use their configured origin.
 `EntityWarTechBase.setVisual(String, int)`, and
 `EntityWarTechBase.setOwnerTeam(String)`.
 
-The remaining baseline gate includes a production per-run sandbox
-context and progression handling, transaction and flight containment,
-active cleanup for other native providers, and the missing crewed and
-linked-group acceptance paths. Dynamic faction ownership and native
-site registration also need an atomic production setup path. These
-are prerequisites for S8.
+The baseline gate remains open while the production contracts below are
+incomplete. The stationary deployment proof covers one adapter. It does
+not establish flight containment or permission to mutate a live save.
+
+| Coverage area | Remaining contract or evidence |
+| --- | --- |
+| Native HBM pad launch and ABM | Journal the launcher's inventory, fuel, energy and provider state before either pad launches. Attribute both vehicles at creation and prove the complete flight and recovery in one loaded footprint. The native GUIDANCE and destruction hooks are present. |
+| WarTech crewed artillery and air defence | Verify native crew assignment, consumption of the authorized engagement order, fire or launch acknowledgement, and cleanup of native crew assignments, ammunition and descendant ordnance. |
+| Aviation | Prove bounded native flight and impact, including aborted flight and saved launch effects. A native survey recall alone does not cover armed variants. |
+| McHeliCE armor, IFV and linked frontline | Expose the requested combined group and native waypoint receipts. Add the logistics handoff, group leader promotion, and propagation of a frontline change. |
+| Site defence and comms delivery | Exercise the nearest-defender order and correlated physical delivery through production, with isolated actor lifetime, inventory and stock accounting. |
+| Escalation and war declarations | Observe the real rank selection and durable war transition in a scope that can recover the affected standing, escalation and downstream orders. |
+| Dynamic faction and site setup | Atomically bind faction identity, ownership, claims, and detected structures through production registries. |
+| Player projectile interception | Demonstrate live player-origin hostility, unassisted defensive launch and both receipts from the same engagement. |
+| Existing-save verification | Run S8–S12 and the full multiplayer matrix after the production gate. Record the approved save and backup before any mutation. |
 
 ### Contained WarTech artillery deployment
 
