@@ -1189,10 +1189,31 @@ public final class RegisteredSites {
                             && permitsTroopTarget(defender, candidate) && defender.canEntityBeSeen(candidate))
                     .stream().min(Comparator.<EntityLivingBase>comparingDouble(defender::getDistanceSq)
                             .thenComparing(EntityLivingBase::getUniqueID)).orElse(null);
-            if (threat != null && StructureDefenseController.engage(defender, threat, asset)) {
-                threats.put(asset.siteId, now + 100);
+            if (threat != null) {
+                EntityLiving nearest = nearestLocalDefender(world, queue, asset.siteId, threat);
+                if (nearest != null && StructureDefenseController.engage(nearest, threat, runtime.activeAsset(nearest))) {
+                    threats.put(asset.siteId, now + 100);
+                }
             }
         }
+    }
+
+    private EntityLiving nearestLocalDefender(WorldServer world, Map<UUID, EntityLiving> tracked,
+                                              UUID site, EntityLivingBase threat) {
+        return world.getEntitiesWithinAABB(EntityLiving.class, threat.getEntityBoundingBox().grow(16D, 8D, 16D),
+                defender -> defender != threat && tracked.containsKey(defender.getUniqueID())
+                        && defender.isEntityAlive() && defender.getAttackTarget() == null
+                        && !NativeActorProviders.hasCallOfTheHive(defender)
+                        && defender.getEntityBoundingBox().grow(16D, 8D, 16D).intersects(threat.getEntityBoundingBox())
+                        && isLocalDefenderAt(defender, site) && permitsTroopTarget(defender, threat)
+                        && defender.canEntityBeSeen(threat))
+                .stream().min(Comparator.<EntityLiving>comparingDouble(threat::getDistanceSq)
+                        .thenComparing(EntityLiving::getUniqueID)).orElse(null);
+    }
+
+    private boolean isLocalDefenderAt(EntityLiving defender, UUID site) {
+        SimulationData.Asset asset = runtime.activeAsset(defender);
+        return asset != null && site.equals(asset.siteId) && localCombatRole(asset);
     }
 
     private void observeNearbyWarContacts(WorldServer world, EntityLiving defender, SimulationData.Asset asset, long now) {

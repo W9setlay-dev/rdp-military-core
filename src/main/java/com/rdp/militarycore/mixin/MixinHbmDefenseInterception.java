@@ -51,12 +51,26 @@ public abstract class MixinHbmDefenseInterception {
         HbmMissileDefense.recordLethalDamage((Entity) (Object) this, target, previous, target.health);
     }
 
+    @WrapOperation(method = "aimAtTarget", at = @At(value = "INVOKE", target =
+            "Lcom/hbm/explosion/ExplosionLarge;explode(Lnet/minecraft/world/World;Lnet/minecraft/entity/Entity;DDDFZZZ)V"))
+    private void rdp$scopeGuidanceExplosion(World world, Entity thrower, double x, double y, double z,
+                                            float strength, boolean cloud, boolean rubble, boolean shrapnel,
+                                            Operation<Void> original) {
+        if (!HbmMissileDefense.suppressLinkedInterceptorEffects((Entity) (Object) this, tracking)) {
+            original.call(world, thrower, x, y, z, strength, cloud, rubble, shrapnel);
+        }
+    }
+
     @WrapOperation(method = {"func_70071_h_", "onImpact"}, at = @At(value = "INVOKE", target =
             "Lcom/hbm/explosion/ExplosionLarge;explode(Lnet/minecraft/world/World;Lnet/minecraft/entity/Entity;DDDFZZZ)V"))
     private void rdp$identifyInterceptExplosion(World world, Entity thrower, double x, double y, double z,
                                                 float strength, boolean cloud, boolean rubble, boolean shrapnel,
                                                 Operation<Void> original) {
         Entity interceptor = (Entity) (Object) this;
+        if (HbmMissileDefense.suppressLinkedInterceptorEffects(interceptor, tracking)) {
+            HbmMissileDefense.observeInterception(interceptor, tracking);
+            return;
+        }
         Entity previous = HbmMissileDefense.beginExplosion(interceptor);
         try {
             HbmMissileDefense.observeInterception(interceptor, tracking);

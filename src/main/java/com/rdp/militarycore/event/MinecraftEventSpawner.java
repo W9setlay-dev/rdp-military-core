@@ -45,7 +45,7 @@ public final class MinecraftEventSpawner {
         }
         switch (event.getSpawnType()) {
             case WARTECH_ARTILLERY:
-                return spawnWarTechArtillery(world, event);
+                return spawnWarTechArtillery(world, event, event.getSpawnOrigin());
             case WARTECH_MLRS_DEPLOYMENT:
                 return spawnWarTechMlrs(world, event, target);
             case WARTECH_CRUISE_MISSILE:
@@ -70,6 +70,12 @@ public final class MinecraftEventSpawner {
     public List<Entity> spawn(WorldServer world, ScheduledEventDefinition event,
                               TargetSelector.Target target, Vec3d spawnOrigin)
             throws EventSpawnException {
+        if (world == null || world.isRemote) {
+            throw new IllegalArgumentException("Event entities must be spawned on a server world.");
+        }
+        if (event.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
+            return spawnWarTechArtillery(world, event, spawnOrigin);
+        }
         if (linked && event.getSpawnType() == EventSpawnType.WARTECH_UAV) {
             return spawnWarTechRecon(world, event, target, spawnOrigin, 1);
         }
@@ -78,9 +84,6 @@ public final class MinecraftEventSpawner {
             return spawnWarTechMultiDrone(world, event, target, spawnOrigin);
         }
         if (event.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK) {
-            if (world == null || world.isRemote) {
-                throw new IllegalArgumentException("Event entities must be spawned on a server world.");
-            }
             return spawnWarTechNetwork(world, event, spawnOrigin);
         }
         return spawn(world, event, target);
@@ -117,8 +120,7 @@ public final class MinecraftEventSpawner {
         return missile;
     }
 
-    private List<Entity> spawnWarTechArtillery(WorldServer world,
-                                                ScheduledEventDefinition event)
+    private List<Entity> spawnWarTechArtillery(WorldServer world, ScheduledEventDefinition event, Vec3d origin)
             throws EventSpawnException {
         Entity artillery = createWarTechEntity(
                 "com.wartec.wartecmod.port.entity.LegacyEntityTypes$MobileArtillery", world);
@@ -127,7 +129,7 @@ public final class MinecraftEventSpawner {
         invokeRequired(artillery, "setVisual",
                 new Class<?>[]{String.class, int.class},
                 new Object[]{"mobileartillery", "GREG".equals(event.getModule()) ? 1 : 2});
-        setPosition(artillery, event.getSpawnOrigin());
+        setPosition(artillery, origin);
         setOwnerTeam(artillery, event.getFactionId());
         return spawnEntities(world, artillery);
     }

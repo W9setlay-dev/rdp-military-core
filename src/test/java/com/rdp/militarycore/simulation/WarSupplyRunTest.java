@@ -38,13 +38,17 @@ public class WarSupplyRunTest {
     }
 
     @Test public void aDeliveryCreditsExactlyOnceAfterRestartAndRequiresTheEnrolledCourierAtTheDrop() throws IOException {
-        assertTrue(data.reserveWarSupply(run(LINK, destination, courier, DROP), 0));
+        UUID contact = UUID.randomUUID();
+        WarSupplyRun request = new WarSupplyRun(LINK, RDUC, CHAOS, depot, destination, courier, null, null,
+                PICKUP, DROP, 4, 30, 40, 140, contact);
+        assertTrue(data.reserveWarSupply(request, 0));
         assertEquals(5, data.getSite(depot).stock);
         assertEquals(1, data.getSite(destination).stock);
 
         data = open();
         WarSupplyRun saved = data.warSupplyRun(LINK);
         assertEquals(courier, saved.courier);
+        assertEquals(contact, saved.contact);
         assertTrue(data.isActorCommitted(courier));
         assertFalse(data.finishWarSupply(saved, courier, 0, PICKUP, null, 50));
         assertFalse(data.finishWarSupply(saved, UUID.randomUUID(), 0, DROP, null, 51));
@@ -54,6 +58,7 @@ public class WarSupplyRunTest {
 
         data = open();
         assertEquals(WarSupplyRun.Phase.DELIVERED, data.warSupplyRun(LINK).phase);
+        assertEquals(contact, data.warSupplyRun(LINK).contact);
         assertFalse(data.isActorCommitted(courier));
         assertEquals(5, data.getSite(depot).stock);
         assertEquals(5, data.getSite(destination).stock);

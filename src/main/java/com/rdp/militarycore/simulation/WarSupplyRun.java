@@ -25,6 +25,7 @@ final class WarSupplyRun {
     final UUID depot;
     final UUID destination;
     final UUID courier;
+    final UUID contact;
     final UUID escort;
     final BlockPos escortHome;
     final BlockPos pickup;
@@ -45,13 +46,20 @@ final class WarSupplyRun {
     WarSupplyRun(String link, String owner, String opponent, UUID depot, UUID destination, UUID courier,
                  UUID escort, BlockPos escortHome, BlockPos pickup, BlockPos drop, int units,
                  long warSince, long now, long deadline) {
+        this(link, owner, opponent, depot, destination, courier, escort, escortHome, pickup, drop, units,
+                warSince, now, deadline, null);
+    }
+
+    WarSupplyRun(String link, String owner, String opponent, UUID depot, UUID destination, UUID courier,
+                 UUID escort, BlockPos escortHome, BlockPos pickup, BlockPos drop, int units,
+                 long warSince, long now, long deadline, UUID contact) {
         this(link, owner, opponent, depot, destination, courier, pickup, drop, units, warSince, now, deadline,
-                now, Phase.IN_TRANSIT, escort, escortHome);
+                now, Phase.IN_TRANSIT, escort, escortHome, contact);
     }
 
     private WarSupplyRun(String link, String owner, String opponent, UUID depot, UUID destination, UUID courier,
                          BlockPos pickup, BlockPos drop, int units, long warSince, long started, long deadline,
-                         long changed, Phase phase, UUID escort, BlockPos escortHome) {
+                         long changed, Phase phase, UUID escort, BlockPos escortHome, UUID contact) {
         if (!link.matches("[a-z0-9_:-][a-z0-9_.:/-]{0,63}") || owner.equals(opponent) || depot.equals(destination)
                 || units < 1 || units > 64 || warSince < 0 || started < warSince || changed < started
                 || deadline <= started || phase.active() && changed >= deadline || pickup.equals(drop)
@@ -65,6 +73,7 @@ final class WarSupplyRun {
         this.depot = depot;
         this.destination = destination;
         this.courier = courier;
+        this.contact = contact;
         this.escort = escort;
         this.escortHome = escortHome == null ? null : escortHome.toImmutable();
         this.pickup = pickup.toImmutable();
@@ -82,7 +91,7 @@ final class WarSupplyRun {
             throw new IllegalArgumentException("Invalid war supply transition");
         }
         return new WarSupplyRun(link, owner, opponent, depot, destination, courier, pickup, drop, units,
-                warSince, started, deadline, now, next, escort, escortHome);
+                warSince, started, deadline, now, next, escort, escortHome, contact);
     }
 
     boolean involves(UUID actor) {
@@ -97,6 +106,7 @@ final class WarSupplyRun {
         tag.setUniqueId("Depot", depot);
         tag.setUniqueId("Destination", destination);
         tag.setUniqueId("Courier", courier);
+        if (contact != null) tag.setUniqueId("Contact", contact);
         if (escort != null) {
             tag.setUniqueId("Escort", escort);
             tag.setLong("EscortHome", escortHome.toLong());
@@ -127,6 +137,7 @@ final class WarSupplyRun {
                 BlockPos.fromLong(tag.getLong("Drop")), SimulationData.requireInt(tag, "Units"),
                 tag.getLong("WarSince"), tag.getLong("Started"), tag.getLong("Deadline"), tag.getLong("Changed"),
                 Phase.valueOf(tag.getString("Phase")), escort,
-                escort == null ? null : BlockPos.fromLong(tag.getLong("EscortHome")));
+                escort == null ? null : BlockPos.fromLong(tag.getLong("EscortHome")),
+                tag.hasKey("ContactMost") || tag.hasKey("ContactLeast") ? SimulationData.requireUuid(tag, "Contact") : null);
     }
 }

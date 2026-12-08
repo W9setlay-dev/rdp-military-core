@@ -38,11 +38,13 @@ public final class WarDirector {
     private static final int REOPEN_TICKS = 200;
     private static final int MAX_CONTACTS = 64;
     private static final int PLAYER_CONTACT_TICKS = 100;
+    private static final int DEFENCE_SUPPLY_REQUEST_TICKS = 600;
 
     public enum Airspace { PERMISSIVE, CONTESTED, DENIED }
 
     private final SimulationRuntime runtime;
     private final Map<UUID, Contact> contacts = new LinkedHashMap<>();
+    private final Map<UUID, DefenceSupplyRequest> defenceSupplyRequests = new HashMap<>();
     private final Map<UUID, PlayerContact> playerContacts = new HashMap<>();
     private final Map<String, Observation> observations = new HashMap<>();
     private final Map<String, String> status = new LinkedHashMap<>();
@@ -81,6 +83,7 @@ public final class WarDirector {
     public void publish(WarConfig candidate) {
         config = candidate;
         contacts.clear();
+        defenceSupplyRequests.clear();
         playerContacts.clear();
         observations.clear();
         status.clear();
@@ -94,6 +97,19 @@ public final class WarDirector {
         UUID incident = UUID.nameUUIDFromBytes((site.id + "/" + opponent.id).getBytes(StandardCharsets.UTF_8));
         if (campaign != null && incident.equals(campaign.incident) && now - campaign.changedAt < WarCampaign.DAY) return;
         if (contacts.size() < MAX_CONTACTS) contacts.putIfAbsent(incident, new Contact(site, opponent, now));
+    }
+
+    /** Queues resupply for an accepted native defence order against an enrolled hostile actor. */
+    public void observeDefenceEngagement(UUID contact, SimulationData.Asset defender, EntityLivingBase opponent) {
+        if (!config.enabled || !runtime.belongsToServer(opponent.world)) return;
+        SimulationData.Asset hostile = runtime.activeAsset(opponent);
+        if (hostile == null || !config.includes(defender.owner, hostile.owner)
+                || !runtime.data().checkpointHostile(defender.owner, hostile.owner)) return;
+        long now = runtime.checkpointTime();
+        defenceSupplyRequests.values().removeIf(request -> now >= request.expiresAt);
+        if (defenceSupplyRequests.size() >= MAX_CONTACTS && !defenceSupplyRequests.containsKey(defender.siteId)) return;
+        defenceSupplyRequests.put(defender.siteId,
+                new DefenceSupplyRequest(contact, defender.owner, hostile.owner, now + DEFENCE_SUPPLY_REQUEST_TICKS));
     }
 
     public boolean awaitsLocalContacts(String faction, long now) {
@@ -190,7 +206,9 @@ public final class WarDirector {
             supplyStatus.put(link.id, "receiving_site_unavailable");
             return;
         }
-        if (destination.stock >= link.refillBelow) {
+        DefenceSupplyRequest request = defenceSupplyRequests.get(destination.id);
+        boolean requested = request != null && request.matches(front, now);
+        if (destination.stock > link.refillBelow || destination.stock == link.refillBelow && !requested) {
             supplyStatus.put(link.id, "stock_sufficient");
             return;
         }
@@ -229,11 +247,13 @@ public final class WarDirector {
             }
             WarSupplyRun run = new WarSupplyRun(link.id, front.attacker, front.defender, depot.id, destination.id,
                     asset.id, escort == null ? null : escort.getUniqueID(), escort == null ? null : escort.getPosition(),
-                    pickup, drop, link.units, war.changedAt, now, now + link.timeoutTicks);
+                    pickup, drop, link.units, war.changedAt, now, now + link.timeoutTicks,
+                    requested ? request.contact : null);
             supplyStatus.put(link.id, "waiting_for_reservation");
             runtime.submit(() -> data.reserveWarSupply(run, front.dimension)).whenComplete((changed, error) -> {
                 report(error);
                 if (Boolean.TRUE.equals(changed)) {
+                    if (requested) defenceSupplyRequests.remove(destination.id, request);
                     publishSupply(FactionComms.Type.SUPPLY_REQUEST, run, front.dimension);
                     LOGGER.info("War supply {} departed from {} to {} with {} units, courier {} and escort {}",
                             run.link, run.depot, run.destination, run.units, run.courier, run.escort);
@@ -315,7 +335,7 @@ public final class WarDirector {
         if (core == null) return;
         UUID correlation = UUID.nameUUIDFromBytes(("supply/" + run.link + "/" + run.started)
                 .getBytes(StandardCharsets.UTF_8));
-        FactionComms.publish(core.getEventBus(), type, correlation, dimension, run.owner, run.destination,
+        FactionComms.publish(core.getEventBus(), type, correlation, run.contact, dimension, run.owner, run.destination,
                 run.courier, run.depot);
     }
 
@@ -828,6 +848,24 @@ public final class WarDirector {
             this.site = site.id;
             this.revision = revision;
             this.expiresAt = expiresAt;
+        }
+    }
+
+    private static final class DefenceSupplyRequest {
+        final UUID contact;
+        final String owner;
+        final String opponent;
+        final long expiresAt;
+
+        DefenceSupplyRequest(UUID contact, String owner, String opponent, long expiresAt) {
+            this.contact = contact;
+            this.owner = owner;
+            this.opponent = opponent;
+            this.expiresAt = expiresAt;
+        }
+
+        boolean matches(WarConfig.Front front, long now) {
+            return now < expiresAt && owner.equals(front.attacker) && opponent.equals(front.defender);
         }
     }
 

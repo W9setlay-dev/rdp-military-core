@@ -3,6 +3,7 @@ package com.rdp.militarycore.integration;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.network.FactionComms;
 import com.rdp.militarycore.simulation.SimulationData;
+import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
 
@@ -19,7 +20,11 @@ public final class StructureDefenseController {
         if (core != null) publish(core, FactionComms.Type.CONTACT_REPORT, contact, defender, target, asset);
         defender.setAttackTarget(target);
         if (defender.getAttackTarget() != target) return false;
-        if (core != null) publish(core, FactionComms.Type.ENGAGEMENT_ORDER, contact, defender, target, asset);
+        if (core != null) {
+            publish(core, FactionComms.Type.ENGAGEMENT_ORDER, contact, defender, target, asset);
+            SimulationRuntime runtime = core.getSimulation();
+            if (runtime != null) runtime.war().observeDefenceEngagement(contact, asset, target);
+        }
         return true;
     }
 

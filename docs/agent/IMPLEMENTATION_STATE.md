@@ -71,8 +71,14 @@ uses `StructureDefenseController` to assign the authorized target
 through the defender's normal targeting API. The campaign's supply
 reservation and physical delivery publish separately correlated
 messages only after the save acknowledges each stock change.
-An engagement-triggered supply request and nearest-defender selection
-across multiple defenders still need implementation and acceptance.
+The ground response selects the nearest available, authorized defender
+at the same site, with a stable UUID tiebreaker. This still needs a
+multi-defender runtime check. An accepted order against an enrolled
+enemy can request resupply on the matching active supply link. A
+contact request lasts 600 ticks and allows dispatch at the configured
+stock threshold. The normal route, stock, and courier checks still
+apply. Once reserved, the delivery stores the originating contact ID
+alongside its separate supply correlation ID.
 
 ### S5 air defence network readiness
 
@@ -99,6 +105,36 @@ payloads report that native recovery is required.
 `javap -p -s` on the verified WarTech archive above confirmed
 `EntityCustomUav.setLegacyState(I)V` and `hasStrikeWarhead()Z`, used
 by the existing return-to-origin adapter.
+
+### S7 partial containment for linked HBM interception
+
+The HBM interceptor and its assigned linked target still use the
+native damage and death path. The server suppresses secondary
+explosions, shrapnel, and debris for the attributed linked interception.
+The pinned HBM archive's bytecode contains
+`ExplosionLarge.explode(World, Entity, double, double, double, float, boolean, boolean, boolean)`,
+`spawnShrapnelShower(World, double, double, double, double, double, double, int, double)`,
+and `spawnMissileDebris(World, double, double, double, double, double, double, double, List, ItemStack)`
+inside `EntityMissileBaseNT.killMissile()V`. The same explosion method
+appears in the interceptor's tick, guidance, and impact methods.
+The copied-fixture server started and stopped with the packaged JAR.
+Disassembly of the transformed classes confirmed the effect hooks
+were applied. This coverage is limited to those attributed native
+effects. It does not verify the full in-flight scenario.
+
+The linked artillery adapter now uses the origin resolved by the
+scheduler. Normal events still use their configured origin.
+`javap -p -s` on the pinned WarTech archive confirmed
+`LegacyEntityTypes.MobileArtillery(World)`,
+`EntityWarTechBase.setVisual(String, int)`, and
+`EntityWarTechBase.setOwnerTeam(String)`.
+
+The remaining baseline gate includes a production per-run sandbox
+context and progression handling, transaction and flight containment,
+active cleanup for other native providers, and the missing crewed and
+linked-group acceptance paths. Dynamic faction ownership and native
+site registration also need an atomic production setup path. These
+are prerequisites for S8.
 
 ## WarTech interception authority in flight
 

@@ -217,6 +217,24 @@ public final class HbmMissileDefense {
         if (receipt != null) publish(receipt);
     }
 
+    /** Linked interceptions may destroy the assigned projectile without emitting a secondary payload. */
+    public static boolean suppressLinkedInterceptorEffects(Entity interceptor, Entity target) {
+        if (target == null || interceptor.world != target.world || !StructureCombat.isLinkedImpact(target)
+                || !managed(interceptor)) return false;
+        NBTTagCompound engagement = interceptor.getEntityData().getCompoundTag(ENGAGEMENT);
+        return engagement.hasUniqueId("Target") && target.getUniqueID().equals(engagement.getUniqueId("Target"));
+    }
+
+    /** Secondary effects produced by the intercepted native target use the same containment rule. */
+    public static boolean suppressLinkedTargetEffects(Entity target) {
+        return StructureCombat.isLinkedImpact(target) && hasLinkedLethalAttribution(target.getEntityData());
+    }
+
+    static boolean hasLinkedLethalAttribution(NBTTagCompound targetData) {
+        return targetData.hasUniqueId(EventExecution.NATIVE_TAG)
+                && targetData.getCompoundTag(LETHAL_INTERCEPT).hasUniqueId("Interceptor");
+    }
+
     private static void publish(ProjectileInterceptionEvent receipt) {
         FactionCore.INSTANCE.getEventBus().postObservation(receipt,
                 failure -> LOGGER.warn("HBM interception observer failed for {}", receipt.target, failure));
