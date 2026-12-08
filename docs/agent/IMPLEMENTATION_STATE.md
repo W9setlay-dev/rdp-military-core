@@ -136,6 +136,37 @@ linked-group acceptance paths. Dynamic faction ownership and native
 site registration also need an atomic production setup path. These
 are prerequisites for S8.
 
+### Contained WarTech artillery deployment
+
+The linked scheduler now accepts an explicit server-side request for a
+configured `WARTECH_ARTILLERY` deployment. It persists the run, operator,
+zone, bounds, and deterministic native UUID before the adapter spawns
+the vehicle. The reputation override exists only in live submission
+authority. The deployment records native receipts without spending site
+stock, adding faction learning, or starting campaign follow-ups.
+
+The pinned WarTech dev148 archive described above was verified with
+`javap -p -c -s`. The stationary native vehicle is
+`LegacyEntityTypes.MobileArtillery(World)`. The containment guards
+attach to `EntityWarTechGroundVehicle.func_70071_h_()V`,
+`func_184230_a(EntityPlayer, EnumHand)Z`, and
+`func_70097_a(DamageSource, float)Z`. The transformed runtime class
+implements the adapter's guard interface. The scheduler refuses the
+deployment if that interface is missing. Recovery requires the native
+UUID and matching execution, run, and zone tags.
+
+Java 8 full-pack build and reobfuscation passed all 261 tests. The copied
+server fixture confirmed the normal reputation gate, the opt-in
+override, concurrent request rejection, native ownership and UUID
+receipts, damage protection, and exact-entity removal after cancellation.
+In a separate run the fixture stopped while the execution was observing a
+native entity. The reopened server cancelled the saved execution and
+removed that entity. Logs are under
+`build/release-evidence/contained-artillery-runtime-8dd063e7/startup.log`
+and `build/release-evidence/contained-artillery-cold-d0f343be/`. These
+checks cover stationary deployment only. Native firing and other provider
+containment still need coverage before S8.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors

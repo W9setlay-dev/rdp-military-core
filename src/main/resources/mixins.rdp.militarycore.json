@@ -23,6 +23,7 @@
     "MixinHbmSatelliteDesignator",
     "MixinWarTechPlanningTerminal",
     "MixinWarTechParkedVehicle",
+    "MixinWarTechContainedArtillery",
     "MixinWarTechSiteDefense",
     "MixinWarTechBlockDefense",
     "MixinWarTechDefenseFlight",

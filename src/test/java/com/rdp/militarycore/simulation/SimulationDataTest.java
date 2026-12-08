@@ -106,6 +106,38 @@ public class SimulationDataTest {
     }
 
     @Test
+    public void containedExecutionsRetainRecoveryIdentityAndDoNotAffectCampaignLearning() throws Exception {
+        SimulationData data = open();
+        String faction = "rdp:rduc";
+        String template = "bounded-artillery";
+        UUID run = UUID.randomUUID();
+        UUID zone = UUID.randomUUID();
+        BlockPos origin = new BlockPos(1, 64, 1);
+        SiteBounds area = new SiteBounds(0, origin.down(), origin.add(5, 4, 5));
+        EventExecution.Containment scope = new EventExecution.Containment(zone, player, area, origin);
+        EventExecution event = new EventExecution(run, template, String.format("%064d", 1), faction,
+                origin, 100, 300, 100, "deploy", scope);
+        assertTrue(data.scheduleEvent(event));
+        assertNull(data.reserveContainedEventDispatch(event, 1).supplySite);
+        data = open();
+        EventExecution fenced = data.getEventExecution(event.id);
+        assertEquals(EventExecution.Phase.DISPATCHING, fenced.phase);
+        assertEquals(run, fenced.source);
+        assertEquals(zone, fenced.containment.zone);
+        assertEquals(player, fenced.containment.operator);
+        assertEquals(origin, fenced.containment.origin);
+        assertEquals(area.max, fenced.containment.bounds.max);
+        assertEquals(0, fenced.stockCost);
+        EventExecution observed = fenced.acceptReceipt(fenced.nativeId(0));
+        assertTrue(data.reviseEvent(fenced, observed));
+        assertTrue(data.reviseEvent(observed, observed.close(EventExecution.Phase.COMPLETED, "native_outcome_verified", 105)));
+        data = open();
+        assertEquals(EventExecution.Phase.COMPLETED, data.getEventExecution(event.id).phase);
+        assertTrue(data.recentEventOutcomes(106).isEmpty());
+        assertEquals(FactionExperienceLedger.BASELINE, data.eventExperienceWeight(faction, template, 106));
+    }
+
+    @Test
     public void physicalAssignmentExcludesCompetingEventAfterReopen() throws Exception {
         SimulationData data = open();
         data.registerSite(site(site, 0));

@@ -17,10 +17,12 @@ import com.rdp.militarycore.network.FactionNetworkNode;
 import com.rdp.militarycore.network.FactionNetworkRole;
 import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.player.FactionReconReport;
+import com.rdp.militarycore.simulation.EventExecution;
 import com.rdp.militarycore.simulation.PlayerIncident;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
@@ -29,6 +31,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
@@ -54,6 +57,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 
 public final class JsonEventScheduler {
     private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-events");
@@ -215,7 +219,13 @@ public final class JsonEventScheduler {
         } catch (IllegalArgumentException invalid) {
             throw new IOException("Invalid event template triggers: " + invalid.getMessage(), invalid);
         }
-        return new Configuration(loaded, templates);
+        Map<String, EventTemplate> deployments = new LinkedHashMap<>();
+        loaded.forEach((id, action) -> {
+            if (action.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
+                deployments.put(id, EventTemplate.containedArtillery(action, actionRevisions.get(id)));
+            }
+        });
+        return new Configuration(loaded, templates, deployments);
     }
 
     private static Integer validateTransportDefinition(File file, ScheduledEventDefinition definition) {
@@ -235,12 +245,13 @@ public final class JsonEventScheduler {
     public synchronized void publish(Configuration configuration) {
         definitions.clear();
         definitions.putAll(configuration.actions);
-        linkedEvents.useTemplates(configuration.templates);
+        linkedEvents.useTemplates(configuration.templates, configuration.deployments);
     }
 
     public static final class Configuration {
         private final Map<String, ScheduledEventDefinition> actions;
         private final Map<String, EventTemplate> templates;
+        private final Map<String, EventTemplate> deployments;
 
         public boolean hasWarFront(String id, String attacker, String defender, int dimension) {
             EventTemplate template = templates.get(id);
@@ -248,9 +259,11 @@ public final class JsonEventScheduler {
                     && template.faction.equals(attacker) && template.value.equals(defender) && template.dimension == dimension;
         }
 
-        private Configuration(Map<String, ScheduledEventDefinition> actions, Map<String, EventTemplate> templates) {
+        private Configuration(Map<String, ScheduledEventDefinition> actions, Map<String, EventTemplate> templates,
+                              Map<String, EventTemplate> deployments) {
             this.actions = Collections.unmodifiableMap(actions);
             this.templates = Collections.unmodifiableMap(templates);
+            this.deployments = Collections.unmodifiableMap(deployments);
         }
     }
 
@@ -315,6 +328,22 @@ public final class JsonEventScheduler {
 
     public enum Cancellation {
         UNAVAILABLE, BUSY, NOT_FOUND, ALREADY_TERMINAL, CANCELLED, RECALL_REQUESTED, NATIVE_RECOVERY_REQUIRED
+    }
+
+    /** Submits a one-step native artillery deployment whose effects are confined by the pinned adapter.
+     * The caller owns zone validation and retains authority only while the live session remains valid.
+     * Admission is acknowledged separately through EventExecutionChangedEvent.
+     */
+    public UUID offerContainedArtillery(String definition, UUID run, WorldServer world,
+                                        EntityPlayerMP operator,
+                                        EventExecution.Containment containment, BlockPos target,
+                                        boolean bypassReputation, BooleanSupplier permits) {
+        if (!started || world == null || !Objects.requireNonNull(world.getMinecraftServer()).isCallingFromMinecraftThread()) return null;
+        Objects.requireNonNull(containment, "containment");
+        return linkedEvents.offerContainedArtillery(definition, Objects.requireNonNull(run, "run"), world,
+                new ContainedArtillery.Authority(Objects.requireNonNull(operator, "operator"), containment.zone,
+                        bypassReputation, Objects.requireNonNull(permits, "permits")), containment,
+                Objects.requireNonNull(target, "target"));
     }
 
     /**
@@ -658,6 +687,7 @@ public final class JsonEventScheduler {
             return;
         }
         WorldServer world = (WorldServer) event.getWorld();
+        linkedEvents.unload(world);
         synchronized (this) {
             List<ScheduleKey> remove = new ArrayList<ScheduleKey>();
             for (Map.Entry<ScheduleKey, ActiveEvent> entry : active.entrySet()) {
@@ -671,6 +701,12 @@ public final class JsonEventScheduler {
                 completed.add(key);
             }
         }
+    }
+
+    /** Queues attributed stationary entities for cleanup, including entities restored with a saved chunk. */
+    @SubscribeEvent
+    public void onContainedEntityJoin(EntityJoinWorldEvent event) {
+        linkedEvents.observeContained(event.getEntity());
     }
 
     public void onMissionCompleted(WorldServer world, com.rdp.militarycore.simulation.MissionContract mission) {

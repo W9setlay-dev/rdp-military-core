@@ -43,15 +43,23 @@ final class LinkedEventRunner {
     private static final int CONTACT_RESTORE_TICKS = 100;
     private final Map<UUID, EventExecution> incoming = new LinkedHashMap<>();
     private final Map<UUID, UUID> impacts = new LinkedHashMap<>();
+    private final Map<UUID, ContainedArtillery.Authority> contained = new LinkedHashMap<>();
+    private final Map<UUID, Entity> recoverable = new LinkedHashMap<>();
+    private final java.util.Set<WorldServer> scannedWorlds = new java.util.HashSet<>();
     private Map<String, EventTemplate> templates = Collections.emptyMap();
+    private Map<String, EventTemplate> deployments = Collections.emptyMap();
 
-    void useTemplates(Map<String, EventTemplate> templates) {
+    void useTemplates(Map<String, EventTemplate> templates, Map<String, EventTemplate> deployments) {
         this.templates = templates;
+        this.deployments = deployments;
     }
 
     void reset() {
         incoming.clear();
         impacts.clear();
+        contained.clear();
+        recoverable.clear();
+        scannedWorlds.clear();
     }
 
     List<String> ids() {
@@ -65,6 +73,7 @@ final class LinkedEventRunner {
     }
 
     boolean withdrawTestContact(UUID event) {
+        if (contained.containsKey(event)) return false;
         return incoming.remove(event) != null;
     }
 
@@ -72,6 +81,8 @@ final class LinkedEventRunner {
         SimulationRuntime runtime = world == null || !world.getMinecraftServer().isCallingFromMinecraftThread()
                 ? null : runtime(world);
         if (runtime == null) return CompletableFuture.completedFuture(Cancellation.UNAVAILABLE);
+        ContainedArtillery.Authority authority = contained.get(id);
+        if (authority != null && authority.dimension == world.provider.getDimension()) contained.remove(id);
         if (runtime.isWritePending()) return CompletableFuture.completedFuture(Cancellation.BUSY);
         int dimension = world.provider.getDimension();
         EventExecution event = runtime.data().getEventExecution(id);
@@ -81,12 +92,14 @@ final class LinkedEventRunner {
                 return CompletableFuture.completedFuture(Cancellation.NOT_FOUND);
             }
             incoming.remove(id);
+            contained.remove(id);
             return CompletableFuture.completedFuture(Cancellation.CANCELLED);
         }
         if (event.dimension != dimension) return CompletableFuture.completedFuture(Cancellation.NOT_FOUND);
         if (event.phase.terminal()) return CompletableFuture.completedFuture(Cancellation.ALREADY_TERMINAL);
         if (event.recallRequested()) return CompletableFuture.completedFuture(Cancellation.RECALL_REQUESTED);
-        if (event.phase == EventExecution.Phase.QUEUED) {
+        if (event.containment != null) contained.remove(id);
+        if (event.phase == EventExecution.Phase.QUEUED || event.containment != null) {
             EventExecution stopped = event.close(EventExecution.Phase.CANCELLED, "operator_stopped_event", now(world));
             return commitExecution(runtime, event, () -> runtime.data().reviseEvent(event, stopped))
                     .thenApply(changed -> changed ? Cancellation.CANCELLED : Cancellation.BUSY);
@@ -101,6 +114,76 @@ final class LinkedEventRunner {
         EventExecution recall = event.requestRecall();
         return commitExecution(runtime, event, () -> runtime.data().reviseEvent(event, recall))
                 .thenApply(changed -> changed ? Cancellation.RECALL_REQUESTED : Cancellation.BUSY);
+    }
+
+    UUID offerContainedArtillery(String id, UUID run, WorldServer world, ContainedArtillery.Authority authority,
+                                  EventExecution.Containment containment, BlockPos target) {
+        SimulationRuntime runtime = runtime(world);
+        EventTemplate template = deployments.get(id);
+        if (runtime == null || template == null || !template.enabled || template.dimension != containment.bounds.dimension
+                || !WarTechProvider.garrisonVerified() || incoming.size() >= MAX_PENDING
+                || !authority.operator.getUniqueID().equals(containment.operator) || !containment.bounds.contains(target)
+                || contained.values().stream().anyMatch(active -> active.operator == authority.operator
+                        || containment.zone.equals(active.zone))
+                || !authority.permits(world, containment.bounds) || !eligibleStanding(runtime, template, authority)) return null;
+        long now = now(world);
+        EventExecution event = new EventExecution(run, id, template.revision, template.faction, target, now,
+                now + template.timeoutTicks, now + template.first().action.getDelayTicks(), template.first().id, containment);
+        if (runtime.data().getEventExecution(event.id) != null || incoming.putIfAbsent(event.id, event) != null) return null;
+        contained.put(event.id, authority);
+        return event.id;
+    }
+
+    private static boolean eligibleStanding(SimulationRuntime runtime, EventTemplate template,
+                                             ContainedArtillery.Authority authority) {
+        return template.maximumReputation == null || authority.bypassReputation
+                || runtime.data().getStanding(authority.operator.getUniqueID(), template.faction).reputation
+                        <= template.maximumReputation;
+    }
+
+    private EventTemplate template(EventExecution event) {
+        return (event.containment == null ? templates : deployments).get(event.template);
+    }
+
+    void observeContained(Entity entity) {
+        if (ContainedArtillery.stationary(entity)) recoverable.put(entity.getUniqueID(), entity);
+    }
+
+    void unload(WorldServer world) {
+        contained.values().removeIf(authority -> authority.dimension == world.provider.getDimension());
+        recoverable.values().removeIf(entity -> entity.world == world);
+        scannedWorlds.remove(world);
+    }
+
+    private void recoverContained(SimulationRuntime runtime, WorldServer world) {
+        if (scannedWorlds.add(world)) world.loadedEntityList.forEach(this::observeContained);
+        java.util.Iterator<Entity> entities = recoverable.values().iterator();
+        while (entities.hasNext()) {
+            Entity entity = entities.next();
+            if (entity.world != world) continue;
+            if (entity.isDead || !entity.isAddedToWorld()) {
+                entities.remove();
+                continue;
+            }
+            UUID id = entity.getEntityData().getUniqueId(EXECUTION_TAG);
+            EventExecution execution = runtime.data().getEventExecution(id);
+            if (execution == null || !ContainedArtillery.matches(entity, execution)) {
+                LOGGER.warn("Contained artillery {} has no matching recovery entry {}", entity.getUniqueID(), id);
+                entities.remove();
+                continue;
+            }
+            if ((!execution.phase.terminal() || execution.phase == EventExecution.Phase.COMPLETED)
+                    && now(world) < execution.deadline && stillAuthorized(runtime, world, execution)) continue;
+            if (!execution.phase.terminal()) {
+                cancel(world, id).whenComplete((result, failure) -> logFailure(id, failure));
+                return;
+            }
+            entity.setDead();
+            if (entity.isDead) {
+                entities.remove();
+                contained.remove(id);
+            }
+        }
     }
 
     boolean offerFactionTestRecon(String id, UUID source, WorldServer world, String faction, BlockPos objective) {
@@ -282,6 +365,8 @@ final class LinkedEventRunner {
     void tick(WorldServer world) {
         SimulationRuntime runtime = runtime(world);
         if (runtime == null || runtime.isWritePending()) return;
+        recoverContained(runtime, world);
+        if (runtime.isWritePending()) return;
         SimulationData data = runtime.data();
         long now = now(world);
         boolean overworld = world.provider.getDimension() == 0;
@@ -308,7 +393,7 @@ final class LinkedEventRunner {
                 if (runtime.isWritePending()) return;
                 continue;
             }
-            EventTemplate template = templates.get(event.template);
+            EventTemplate template = template(event);
             EventTemplate.Step step = template == null ? null : template.steps.get(event.step);
             FactionCore core = FactionCore.INSTANCE;
             if (event.phase == EventExecution.Phase.QUEUED && core != null && core.getFactionTests() != null
@@ -329,6 +414,10 @@ final class LinkedEventRunner {
                 return;
             }
             if (!stillAuthorized(runtime, world, event)) {
+                if (event.containment != null) {
+                    close(runtime, event, EventExecution.Phase.CANCELLED, "containment_authority_ended", now);
+                    return;
+                }
                 if (template.trigger == EventTemplate.Trigger.WAR_FRONT
                         && step.outcome() == EventTemplate.Outcome.RECON_ARRIVAL
                         && event.phase != EventExecution.Phase.QUEUED && now < event.deadline
@@ -390,6 +479,12 @@ final class LinkedEventRunner {
                 EventExecution execution = data.getEventExecution(entry.getValue());
                 return execution == null || execution.phase.terminal() || execution.receipts.contains(entry.getKey());
             });
+            contained.keySet().removeIf(id -> {
+                EventExecution execution = data.getEventExecution(id);
+                return execution == null ? !incoming.containsKey(id)
+                        : execution.phase.terminal()
+                            && (execution.phase != EventExecution.Phase.COMPLETED || now >= execution.deadline);
+            });
         }
     }
 
@@ -408,19 +503,26 @@ final class LinkedEventRunner {
     }
 
     private boolean admitOne(SimulationRuntime runtime, long now) {
-        incoming.values().removeIf(event -> now >= event.deadline || runtime.data().getEventExecution(event.id) != null);
+        incoming.values().removeIf(event -> {
+            if (runtime.data().getEventExecution(event.id) != null) return true;
+            if (now < event.deadline) return false;
+            contained.remove(event.id);
+            return true;
+        });
         if (runtime.data().activeEventExecutions().size() >= MAX_PENDING || incoming.isEmpty()) return false;
         EventExecution event = incoming.values().stream()
                 .max(Comparator.comparingInt(candidate -> runtime.data()
                         .eventExperienceWeight(candidate.faction, candidate.template, now))).get();
-        EventTemplate template = templates.get(event.template);
+        EventTemplate template = template(event);
         if (template == null || !template.enabled || !template.revision.equals(event.revision)) {
             incoming.remove(event.id);
+            contained.remove(event.id);
             return true;
         }
         int cooldown = effectiveCooldown(event, template.cooldownTicks);
         commitExecution(runtime, event, () -> runtime.data().scheduleEvent(event, cooldown)).whenComplete((changed, failure) -> {
             if (failure == null) incoming.remove(event.id);
+            if (Boolean.FALSE.equals(changed)) contained.remove(event.id);
             logFailure(event.id, failure);
         });
         return true;
@@ -470,6 +572,10 @@ final class LinkedEventRunner {
             }
         }
         ScheduledEventDefinition action = step.action;
+        if (event.containment != null) {
+            dispatchContained(runtime, world, event, template, step, now);
+            return;
+        }
         if (action.getSpawnType() == EventSpawnType.SITE_PATROL || action.getSpawnType() == EventSpawnType.SITE_TRANSPORT) {
             dispatchGround(runtime, world, event, template, step, now);
             return;
@@ -603,6 +709,27 @@ final class LinkedEventRunner {
         });
     }
 
+    private void dispatchContained(SimulationRuntime runtime, WorldServer world, EventExecution event,
+                                   EventTemplate template, EventTemplate.Step step, long now) {
+        if (!WarTechProvider.garrisonVerified()) {
+            close(runtime, event, EventExecution.Phase.FAILED, "native_capability_unavailable", now);
+            return;
+        }
+        commitExecution(runtime, event, () -> runtime.data().reserveContainedEventDispatch(event, step.entityCount()),
+                Objects::nonNull).whenComplete((fenced, failure) -> {
+            logFailure(event.id, failure);
+            if (fenced == null || runtime(world) != runtime || DimensionManager.getWorld(event.dimension) != world
+                    || !Objects.requireNonNull(world.getMinecraftServer()).isServerRunning()) return;
+            if (now(world) >= event.deadline || template(fenced) != template || !stillAuthorized(runtime, world, fenced)) {
+                close(runtime, fenced, EventExecution.Phase.CANCELLED, "containment_authority_ended", now(world));
+                return;
+            }
+            BlockPos origin = fenced.containment.origin;
+            launch(runtime, world, fenced, template, step, TargetSelector.Target.coordinates(new Vec3d(fenced.contact)),
+                    new Vec3d(origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5));
+        });
+    }
+
     private void dispatchGround(SimulationRuntime runtime, WorldServer world, EventExecution event,
                                 EventTemplate template, EventTemplate.Step step, long now) {
         boolean transport = step.action.getSpawnType() == EventSpawnType.SITE_TRANSPORT;
@@ -696,6 +823,7 @@ final class LinkedEventRunner {
         List<Entity> spawned = new ArrayList<>();
         java.util.function.Consumer<Entity> prepare = entity -> {
             if (spawned.size() >= execution.expectedReceipts) throw new IllegalStateException("Unexpected native entity");
+            if (execution.containment != null) ContainedArtillery.prepare(world, execution, entity);
             entity.setUniqueId(execution.nativeId(spawned.size()));
             entity.getEntityData().setUniqueId(EXECUTION_TAG, execution.id);
             spawned.add(entity);
@@ -770,7 +898,12 @@ final class LinkedEventRunner {
     }
 
     private boolean stillAuthorized(SimulationRuntime runtime, WorldServer world, EventExecution event) {
-        EventTemplate assigned = templates.get(event.template);
+        EventTemplate assigned = template(event);
+        if (event.containment != null) {
+            ContainedArtillery.Authority authority = contained.get(event.id);
+            return assigned != null && authority != null && authority.permits(world, event.containment.bounds)
+                    && eligibleStanding(runtime, assigned, authority);
+        }
         if (assigned != null && assigned.trigger == EventTemplate.Trigger.WAR_FRONT
                 && !runtime.war().authorizes(event.template, event.source, event.originSite, event.contactEntity, world)) {
             return false;
@@ -812,7 +945,7 @@ final class LinkedEventRunner {
             commitExecution(runtime, event, () -> runtime.data().reviseEvent(event, completed))
                     .whenComplete((changed, failure) -> {
                         logFailure(event.id, failure);
-                        if (Boolean.TRUE.equals(changed)) {
+                        if (Boolean.TRUE.equals(changed) && event.containment == null) {
                             offer(EventTemplate.Trigger.NATIVE_OUTCOME, event.template, event.id, world,
                                     event.faction, null, null, now);
                         }

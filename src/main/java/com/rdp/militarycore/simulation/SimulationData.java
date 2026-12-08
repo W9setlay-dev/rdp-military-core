@@ -1526,7 +1526,7 @@ public final class SimulationData {
 
     public List<EventExecution> recentEventOutcomes(long now) {
         return state.eventExecutions.values().stream()
-                .filter(event -> event.phase == EventExecution.Phase.COMPLETED
+                .filter(event -> event.containment == null && event.phase == EventExecution.Phase.COMPLETED
                         && event.dueAt <= now && now - event.dueAt < 1200)
                 .sorted(java.util.Comparator.comparingLong((EventExecution event) -> event.dueAt).reversed())
                 .limit(32).collect(java.util.stream.Collectors.toList());
@@ -1610,6 +1610,18 @@ public final class SimulationData {
                 .map(state.eventExecutions::get).anyMatch(active -> launcher.equals(active.assignedLauncher));
     }
 
+    /** Saves the native IDs for an isolated deployment before the provider can spawn anything. */
+    public EventExecution reserveContainedEventDispatch(EventExecution expected, int count) throws IOException {
+        requireWritable();
+        if (expected.containment == null || state.eventExecutions.get(expected.id) != expected
+                || expected.phase != EventExecution.Phase.QUEUED || !hasEventDispatchCapacity(expected)) return null;
+        EventExecution replacement = expected.fence(count, null, 0, null, null);
+        State next = new State(state);
+        next.eventExecutions.put(expected.id, replacement);
+        commit(next, false);
+        return replacement;
+    }
+
     public boolean canReserveGroundTransport(UUID squadId, UUID home) {
         SquadRecord squad = getSquad(squadId);
         return squad != null && squad.site.equals(home) && squad.order == SquadRecord.Order.ROUTINE
@@ -1684,7 +1696,7 @@ public final class SimulationData {
         State next = new State(state);
         next.eventExecutions.put(expected.id, replacement);
         if (replacement.phase.terminal()) next.activeEventExecutions.remove(expected.id);
-        if (replacement.phase == EventExecution.Phase.COMPLETED) {
+        if (replacement.phase == EventExecution.Phase.COMPLETED && replacement.containment == null) {
             String identity = replacement.faction + "|" + replacement.template;
             FactionExperienceLedger experience = next.eventExperience.get(identity);
             if (experience == null) experience = new FactionExperienceLedger(replacement.faction);

@@ -115,6 +115,14 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".MixinWarTechParkedVehicle")) {
             return hasNativeMethod(targetClassName, "canManage", "(Lnet/minecraft/entity/player/EntityPlayer;)Z");
         }
+        if (mixinClassName.endsWith(".MixinWarTechContainedArtillery")) {
+            return ProviderArchive.matches(ProviderArchive.sourceOf("wartecmod"),
+                    com.rdp.militarycore.integration.WarTechProvider.GARRISON_SHA256)
+                    && hasNativeMethod(targetClassName, "func_70071_h_", "()V")
+                    && hasNativeMethod(targetClassName, "func_184230_a",
+                            "(Lnet/minecraft/entity/player/EntityPlayer;Lnet/minecraft/util/EnumHand;)Z")
+                    && hasNativeMethod(targetClassName, "func_70097_a", "(Lnet/minecraft/util/DamageSource;F)Z");
+        }
         if (mixinClassName.endsWith(".MixinWarTechPlanningTerminal")) {
             String descriptor = "(Lnet/minecraft/entity/player/EntityPlayer;)Z";
             return hasNativeMethod(targetClassName, "func_75145_c", descriptor);

@@ -36,6 +36,7 @@ public final class EventExecution {
     public final UUID player;
     public final UUID originSite;
     public final UUID contactEntity;
+    public final Containment containment;
     public final long conflictRevision;
     public final long createdAt;
     public final long deadline;
@@ -64,7 +65,15 @@ public final class EventExecution {
                           long dueAt, String firstStep, UUID originSite, UUID contactEntity) {
         this(source, template, revision, faction, dimension, contact, player, conflictRevision,
                 createdAt, deadline, dueAt, firstStep, Phase.QUEUED, "scheduled",
-                null, 0, null, 0, Collections.emptySet(), 0, Collections.emptyList(), originSite, contactEntity, null);
+                null, 0, null, 0, Collections.emptySet(), 0, Collections.emptyList(), originSite, contactEntity, null, null);
+    }
+
+    /** Creates a deployment whose authority is limited to the supplied area and live operator. */
+    public EventExecution(UUID run, String template, String revision, String faction, BlockPos contact,
+                          long createdAt, long deadline, long dueAt, String firstStep, Containment containment) {
+        this(run, template, revision, faction, containment.bounds.dimension, contact, null, 0,
+                createdAt, deadline, dueAt, firstStep, Phase.QUEUED, "scheduled", null, 0, null, 0,
+                Collections.emptySet(), 0, Collections.emptyList(), null, null, null, containment);
     }
 
     private EventExecution(UUID source, String template, String revision, String faction, int dimension,
@@ -72,7 +81,7 @@ public final class EventExecution {
                            long dueAt, String step, Phase phase, String detail,
                            UUID supplySite, int stockCost, String assignedLauncher, int expectedReceipts,
                            Set<UUID> receipts, int transitions, List<StepReceipt> previousSteps,
-                           UUID originSite, UUID contactEntity, TransportAssignment transport) {
+                           UUID originSite, UUID contactEntity, TransportAssignment transport, Containment containment) {
         if (!validKey(template) || !validKey(step) || !validKey(detail) || !revision.matches("[0-9a-f]{64}")
                 || createdAt < 0 || dueAt < createdAt || deadline <= createdAt || conflictRevision < 0
                 || (originSite == null) != (contactEntity == null)
@@ -82,7 +91,10 @@ public final class EventExecution {
                 || assignedLauncher != null && (supplySite == null || !validLauncher(assignedLauncher))
                 || transport != null && (assignedLauncher == null || !assignedLauncher.startsWith("entity/"))
                 || receipts.size() > expectedReceipts || transitions < 0 || transitions > 128
-                || previousSteps.size() > 11 || previousSteps.stream().anyMatch(receipt -> step.equals(receipt.step))) {
+                || previousSteps.size() > 11 || previousSteps.stream().anyMatch(receipt -> step.equals(receipt.step))
+                || containment != null && (dimension != containment.bounds.dimension || player != null
+                    || originSite != null || transport != null || assignedLauncher != null || stockCost != 0
+                    || contact == null || !containment.bounds.contains(contact))) {
             throw new IllegalArgumentException("Invalid event execution");
         }
         this.source = java.util.Objects.requireNonNull(source, "source");
@@ -95,6 +107,7 @@ public final class EventExecution {
         this.player = player;
         this.originSite = originSite;
         this.contactEntity = contactEntity;
+        this.containment = containment;
         this.conflictRevision = conflictRevision;
         this.createdAt = createdAt;
         this.deadline = deadline;
@@ -135,7 +148,7 @@ public final class EventExecution {
         return new EventExecution(source, template, revision, faction, dimension, contact, player, conflictRevision,
                 createdAt, deadline, dueAt, step, Phase.DISPATCHING, "native_dispatch_pending",
                 site, cost, launcher, count, Collections.emptySet(), transitions + 1, previousSteps, originSite,
-                contactEntity, transport);
+                contactEntity, transport, containment);
     }
 
     public EventExecution observe() {
@@ -174,7 +187,7 @@ public final class EventExecution {
         history.add(new StepReceipt(step, reason, receipts, assignedLauncher, transport));
         return new EventExecution(source, template, revision, faction, dimension, contact, player, conflictRevision,
                 createdAt, deadline, nextDue, nextStep, Phase.QUEUED, reason,
-                null, 0, null, 0, Collections.emptySet(), transitions + 1, history, originSite, contactEntity, null);
+                null, 0, null, 0, Collections.emptySet(), transitions + 1, history, originSite, contactEntity, null, containment);
     }
 
     public EventExecution close(Phase outcome, String reason) {
@@ -191,7 +204,7 @@ public final class EventExecution {
     private EventExecution replace(String cursor, long due, Phase next, String reason, int count, Set<UUID> verified) {
         return new EventExecution(source, template, revision, faction, dimension, contact, player, conflictRevision,
                 createdAt, deadline, due, cursor, next, reason, supplySite, stockCost, assignedLauncher, count, verified, transitions + 1,
-                previousSteps, originSite, contactEntity, transport);
+                previousSteps, originSite, contactEntity, transport, containment);
     }
 
     private static boolean validLauncher(String key) {
@@ -226,6 +239,7 @@ public final class EventExecution {
         row.setInteger("StockCost", stockCost);
         if (assignedLauncher != null) row.setString("Launcher", assignedLauncher);
         if (transport != null) row.setTag("GroundTransport", transport.write());
+        if (containment != null) row.setTag("Containment", containment.write());
         row.setInteger("Expected", expectedReceipts);
         row.setInteger("Transitions", transitions);
         row.setTag("Receipts", writeReceipts(receipts));
@@ -276,7 +290,41 @@ public final class EventExecution {
                 row.getInteger("StockCost"), row.hasKey("Launcher", 8) ? row.getString("Launcher") : null,
                 row.getInteger("Expected"), receipts, row.getInteger("Transitions"), history,
                 row.hasUniqueId("OriginSite") ? row.getUniqueId("OriginSite") : null,
-                row.hasUniqueId("ContactEntity") ? row.getUniqueId("ContactEntity") : null, readTransport(row));
+                row.hasUniqueId("ContactEntity") ? row.getUniqueId("ContactEntity") : null, readTransport(row),
+                row.hasKey("Containment") ? Containment.read(row.getCompoundTag("Containment")) : null);
+    }
+
+    /** Durable attribution and cleanup location. Live dispatch authority is held separately in memory. */
+    public static final class Containment {
+        public final UUID zone;
+        public final UUID operator;
+        public final SiteBounds bounds;
+        public final BlockPos origin;
+
+        public Containment(UUID zone, UUID operator, SiteBounds bounds, BlockPos origin) {
+            this.zone = java.util.Objects.requireNonNull(zone, "zone");
+            this.operator = java.util.Objects.requireNonNull(operator, "operator");
+            this.bounds = java.util.Objects.requireNonNull(bounds, "bounds");
+            this.origin = java.util.Objects.requireNonNull(origin, "origin").toImmutable();
+            if (!bounds.contains(this.origin)) throw new IllegalArgumentException("Origin lies outside containment");
+        }
+
+        private NBTTagCompound write() {
+            NBTTagCompound row = new NBTTagCompound();
+            bounds.write(row);
+            row.setUniqueId("Zone", zone);
+            row.setUniqueId("Operator", operator);
+            row.setLong("Origin", origin.toLong());
+            return row;
+        }
+
+        private static Containment read(NBTTagCompound row) {
+            if (!row.hasUniqueId("Zone") || !row.hasUniqueId("Operator") || !row.hasKey("Origin", 4)) {
+                throw new IllegalArgumentException("Incomplete event containment");
+            }
+            return new Containment(row.getUniqueId("Zone"), row.getUniqueId("Operator"), SiteBounds.read(row),
+                    BlockPos.fromLong(row.getLong("Origin")));
+        }
     }
 
     private static TransportAssignment readTransport(NBTTagCompound row) {

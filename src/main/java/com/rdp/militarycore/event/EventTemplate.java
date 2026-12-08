@@ -16,7 +16,7 @@ import java.util.Set;
 final class EventTemplate {
     enum Trigger {
         PHASE, PLAYER_INCIDENT, FACTION_RECON, MISSION_COMPLETED, NATIVE_OUTCOME, HBM_INTERCEPTION,
-        FACTION_CONTACT, HOSTILE_THREAT, WAR_FRONT;
+        FACTION_CONTACT, HOSTILE_THREAT, WAR_FRONT, CONTAINED;
 
         boolean isCombatContact() {
             return this == FACTION_CONTACT || this == HOSTILE_THREAT;
@@ -56,6 +56,17 @@ final class EventTemplate {
         return steps.values().iterator().next();
     }
 
+    static EventTemplate containedArtillery(ScheduledEventDefinition action, String revision) {
+        Step step = new Step("deploy", action, 0, false, false, null, 0, null, 1, null, null, null);
+        ScheduledEventDefinition.EscalationTrigger gate = action.getEscalationTrigger();
+        Integer maximumReputation = gate != null
+                && gate.getMode() == ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_PLAYER_INCIDENT
+                ? gate.getMinimumReputation() : null;
+        return new EventTemplate(action.getId(), revision, action.isEnabled(), action.getFactionId(),
+                action.getDimension(), Trigger.CONTAINED, null, action.getDelayTicks() + 200, maximumReputation, 0,
+                Collections.singletonMap(step.id, step));
+    }
+
     static EventTemplate parse(JsonObject root, Map<String, ScheduledEventDefinition> actions,
                                Map<String, String> actionRevisions) {
         JsonEventScheduler.requireOnlyKeys(root, "schemaVersion", "id", "enabled", "faction", "dimension",
@@ -65,6 +76,7 @@ final class EventTemplate {
         int dimension = JsonEventScheduler.requiredInt(root, "dimension");
         boolean enabled = JsonEventScheduler.requiredBoolean(root, "enabled");
         Trigger trigger = Trigger.valueOf(JsonEventScheduler.requiredString(root, "trigger"));
+        if (trigger == Trigger.CONTAINED) throw new IllegalArgumentException("CONTAINED is a server submission context");
         String value = JsonEventScheduler.optionalString(root, "value");
         boolean usesValue = trigger != Trigger.FACTION_RECON && trigger != Trigger.PLAYER_INCIDENT
                 && trigger != Trigger.HBM_INTERCEPTION;
