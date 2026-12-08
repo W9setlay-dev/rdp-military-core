@@ -1,5 +1,43 @@
 # Persistent faction confrontation implementation state
 
+## S8–S12 live-save harness baseline gate
+
+Blocked at release revision `be18a2c004d2d0974ced7014d560c43dad70e896`.
+The local and remote release heads matched at inspection. No approved
+S1–S7 revision was found on the release branch.
+
+| Required production contract | Evidence at the inspected revision |
+| --- | --- |
+| Scenario submission and progression context | `JsonEventScheduler.offerFactionTestRecon` and `offerCombatContact` accept the current recon and combat-contact inputs. The inspected entry points have no per-submission sandbox or reputation and GameStage bypass context. |
+| Run attribution and outcomes | `LinkedEventRunner` tags assigned native shots with an execution ID, and `JsonEventScheduler` observes native impact, recon, and HBM interception. The required `FactionComms`, `FactionAirDefenseNetwork`, `InterceptionAuthority`, `ProjectileInterceptionEvent`, and `StructureDefenseController` interfaces are absent from this revision. |
+| Active cancellation and live-save containment | `LinkedEventRunner.withdrawTestContact` removes an entry from `incoming`. This does not establish cancellation after execution begins, causal attribution of all descendants, or containment and recovery for projectile flight, secondary effects, and persistent changes. |
+| Native S3 ABM | The current HBM mixins target existing native methods, but this revision cannot demonstrate the approved S3 authority decision and typed destruction outcome. |
+
+`javap -p -s -c` against the retained `NTM-CE-1.12.2-2.6.1.0.jar`
+confirmed SHA-256
+`43B0A3F71E58CCA548D3FF1AA01FAF45AD2EAA5477ADFCAA9D161300B589266D`.
+`TileEntityLaunchPadBase` exposes `launchToEntity(Entity)` and
+`launchToCoordinate(int, int)` returning `IBomb.BombReturnCode`, and
+`finalizeLaunch(Entity)` returning `void`. `EntityMissileAntiBallistic`
+exposes `func_70071_h_()` and `onImpact(RayTraceResult)`, both returning
+`void`. The tick method contains the native entity query, and the tick
+and impact methods call `ExplosionLarge.explode`. This is bytecode
+evidence for the current mixins. S3 still requires verification of its
+approved hooks and their runtime outcomes on the pinned baseline.
+
+Return the missing contracts to S1–S7. Start S8 only after the approved
+revision lands on the release branch and the contracts above are verified.
+
+### S1 production execution observations
+
+The linked scheduler now publishes `EventExecutionChangedEvent` on the
+server after the save acknowledges admission, dispatch reservation,
+native receipts, and terminal changes. Subscribers can correlate the
+execution ID, source ID, template, and native receipts. They can recover
+the latest snapshot by execution ID from `SimulationData` after restart.
+An observer exception is logged and does not interrupt native dispatch.
+This change adds no scheduler admission or cancellation authority.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors

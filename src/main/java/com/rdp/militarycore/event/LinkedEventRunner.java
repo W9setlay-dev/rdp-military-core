@@ -1,6 +1,7 @@
 package com.rdp.militarycore.event;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.events.EventExecutionChangedEvent;
 import com.rdp.militarycore.integration.HbmMissileDefense;
 import com.rdp.militarycore.integration.McHeliGround;
 import com.rdp.militarycore.integration.McHeliTransport;
@@ -27,7 +28,10 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 
 /** Advances template cursors on the server thread. Native dispatch follows an acknowledged save. */
 final class LinkedEventRunner {
@@ -311,7 +315,7 @@ final class LinkedEventRunner {
                 for (int index = 0; index < event.expectedReceipts; index++) {
                     UUID entity = event.nativeId(index);
                     if (event.receipts.contains(entity) || !event.id.equals(impacts.get(entity))) continue;
-                    runtime.submit(() -> data.reviseEvent(event, event.acceptReceipt(entity)))
+                    commitExecution(runtime, event, () -> data.reviseEvent(event, event.acceptReceipt(entity)))
                             .whenComplete((changed, failure) -> {
                                 if (Boolean.TRUE.equals(changed)) impacts.remove(entity);
                                 logFailure(event.id, failure);
@@ -370,7 +374,7 @@ final class LinkedEventRunner {
             return true;
         }
         int cooldown = effectiveCooldown(event, template.cooldownTicks);
-        runtime.submit(() -> runtime.data().scheduleEvent(event, cooldown)).whenComplete((changed, failure) -> {
+        commitExecution(runtime, event, () -> runtime.data().scheduleEvent(event, cooldown)).whenComplete((changed, failure) -> {
             if (failure == null) incoming.remove(event.id);
             logFailure(event.id, failure);
         });
@@ -516,8 +520,8 @@ final class LinkedEventRunner {
             advance(runtime, world, event, template, step, false, "native_launcher_reserved", now);
             return;
         }
-        runtime.submit(() -> runtime.data().reserveEventDispatch(event, step.entityCount(), supply.id,
-                step.stockCost, assignedLauncher))
+        commitExecution(runtime, event, () -> runtime.data().reserveEventDispatch(event, step.entityCount(), supply.id,
+                step.stockCost, assignedLauncher), Objects::nonNull)
                 .whenComplete((fenced, failure) -> {
             logFailure(event.id, failure);
             if (fenced == null) return;
@@ -532,7 +536,7 @@ final class LinkedEventRunner {
                         || template.trigger == EventTemplate.Trigger.WAR_FRONT
                             && !com.rdp.militarycore.integration.StructureCombat
                                 .decision(FactionCore.INSTANCE, world, destination, fenced.id).allowed)) {
-                runtime.submit(() -> runtime.data().cancelUndispatchedEvent(fenced, now(world)))
+                commitExecution(runtime, fenced, () -> runtime.data().cancelUndispatchedEvent(fenced, now(world)))
                         .whenComplete((changed, cancelFailure) -> logFailure(event.id, cancelFailure));
                 return;
             }
@@ -591,7 +595,8 @@ final class LinkedEventRunner {
         } else {
             manifest = null;
         }
-        runtime.submit(() -> runtime.data().reserveEventDispatch(event, 1, home.id, step.stockCost, assignment, manifest))
+        commitExecution(runtime, event, () -> runtime.data().reserveEventDispatch(
+                event, 1, home.id, step.stockCost, assignment, manifest), Objects::nonNull)
                 .whenComplete((fenced, failure) -> {
                     logFailure(event.id, failure);
                     if (fenced == null || !world.getMinecraftServer().isServerRunning()
@@ -601,7 +606,7 @@ final class LinkedEventRunner {
                             || world.getEntityFromUuid(vehicle.getUniqueID()) != vehicle
                             || !(transport ? McHeliGround.canStartTransport(vehicle, step.action.getVariant(), home)
                             : McHeliGround.canStartPatrol(vehicle, step.action.getVariant(), home))) {
-                        runtime.submit(() -> runtime.data().cancelUndispatchedEvent(fenced, now(world)))
+                        commitExecution(runtime, fenced, () -> runtime.data().cancelUndispatchedEvent(fenced, now(world)))
                                 .whenComplete((changed, problem) -> logFailure(event.id, problem));
                         return;
                     }
@@ -637,7 +642,7 @@ final class LinkedEventRunner {
         long now = now(world);
         long due = step.onUnavailable == null ? now
                 : now + template.steps.get(step.onUnavailable).action.getDelayTicks();
-        runtime.submit(() -> runtime.data().declineEventDispatch(fenced, step.onUnavailable, due, reason))
+        commitExecution(runtime, fenced, () -> runtime.data().declineEventDispatch(fenced, step.onUnavailable, due, reason))
                 .whenComplete((changed, failure) -> logFailure(fenced.id, failure));
     }
 
@@ -758,7 +763,8 @@ final class LinkedEventRunner {
         if (next != null) {
             update(runtime, event, event.advance(next, now + template.steps.get(next).action.getDelayTicks(), reason));
         } else if (succeeded) {
-            runtime.submit(() -> runtime.data().reviseEvent(event, event.close(EventExecution.Phase.COMPLETED, reason, now)))
+            EventExecution completed = event.close(EventExecution.Phase.COMPLETED, reason, now);
+            commitExecution(runtime, event, () -> runtime.data().reviseEvent(event, completed))
                     .whenComplete((changed, failure) -> {
                         logFailure(event.id, failure);
                         if (Boolean.TRUE.equals(changed)) {
@@ -791,12 +797,32 @@ final class LinkedEventRunner {
     }
 
     private static void update(SimulationRuntime runtime, EventExecution event, EventExecution revised) {
-        runtime.submit(() -> runtime.data().reviseEvent(event, revised))
+        commitExecution(runtime, event, () -> runtime.data().reviseEvent(event, revised))
                 .whenComplete((changed, failure) -> {
                     logFailure(event.id, failure);
                     if (Boolean.TRUE.equals(changed)) LOGGER.info("Event {} {}/{} {} {}", event.id,
                             revised.template, revised.step, revised.phase, revised.detail);
                 });
+    }
+
+    private static CompletableFuture<Boolean> commitExecution(
+            SimulationRuntime runtime, EventExecution event, SimulationData.Mutation<Boolean> mutation) {
+        return commitExecution(runtime, event, mutation, Boolean.TRUE::equals);
+    }
+
+    private static <T> CompletableFuture<T> commitExecution(
+            SimulationRuntime runtime, EventExecution event, SimulationData.Mutation<T> mutation,
+            Predicate<T> committed) {
+        return runtime.submit(mutation).thenApply(result -> {
+            if (!committed.test(result)) return result;
+            EventExecution saved = runtime.data().getEventExecution(event.id);
+            FactionCore core = FactionCore.INSTANCE;
+            if (saved != null && core != null) {
+                core.getEventBus().postObservation(new EventExecutionChangedEvent(saved),
+                        failure -> LOGGER.warn("Event {} observer failed", saved.id, failure));
+            }
+            return result;
+        });
     }
 
     private static void logFailure(UUID id, Throwable failure) {

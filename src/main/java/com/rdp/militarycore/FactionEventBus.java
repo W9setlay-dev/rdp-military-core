@@ -42,19 +42,27 @@ public final class FactionEventBus {
     }
 
     public <E extends FactionEvent> void post(E event) {
-        Objects.requireNonNull(event, "event");
-
-        List<Consumer<?>> snapshot;
-        synchronized (this) {
-            List<Consumer<?>> registered = subscribers.get(event.getClass());
-            snapshot = registered == null
-                    ? new ArrayList<Consumer<?>>()
-                    : new ArrayList<Consumer<?>>(registered);
-        }
-
-        for (Consumer<?> listener : snapshot) {
+        for (Consumer<?> listener : listeners(event)) {
             dispatch(listener, event);
         }
+    }
+
+    /** Delivers an observation to each subscriber even if another subscriber throws. */
+    public <E extends FactionEvent> void postObservation(E event, Consumer<RuntimeException> onFailure) {
+        Objects.requireNonNull(onFailure, "onFailure");
+        for (Consumer<?> listener : listeners(event)) {
+            try {
+                dispatch(listener, event);
+            } catch (RuntimeException failure) {
+                onFailure.accept(failure);
+            }
+        }
+    }
+
+    private synchronized List<Consumer<?>> listeners(FactionEvent event) {
+        Objects.requireNonNull(event, "event");
+        List<Consumer<?>> registered = subscribers.get(event.getClass());
+        return registered == null ? java.util.Collections.emptyList() : new ArrayList<>(registered);
     }
 
     @SuppressWarnings("unchecked")
