@@ -76,18 +76,37 @@ public final class WarTechProvider {
     }
 
     public static int mobileDefenseCoverage(Entity entity, String owner, int configuredCoverage, boolean radar) {
+        return mobileDefenseReadiness(entity, owner, configuredCoverage, radar).coverage;
+    }
+
+    public static final class MobileDefenseReadiness {
+        private static final MobileDefenseReadiness UNKNOWN = new MobileDefenseReadiness(0, null);
+        public final int coverage;
+        public final Integer loadedRounds;
+
+        private MobileDefenseReadiness(int coverage, Integer loadedRounds) {
+            this.coverage = coverage;
+            this.loadedRounds = loadedRounds;
+        }
+    }
+
+    /** Reads the same native readiness and ammunition used by the airspace policy. */
+    public static MobileDefenseReadiness mobileDefenseReadiness(
+            Entity entity, String owner, int configuredCoverage, boolean radar) {
         com.rdp.militarycore.network.FactionNetworkRole role = mobileDefenseRole(entity, owner);
         if (role != (radar ? com.rdp.militarycore.network.FactionNetworkRole.RADAR_TRUCK
-                : com.rdp.militarycore.network.FactionNetworkRole.MOBILE_AIR_DEFENSE)) return 0;
+                : com.rdp.militarycore.network.FactionNetworkRole.MOBILE_AIR_DEFENSE)) return MobileDefenseReadiness.UNKNOWN;
         try {
             Class<?> type = entity.getClass();
-            if (!Boolean.TRUE.equals(type.getMethod("isLegacyOperational").invoke(entity))) return 0;
-            if (radar) return configuredCoverage;
-            if ((Integer) type.getMethod("loadedCount").invoke(entity) <= 0) return 0;
+            if (!Boolean.TRUE.equals(type.getMethod("isLegacyOperational").invoke(entity))) return MobileDefenseReadiness.UNKNOWN;
+            if (radar) return new MobileDefenseReadiness(configuredCoverage, null);
+            int loaded = (Integer) type.getMethod("loadedCount").invoke(entity);
+            if (loaded <= 0) return new MobileDefenseReadiness(0, 0);
             int nativeRange = (Integer) type.getMethod("getDefenseEngagementRange").invoke(entity);
-            return configuredCoverage > 0 ? Math.min(configuredCoverage, nativeRange) : nativeRange;
+            return new MobileDefenseReadiness(
+                    configuredCoverage > 0 ? Math.min(configuredCoverage, nativeRange) : nativeRange, loaded);
         } catch (ReflectiveOperationException | LinkageError incompatible) {
-            return 0;
+            return MobileDefenseReadiness.UNKNOWN;
         }
     }
 

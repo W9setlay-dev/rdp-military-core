@@ -74,6 +74,19 @@ messages only after the save acknowledges each stock change.
 An engagement-triggered supply request and nearest-defender selection
 across multiple defenders still need implementation and acceptance.
 
+### S5 air defence network readiness
+
+`FactionAirDefenseNetwork` resolves saved node IDs using the loaded
+entity table. The war director uses this same view for route decisions.
+Each mobile node includes its role, loaded state, configured coverage,
+active coverage, and native ammunition count when available.
+`javap -p -s` on WarTech garrison-dev148 SHA-256
+`72F2B2E7E9694D70B70EB663F600F56A8166429C11E936596F80626B00CF963E`
+verified `EntityModernVehicle.loadedCount()I`,
+`getDefenseEngagementRange()I`, and inherited
+`EntityWarTechBase.isLegacyOperational()Z`. Static HBM pad telemetry
+and a crewed network engagement still need live verification.
+
 ## WarTech interception authority in flight
 
 Registered faction batteries bind native mobile and block interceptors

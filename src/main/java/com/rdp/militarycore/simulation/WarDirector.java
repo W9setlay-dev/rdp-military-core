@@ -9,8 +9,7 @@ import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.faction.MissionEligibility.Conflict;
 import com.rdp.militarycore.integration.WarTechProvider;
 import com.rdp.militarycore.network.FactionComms;
-import com.rdp.militarycore.network.FactionNetworkRegistry;
-import com.rdp.militarycore.network.FactionNetworkRole;
+import com.rdp.militarycore.network.FactionAirDefenseNetwork;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
@@ -538,38 +537,25 @@ public final class WarDirector {
     }
 
     private Airspace sampleMobileDefense(WarConfig.Front front, WorldServer world, BlockPos origin, BlockPos target) {
-        List<MobileDefense> launchers = new ArrayList<>();
-        List<MobileDefense> radars = new ArrayList<>();
+        List<FactionAirDefenseNetwork.Node> launchers = new ArrayList<>();
+        List<FactionAirDefenseNetwork.Node> radars = new ArrayList<>();
         boolean uncertain = false;
-        for (FactionNetworkRegistry.NetworkSnapshot network : FactionCore.INSTANCE.getNetworkRegistry(world).getNetworks()) {
-            String owner = network.getFactionId();
-            if (!runtime.data().checkpointHostile(front.attacker, owner)
-                    || blocksLocalEngagement(front.attacker, owner)) continue;
-            for (FactionNetworkRegistry.NodeSnapshot node : network.getNodes()) {
-                boolean radar = node.getRole() == FactionNetworkRole.RADAR_TRUCK
-                        || node.getRole() == FactionNetworkRole.S400_RADAR;
-                if (!radar && node.getRole() != FactionNetworkRole.MOBILE_AIR_DEFENSE) continue;
-                Entity asset = world.getEntityFromUuid(node.getEntityId());
-                if (asset == null) {
-                    uncertain = true;
-                    continue;
-                }
-                int range = WarTechProvider.mobileDefenseCoverage(asset, owner, node.getCoverageBlocks(), radar);
-                if (range <= 0) {
-                    if (node.getRole() == FactionNetworkRole.S400_RADAR
-                            || !asset.getClass().getName().endsWith(".EntityModernVehicle")) uncertain = true;
-                    continue;
-                }
-                MobileDefense assessment = new MobileDefense(owner, asset.getPosition(), range);
-                if (radar) radars.add(assessment);
-                else if (routeDistanceSq(origin, target, assessment.position) <= (double) range * range) {
-                    launchers.add(assessment);
-                }
+        for (FactionAirDefenseNetwork.Node node : FactionAirDefenseNetwork.read(world,
+                FactionCore.INSTANCE.getNetworkRegistry(world),
+                owner -> runtime.data().checkpointHostile(front.attacker, owner)
+                        && !blocksLocalEngagement(front.attacker, owner))) {
+            uncertain |= node.uncertain;
+            int range = node.activeCoverage;
+            if (range <= 0) continue;
+            if (node.isRadar()) radars.add(node);
+            else if (routeDistanceSq(origin, target, node.position) <= (double) range * range) {
+                launchers.add(node);
             }
         }
-        for (MobileDefense launcher : launchers) {
-            if (radars.stream().anyMatch(radar -> radar.owner.equals(launcher.owner)
-                    && routeDistanceSq(radar.position, radar.position, launcher.position) <= (double) radar.range * radar.range)) {
+        for (FactionAirDefenseNetwork.Node launcher : launchers) {
+            if (radars.stream().anyMatch(radar -> radar.faction.equals(launcher.faction)
+                    && routeDistanceSq(radar.position, radar.position, launcher.position)
+                            <= (double) radar.activeCoverage * radar.activeCoverage)) {
                 return Airspace.DENIED;
             }
         }
@@ -842,18 +828,6 @@ public final class WarDirector {
             this.site = site.id;
             this.revision = revision;
             this.expiresAt = expiresAt;
-        }
-    }
-
-    private static final class MobileDefense {
-        final String owner;
-        final BlockPos position;
-        final int range;
-
-        MobileDefense(String owner, BlockPos position, int range) {
-            this.owner = owner;
-            this.position = position;
-            this.range = range;
         }
     }
 
