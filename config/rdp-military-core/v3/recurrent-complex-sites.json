@@ -3,6 +3,19 @@
   "$comment": "Faction-owned Recurrent Complex assignments. Runtime-native entities and defenses require verified live providers.",
   "sites": [
     {
+      "id": "rduc_balistic_interceptor_01",
+      "faction": "rdp:rduc",
+      "facility": "rpuc_forward_base",
+      "natural": true,
+      "autonomy": "LOCAL",
+      "dimensions": [0],
+      "anchors": {
+        "hbm_abm_pad": [21, 4, 12],
+        "hbm_abm_radar": [3, 5, 5],
+        "hbm_abm_battery": [3, 4, 2]
+      }
+    },
+    {
       "id": "rdp_campaign_field_station",
       "faction": "rdp:rduc",
       "facility": "rpuc_forward_base",

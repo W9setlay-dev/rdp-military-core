@@ -16,11 +16,14 @@ import com.rdp.militarycore.simulation.SiteBounds;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
+import org.jetbrains.annotations.NotNull;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /** Submits site sorties to Wingman and observes its native phase. */
@@ -40,7 +43,7 @@ public final class McHeliAir {
         final MCH_EntityAircraft aircraft;
         final UUID site;
         final boolean fpv;
-        final long started;
+        long started;
         private long lastProgress;
         private long returningSince = -1;
         private Vec3d lastPosition;
@@ -99,7 +102,7 @@ public final class McHeliAir {
         return aircraft instanceof MCH_EntityHeli && ParkedVehicleAccess.mcheliAssigned(aircraft)
                 && (McHeliGround.Duty.AIR_PATROL.name().equals(
                         aircraft.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty"))
-                || McHeliFpvCombat.assigned(aircraft));
+                || McHeliFpvCombat.assigned(aircraft) || McHeliInterceptorCombat.assigned(aircraft));
     }
 
     public static void relinquishToPlayer(Entity entity) {
@@ -121,11 +124,14 @@ public final class McHeliAir {
     static void detach(Entity entity) {
         if (!(entity instanceof MCH_EntityHeli) || !assigned((MCH_EntityAircraft) entity)) return;
         WingmanEntry entry = WingmanRegistry.get(entity.getUniqueID());
-        if (entry instanceof SiteSortie && ((SiteSortie) entry).aircraft == entity) {
+        if (!(entry instanceof SiteSortie) || ((SiteSortie) entry).aircraft != entity) return;
+        if (entity.isDead || ((MCH_EntityAircraft) entity).isDestroyed()) {
             release((SiteSortie) entry);
+        } else {
+            persist((MCH_EntityAircraft) entity);
+            WingmanRegistry.remove(entity.getUniqueID());
         }
     }
-
     static boolean onMission(MCH_EntityAircraft aircraft) {
         WingmanEntry entry = WingmanRegistry.get(aircraft.getUniqueID());
         return entry instanceof SiteSortie && ((SiteSortie) entry).aircraft == aircraft
@@ -160,6 +166,7 @@ public final class McHeliAir {
     }
 
     private static void tickFpv(MCH_EntityAircraft aircraft, NBTTagCompound assignment, SimulationData.Site site) {
+        boolean interceptor = McHeliInterceptorCombat.assigned(aircraft);
         WorldServer world = (WorldServer) aircraft.world;
         WingmanEntry active = WingmanRegistry.get(aircraft.getUniqueID());
         SiteSortie sortie = active instanceof SiteSortie && ((SiteSortie) active).aircraft == aircraft
@@ -172,12 +179,13 @@ public final class McHeliAir {
             return;
         }
         if (site == null || aircraft.isDead || aircraft.isDestroyed()
-                || !McHeliFpvCombat.isManaged(aircraft)
+                || !(interceptor ? McHeliInterceptorCombat.weapon(aircraft) != null : McHeliFpvCombat.isManaged(aircraft))
                 || !("rdp:rduc".equals(site.owner) || "rdp:chaos_insurgency".equals(site.owner))) {
             finish(sortie, assignment, "FPV_SITE_OR_PROVIDER_UNAVAILABLE");
             return;
         }
-        if (!McHeliFpvCombat.armOnce(aircraft, assignment)) {
+        if (!(interceptor ? McHeliInterceptorCombat.armOnce(aircraft, assignment)
+                : McHeliFpvCombat.armOnce(aircraft, assignment))) {
             finish(sortie, assignment, "FPV_PAYLOAD_UNAVAILABLE");
             return;
         }
@@ -187,10 +195,16 @@ public final class McHeliAir {
         MarkerRegistry.MarkerInfo marker = helipad(world, site, pad);
         boolean loaded = validRoute(world, site, pad, post);
         boolean parked = marker != null && parkedAt(aircraft, pad);
-        boolean alert = SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site);
+        boolean alert = interceptor ? site.defenseArmed && StationedDefenseCrew.authorizes(world, site, aircraft)
+                && McHeliInterceptorCombat.hasAmmunition(aircraft)
+                : SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site);
         long now = world.getTotalWorldTime();
 
         if (sortie != null) {
+            if (sortie.order == null) {
+                finish(sortie, assignment, parked ? "SORTIE_PARKED" : "NATIVE_OUTCOME_UNVERIFIED");
+                return;
+            }
             if (!site.id.equals(sortie.site) || !loaded || marker == null
                     || !marker.id.equals(sortie.assignedParkingId) || !marker.baseId.equals(sortie.order.baseId)) {
                 finish(sortie, assignment, "FPV_ROUTE_UNAVAILABLE");
@@ -253,7 +267,16 @@ public final class McHeliAir {
     }
 
     static void tick(MCH_EntityAircraft aircraft, NBTTagCompound assignment, SimulationData.Site site) {
-        if ("FPV".equals(assignment.getString("Duty"))) {
+        restore(aircraft, assignment, site);
+        try {
+            tickLoaded(aircraft, assignment, site);
+        } finally {
+            persist(aircraft);
+        }
+    }
+
+    private static void tickLoaded(MCH_EntityAircraft aircraft, NBTTagCompound assignment, SimulationData.Site site) {
+        if ("FPV".equals(assignment.getString("Duty")) || "INTERCEPTOR".equals(assignment.getString("Duty"))) {
             tickFpv(aircraft, assignment, site);
             return;
         }
@@ -295,6 +318,10 @@ public final class McHeliAir {
         long now = world.getTotalWorldTime();
 
         if (sortie != null && sortie.order != null) {
+            if (sortie.order == null) {
+                finish(sortie, assignment, parked ? "SORTIE_PARKED" : "NATIVE_OUTCOME_UNVERIFIED");
+                return;
+            }
             if (!site.id.equals(sortie.site) || !loaded || marker == null
                     || !marker.id.equals(sortie.assignedParkingId) || !marker.baseId.equals(sortie.order.baseId)) {
                 finish(sortie, assignment, "ROUTE_UNAVAILABLE");
@@ -367,9 +394,16 @@ public final class McHeliAir {
 
     private static void launch(MCH_EntityAircraft aircraft, NBTTagCompound assignment, UUID site,
                                MarkerRegistry.MarkerInfo marker, BlockPos post, AutonomousState phase) {
+        if (!com.rdp.militarycore.simulation.AirSortieData.get((WorldServer) aircraft.world)
+                .canRecord(aircraft.getUniqueID())) {
+            setState(assignment, "SUSPENDED", "SORTIE_CAPACITY_REACHED");
+            return;
+        }
         MissionOrder order = new MissionOrder();
         boolean fpv = McHeliFpvCombat.assigned(aircraft);
-        order.missionTypes.add(fpv ? MissionType.STRIKE : MissionType.RECON);
+        boolean interceptor = McHeliInterceptorCombat.assigned(aircraft);
+        order.missionTypes.add(interceptor ? MissionType.CAP : fpv ? MissionType.STRIKE : MissionType.RECON);
+        if (interceptor) order.weapons.add("aamissile");
         if (fpv) {
             order.weapons.add("bomb");
             order.strikePasses = 1;
@@ -383,20 +417,141 @@ public final class McHeliAir {
         UUID id = aircraft.getUniqueID();
         synchronized (WingmanRegistry.class) {
             if (WingmanRegistry.get(id) != null) return;
-            WingmanRegistry.put(id, new SiteSortie(aircraft, site, order, marker, phase, fpv));
+            WingmanRegistry.put(id, new SiteSortie(aircraft, site, order, marker, phase, fpv || interceptor));
         }
-        assignment.setBoolean(fpv ? "FpvSortieAttempted" : "SortieAttempted", true);
+        assignment.setUniqueId("AirSortie", UUID.randomUUID());
+        if (interceptor) WingmanRegistry.get(id).weaponType = "aamissile";
+        assignment.setBoolean(fpv || interceptor ? "FpvSortieAttempted" : "SortieAttempted", true);
         assignment.removeTag("ResumeAirSortie");
         aircraft.throttleDown = false;
         setState(assignment, "CORE_WINGMAN", phase.name());
     }
 
+    /** Saves after a confirmed native release as well as on normal site ticks. */
+    public static void persist(MCH_EntityAircraft aircraft) {
+        if (!(aircraft.world instanceof WorldServer)) return;
+        WingmanEntry entry = WingmanRegistry.get(aircraft.getUniqueID());
+        if (!(entry instanceof SiteSortie) || ((SiteSortie) entry).aircraft != aircraft) return;
+        SiteSortie sortie = (SiteSortie) entry;
+        NBTTagCompound assignment = aircraft.getEntityData().getCompoundTag(ASSIGNMENT);
+        if (!assignment.hasUniqueId("AirSortie")) assignment.setUniqueId("AirSortie", UUID.randomUUID());
+        NBTTagCompound record = new NBTTagCompound();
+        record.setUniqueId("Sortie", Objects.requireNonNull(assignment.getUniqueId("AirSortie")));
+        record.setUniqueId("Site", sortie.site);
+        record.setInteger("Dimension", aircraft.dimension);
+        record.setString("Phase", sortie.autoState.name());
+        record.setTag("Assignment", assignment.copy());
+        NBTTagList ammunition = createAmmunition(aircraft);
+        record.setTag("Ammunition", ammunition);
+        record.setLong("Started", sortie.started);
+        record.setLong("ReturningSince", sortie.returningSince);
+        record.setDouble("TargetX", sortie.autoTargetX);
+        record.setDouble("TargetY", sortie.autoTargetY);
+        record.setDouble("TargetZ", sortie.autoTargetZ);
+        record.setInteger("OrderTimer", sortie.orderTimer);
+        record.setInteger("NodeTimer", sortie.missionNodeTimer);
+        record.setInteger("StrikePasses", sortie.strikePassesRemaining);
+        if (sortie.currentAutoTarget != null) record.setUniqueId("Target", sortie.currentAutoTarget);
+        com.rdp.militarycore.simulation.AirSortieData.get((WorldServer) aircraft.world)
+                .record(aircraft.getUniqueID(), record);
+    }
+
+    @NotNull
+    private static NBTTagList createAmmunition(MCH_EntityAircraft aircraft) {
+        NBTTagList ammunition = new NBTTagList();
+        if (aircraft.getWeapons() != null) {
+            for (com.norwood.mcheli.weapon.MCH_WeaponSet weapon : aircraft.getWeapons()) {
+                NBTTagCompound round = new NBTTagCompound();
+                round.setInteger("Loaded", weapon == null ? 0 : weapon.getAmmo());
+                round.setInteger("Reserve", weapon == null ? 0 : weapon.getRestAllAmmoNum());
+                ammunition.appendTag(round);
+            }
+        }
+        return ammunition;
+    }
+
+    private static void restore(MCH_EntityAircraft aircraft, NBTTagCompound assignment, SimulationData.Site site) {
+        WorldServer world = (WorldServer) aircraft.world;
+        WingmanEntry prior = WingmanRegistry.get(aircraft.getUniqueID());
+        if (prior instanceof SiteSortie && ((SiteSortie) prior).aircraft != aircraft
+                && (((SiteSortie) prior).aircraft.world != world
+                    || !((SiteSortie) prior).aircraft.isAddedToWorld() || ((SiteSortie) prior).aircraft.isDead)) {
+            WingmanRegistry.remove(aircraft.getUniqueID());
+            prior = null;
+        }
+        if (prior != null || site == null || (McHeliFpvCombat.assigned(aircraft) || McHeliInterceptorCombat.assigned(aircraft)
+                ? aircraft.getRiddenByEntity() instanceof EntityPlayer || aircraft.getUavStation() != null
+                : externallyControlled(aircraft))) return;
+        NBTTagCompound record = com.rdp.militarycore.simulation.AirSortieData.get(world).find(aircraft.getUniqueID());
+        if (record == null || !site.id.equals(record.getUniqueId("Site"))
+                || record.getInteger("Dimension") != world.provider.getDimension()) return;
+        if (assignment.hasUniqueId("AirSortie")
+                && !assignment.getUniqueId("AirSortie").equals(record.getUniqueId("Sortie"))) return;
+        NBTTagCompound saved = record.getCompoundTag("Assignment");
+        if (!assignment.getString("Duty").equals(saved.getString("Duty"))
+                || assignment.getLong("Pad") != saved.getLong("Pad")
+                || assignment.getLong("Post") != saved.getLong("Post")) return;
+        BlockPos pad = BlockPos.fromLong(assignment.getLong("Pad"));
+        BlockPos post = BlockPos.fromLong(assignment.getLong("Post"));
+        MarkerRegistry.MarkerInfo marker = helipad(world, site, pad);
+        if (marker == null || !validRoute(world, site, pad, post)) return;
+        AutonomousState phase;
+        try {
+            phase = AutonomousState.valueOf(record.getString("Phase"));
+        } catch (IllegalArgumentException invalid) {
+            setState(assignment, "SUSPENDED", "INVALID_SAVED_SORTIE_PHASE");
+            return;
+        }
+        NBTTagCompound current = assignment.copy();
+        assignment.merge(saved);
+        assignment.setBoolean("InterceptorAmmoInitialized", current.getBoolean("InterceptorAmmoInitialized")
+                || saved.getBoolean("InterceptorAmmoInitialized"));
+        assignment.setInteger("InterceptorReleases", Math.max(current.getInteger("InterceptorReleases"),
+                saved.getInteger("InterceptorReleases")));
+        // A newer entity save may already contain a confirmed release absent from the world receipt.
+        assignment.setBoolean("FpvAmmoInitialized", current.getBoolean("FpvAmmoInitialized")
+                || saved.getBoolean("FpvAmmoInitialized"));
+        if (current.getBoolean("FpvPayloadReleased")) {
+            assignment.setBoolean("FpvPayloadReleased", true);
+            assignment.setLong("FpvPayloadReleasedAt", current.getLong("FpvPayloadReleasedAt"));
+            assignment.setString("FpvPayloadReceipt", current.getString("FpvPayloadReceipt"));
+            if (current.hasUniqueId("FpvReleasedTarget")) {
+                assignment.setUniqueId("FpvReleasedTarget", current.getUniqueId("FpvReleasedTarget"));
+            }
+        }
+        launch(aircraft, assignment, site.id, marker, post, phase);
+        WingmanEntry restored = WingmanRegistry.get(aircraft.getUniqueID());
+        if (!(restored instanceof SiteSortie)) return;
+        SiteSortie sortie = (SiteSortie) restored;
+        assignment.setUniqueId("AirSortie", record.getUniqueId("Sortie"));
+        net.minecraft.nbt.NBTTagList ammunition = record.getTagList("Ammunition", 10);
+        com.norwood.mcheli.weapon.MCH_WeaponSet[] weapons = aircraft.getWeapons();
+        if (weapons != null) {
+            for (int index = 0; index < weapons.length; index++) {
+                if (weapons[index] == null) continue;
+                NBTTagCompound round = ammunition.getCompoundTagAt(index);
+                weapons[index].setAmmo(Math.max(0, Math.min(weapons[index].getAmmo(), round.getInteger("Loaded"))));
+                weapons[index].setReserveAmmo(Math.max(0,
+                        Math.min(weapons[index].getRestAllAmmoNum(), round.getInteger("Reserve"))));
+            }
+        }
+        sortie.started = record.getLong("Started");
+        sortie.returningSince = record.getLong("ReturningSince");
+        sortie.autoTargetX = record.getDouble("TargetX");
+        sortie.autoTargetY = record.getDouble("TargetY");
+        sortie.autoTargetZ = record.getDouble("TargetZ");
+        sortie.orderTimer = record.getInteger("OrderTimer");
+        sortie.missionNodeTimer = record.getInteger("NodeTimer");
+        sortie.strikePassesRemaining = record.getInteger("StrikePasses");
+        sortie.currentAutoTarget = record.hasUniqueId("Target") ? record.getUniqueId("Target") : null;
+    }
     private static void release(SiteSortie sortie) {
         MCH_EntityAircraft aircraft = sortie.aircraft;
         UUID id = aircraft.getUniqueID();
         synchronized (WingmanRegistry.class) {
             if (WingmanRegistry.get(id) != sortie) return;
             WingmanRegistry.remove(id);
+            com.rdp.militarycore.simulation.AirSortieData.get((WorldServer) aircraft.world).close(id);
         }
         if (!externallyControlled(aircraft)) {
             aircraft.throttleUp = false;

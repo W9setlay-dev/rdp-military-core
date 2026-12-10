@@ -58,7 +58,7 @@ public final class McHeliGround {
 
     private McHeliGround() {}
 
-    enum Duty { PARKED, TURRET, FRONTLINE, AIR_PATROL, FPV, TRANSPORT }
+    enum Duty { PARKED, TURRET, FRONTLINE, AIR_PATROL, FPV, INTERCEPTOR, TRANSPORT }
 
     private static MCH_ItemAircraft item(RcSiteConfig.Slot slot) {
         Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(slot.type));
@@ -67,6 +67,7 @@ public final class McHeliGround {
 
     static String diagnose(RcSiteConfig.Slot slot) {
         if (slot.duty == Duty.FPV) return McHeliFpvCombat.diagnose(slot);
+        if (slot.duty == Duty.INTERCEPTOR) return McHeliInterceptorCombat.diagnose(slot);
         if (!McHeliVehicleProvider.isVerified()) return "Verified McHeliCE provider required";
         if (!AccessGuarded.class.isAssignableFrom(MCH_EntityAircraft.class)
                 || !GunnerGuarded.class.isAssignableFrom(MCH_EntityGunner.class)) {
@@ -124,7 +125,8 @@ public final class McHeliGround {
         vehicle.setCommonStatus(3, false);
         vehicle.setCommonStatus(4, false);
         vehicle.setFuel(Math.min(slot.initialPower, vehicle.getMaxFuel()));
-        if (slot.duty == Duty.FPV && !McHeliFpvCombat.loadoutMatches(vehicle)) {
+        if (slot.duty == Duty.FPV && !McHeliFpvCombat.loadoutMatches(vehicle)
+                || slot.duty == Duty.INTERCEPTOR && McHeliInterceptorCombat.weapon(vehicle) == null) {
             vehicle.setDead();
             return null;
         }
@@ -176,7 +178,8 @@ public final class McHeliGround {
 
     public static boolean mayUse(Entity entity, EntityPlayer player) {
         if (ParkedVehicleAccess.mcheliAssigned(entity)
-                && Duty.FPV.name().equals(entity.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty"))) {
+                && (Duty.FPV.name().equals(entity.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty"))
+                || Duty.INTERCEPTOR.name().equals(entity.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty")))) {
             return false;
         }
         SimulationRuntime runtime = runtime(entity);
@@ -224,9 +227,9 @@ public final class McHeliGround {
             }
         }
         if (duty == Duty.PARKED) return;
-        boolean autonomousAircraft = duty == Duty.AIR_PATROL || duty == Duty.FPV;
+        boolean autonomousAircraft = duty == Duty.AIR_PATROL || duty == Duty.FPV || duty == Duty.INTERCEPTOR;
         SimulationData.Site site = site(vehicle, !autonomousAircraft);
-        boolean providerVerified = duty == Duty.FPV
+        boolean providerVerified = duty == Duty.FPV || duty == Duty.INTERCEPTOR
                 ? McHeliVehicleProvider.isFpvVerified() : McHeliVehicleProvider.isVerified();
         if (site == null || vehicle.isDestroyed() || !providerVerified) {
             if (autonomousAircraft) {
@@ -236,7 +239,7 @@ public final class McHeliGround {
             stop(vehicle, assignment, "SITE_UNAVAILABLE");
             return;
         }
-        if (duty == Duty.FPV) {
+        if (duty == Duty.FPV || duty == Duty.INTERCEPTOR) {
             McHeliAir.tick(vehicle, assignment, site);
             return;
         }

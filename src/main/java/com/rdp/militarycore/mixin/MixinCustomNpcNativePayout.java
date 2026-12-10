@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(targets = "noppes.npcs.NoppesUtilPlayer", remap = false)
+@Mixin(value = noppes.npcs.NoppesUtilPlayer.class, remap = false)
 public abstract class MixinCustomNpcNativePayout {
     @Inject(method = "questCompletion(Lnet/minecraft/entity/player/EntityPlayerMP;ILnet/minecraft/item/ItemStack;)V",
             at = @At("HEAD"), cancellable = true)

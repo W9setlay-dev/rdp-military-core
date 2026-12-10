@@ -20,6 +20,22 @@ public class RcSiteConfigTest {
     @Rule public TemporaryFolder folder = new TemporaryFolder();
 
     @Test
+    public void legacyDefensePadsUseTheirOwnNativeMagazineLimits() throws Exception {
+        String pads = ",\"wartech\":[{\"id\":\"sam\",\"type\":\"PANTSIR_S2\",\"interceptors\":12,"
+                + "\"offset\":[4,1,4],\"facing\":\"north\"},"
+                + "{\"id\":\"radar\",\"type\":\"S400_RADAR\",\"offset\":[10,1,4],\"facing\":\"north\"}]"
+                + ",\"defense\":{\"network\":\"legacy\",\"pads\":[\"sam\",\"radar\"],\"territoryRadius\":80}";
+        RcSiteConfig pantsir = read(site("Legacy", pads));
+        assertTrue(pantsir.errors.toString(), pantsir.errors.isEmpty());
+        assertEquals(12, pantsir.sites.get("Legacy").slots.get(0).interceptors);
+        assertFalse(read(site("Overflow", pads.replace("interceptors\":12", "interceptors\":13"))).errors.isEmpty());
+        assertFalse(read(site("TorOverflow", pads.replace("PANTSIR_S2", "TOR_M1"))).errors.isEmpty());
+        assertTrue(read(site("Tor", pads.replace("PANTSIR_S2", "TOR_M1")
+                .replace("interceptors\":12", "interceptors\":8").replace("S400_RADAR", "RADAR_TRUCK"))).errors.isEmpty());
+        assertFalse(read(site("WrongAmmo", pads.replace("PANTSIR_S2", "RADAR_TRUCK"))).errors.isEmpty());
+    }
+
+    @Test
     public void nativeNpcSlotsRetainAuthoredSelectorsAndFallbacks() throws Exception {
         String slots = ",\"npcs\":[{\"id\":\"authored\",\"type\":\"customnpcs:customnpc\",\"role\":\"guard\","
                 + "\"existingName\":\"Authored guard\",\"clone\":\"Relay Guard\",\"cloneTab\":2,"
@@ -493,6 +509,27 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void interceptorDutyRequiresNativeAaUavFiniteRoundsAndCrewlessAssignment() throws Exception {
+        String slot = ",\"mcheli\":[{\"id\":\"interceptor\",\"type\":\"mcheli:ah-6x\","
+                + "\"offset\":[11,1,56],\"facing\":\"north\",\"duty\":\"INTERCEPTOR\","
+                + "\"frontline\":[11,15,70],\"fuel\":500,\"rounds\":6}]";
+        RcSiteConfig valid = read(factionSite("AaSite", "rdp:rduc", slot));
+        assertTrue(valid.errors.toString(), valid.errors.isEmpty());
+        RcSiteConfig.Slot interceptor = valid.sites.get("AaSite").slots.get(0);
+        assertEquals(McHeliGround.Duty.INTERCEPTOR, interceptor.duty);
+        assertEquals(6, interceptor.ammunition);
+        assertEquals(-1, interceptor.gunnerSeat);
+        assertTrue(read(factionSite("OneRound", "rdp:rduc", slot.replace("\"rounds\":6", "\"rounds\":1"))).errors.isEmpty());
+        for (String invalid : new String[] {
+                slot.replace("\"rounds\":6", "\"rounds\":0"),
+                slot.replace("\"rounds\":6", "\"rounds\":7"),
+                slot.replace("\"rounds\":6", "\"rounds\":6,\"gunnerSeat\":0"),
+                slot.replace("mcheli:ah-6x", "mcheli:fpvof34"),
+                slot.replace("\"frontline\":[11,15,70],", "") }) {
+            assertFalse(invalid, read(factionSite("InvalidAa", "rdp:rduc", invalid)).errors.isEmpty());
+        }
+    }
+    @Test
     public void siteHelipadIdsAreStableAndUniquePerPlacement() {
         String firstBase = McHeliAir.siteMarkerBaseId("basemilitar", 0, 100, -50);
         String secondBase = McHeliAir.siteMarkerBaseId("basemilitar", 0, 140, -50);
@@ -658,6 +695,22 @@ public class RcSiteConfigTest {
         assertFalse(SiteOperations.covers(site, 24, 24, 4));
     }
 
+    @Test
+    public void bundledBallisticComplexUsesMeasuredNativePadRadarAndBatteryWithoutFreeStock() throws Exception {
+        RcSiteConfig config = RcSiteConfig.load(java.nio.file.Paths.get(
+                "config/rdp-military-core/v3/recurrent-complex-sites.json"));
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site site = config.sites.get("rduc_balistic_interceptor_01");
+        assertNotNull(site);
+        assertEquals("rdp:rduc", site.faction);
+        assertTrue(site.natural);
+        assertEquals(RcSiteConfig.Autonomy.LOCAL, site.autonomy);
+        assertEquals(new BlockPos(21,4,12), site.anchors.get("hbm_abm_pad"));
+        assertEquals(new BlockPos(3,5,5), site.anchors.get("hbm_abm_radar"));
+        assertEquals(new BlockPos(3,4,2), site.anchors.get("hbm_abm_battery"));
+        assertTrue(site.slots.isEmpty());
+        assertTrue(site.abstractResources.isEmpty());
+    }
     private RcSiteConfig read(String rows) throws Exception {
         Path file = folder.newFile().toPath();
         Files.write(file, ("{\"version\":1,\"sites\":[" + rows + "]}").getBytes(StandardCharsets.UTF_8));

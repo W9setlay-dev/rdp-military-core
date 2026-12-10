@@ -1,11 +1,17 @@
 .gradle/
+bin/
+dumps/
+.mixin.out
+backupsmod
+config/
 build/
 run/
 out/
 logs/
-bin/
 *.iml
+*.log
 .idea/
+gradle-local.properties
 .vscode/
 hs_err_pid*.log
 /src/legacyBetterQuesting/
@@ -13,5 +19,14 @@ hs_err_pid*.log
 !/scripts/verify-native-vehicle.cjs
 /integration/
 *.md
+!/MODLOG.md
+!/docs/LEGACY_AIR_DEFENSE.md
 !/docs/FACTION_TESTS.md
 README.md/
+/opencomputers/
+/resources/
+/llibrary/
+/crafttweaker.log
+/backupsmod/version
+/Clockworks recipes.txt
+/local/client/rtdata.json

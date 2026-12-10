@@ -56,8 +56,9 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             String wingmanEntry = "Lcom/norwood/mcheli/wingman/wingman/WingmanEntry;";
             String resolve = "(Lnet/minecraft/world/WorldServer;" + entity + wingmanEntry + ")" + entity;
             String fire = "(" + entity + entity + entity + "FFLjava/lang/String;)V";
-            return ProviderArchive.matches(ProviderArchive.sourceOf("mcheli"),
-                    "eaa3be682f1fd2961709edf87cc239bba05a031b04e55ffdb65139826ec91cab")
+            return ProviderArchive.matchedHash(ProviderArchive.sourceOf("mcheli"),
+                    "eaa3be682f1fd2961709edf87cc239bba05a031b04e55ffdb65139826ec91cab",
+                    com.rdp.militarycore.ai.adapters.NativeActorProviders.MCHELI_RADAR_INVISIBLE_SHA256) != null
                     && hasNativeMethod(targetClassName, "resolveTarget", resolve)
                     && hasNativeMethod(targetClassName, "tryFire", fire)
                     && hasNativeMethod("com.norwood.mcheli.weapon.MCH_WeaponSet", "use",
@@ -67,7 +68,9 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             return hasNativeMethod(targetClassName, "isValidAATarget", "(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;D)Z");
         }
         if (mixinClassName.endsWith(".MixinMCHAAMissileDecoys")) {
-            return hasNativeMethod(targetClassName, "findSeekerDecoy",
+            return (hasNativeMethod(targetClassName, "onUpdate", "()V")
+                    || hasNativeMethod(targetClassName, "func_70071_h_", "()V"))
+                    && hasNativeMethod(targetClassName, "findSeekerDecoy",
                     "(Lnet/minecraft/entity/Entity;)Lcom/norwood/mcheli/flare/MCH_EntityFlare;");
         }
         if (mixinClassName.endsWith(".MixinCustomNpcCheckpointTarget")) {
@@ -82,6 +85,14 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             return hasNativeMethod(targetClassName, "engageTarget", "(Lnet/minecraft/entity/Entity;)Z")
                     && hasNativeMethod("com.wartec.wartecmod.port.integration.HbmPoweredTileEntity",
                     "getOwnerTeam", "()Ljava/lang/String;");
+        }
+        if (mixinClassName.endsWith(".MixinWarTechLegacySiteDefense")) {
+            return ProviderArchive.matches(ProviderArchive.sourceOf("wartecmod"),
+                    com.rdp.militarycore.integration.WarTechProvider.GARRISON_SHA256)
+                    && hasNativeMethod(targetClassName, "tickShorad", "()V")
+                    && hasNativeMethod(targetClassName, "releaseShorad", "(Lnet/minecraft/entity/Entity;)V")
+                    && hasNativeMethod(targetClassName, "isGunTargetValid", "(Lnet/minecraft/entity/Entity;)Z")
+                    && hasNativeMethod(targetClassName, "fireGunBurst", "(Lnet/minecraft/entity/Entity;DDDD)V");
         }
         if (mixinClassName.endsWith(".MixinWarTechSiteDefense")) {
             return hasNativeMethod(targetClassName, "eligible", "(Lnet/minecraft/entity/Entity;)Z");

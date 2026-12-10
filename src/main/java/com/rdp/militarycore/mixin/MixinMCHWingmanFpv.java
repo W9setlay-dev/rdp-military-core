@@ -18,7 +18,9 @@ public abstract class MixinMCHWingmanFpv {
     @Inject(method = "resolveTarget", at = @At("RETURN"), cancellable = true)
     private void rdpResolveAuthorizedFpvTarget(WorldServer world, Entity wingman, WingmanEntry entry,
                                                CallbackInfoReturnable<Entity> callback) {
-        if (McHeliFpvCombat.isAssigned(wingman)) {
+        if (com.rdp.militarycore.integration.McHeliInterceptorCombat.assigned(wingman)) {
+            callback.setReturnValue(com.rdp.militarycore.integration.McHeliInterceptorCombat.resolveTarget(world, wingman));
+        } else if (McHeliFpvCombat.isAssigned(wingman)) {
             callback.setReturnValue(McHeliFpvCombat.resolveTarget(world, wingman));
         }
     }
@@ -26,6 +28,8 @@ public abstract class MixinMCHWingmanFpv {
     @Redirect(method = "tryFire", at = @At(value = "INVOKE", target =
             "Lcom/norwood/mcheli/weapon/MCH_WeaponSet;use(Lcom/norwood/mcheli/weapon/MCH_WeaponParam;)Z"))
     private boolean rdpUseFiniteFpvPayload(MCH_WeaponSet weapon, MCH_WeaponParam shot) {
-        return McHeliFpvCombat.useFinite(weapon, shot);
+        return com.rdp.militarycore.integration.McHeliInterceptorCombat.assigned(shot.entity)
+                ? com.rdp.militarycore.integration.McHeliInterceptorCombat.useFinite(weapon, shot)
+                : McHeliFpvCombat.useFinite(weapon, shot);
     }
 }

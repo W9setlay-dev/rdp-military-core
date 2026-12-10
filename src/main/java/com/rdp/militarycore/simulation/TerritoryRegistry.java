@@ -71,6 +71,11 @@ public final class TerritoryRegistry extends WorldSavedData {
         return owner;
     }
 
+    boolean allowsAirspace(int dimension, BlockPos position, java.util.function.Predicate<String> allowedOwner) {
+        Map<UUID, TerritoryClaim> atChunk = chunkClaims.get(new ChunkKey(
+                dimension, position.getX() >> 4, position.getZ() >> 4));
+        return atChunk == null || atChunk.values().stream().allMatch(claim -> allowedOwner.test(claim.owner));
+    }
     boolean intersectsForeignClaim(SiteBounds bounds, String allowedOwner) {
         for (int x = bounds.min.getX() >> 4; x <= bounds.max.getX() >> 4; x++) {
             for (int z = bounds.min.getZ() >> 4; z <= bounds.max.getZ() >> 4; z++) {
@@ -106,7 +111,7 @@ public final class TerritoryRegistry extends WorldSavedData {
         int maxChunkX = site.bounds.max.getX() >> 4;
         int minChunkZ = site.bounds.min.getZ() >> 4;
         int maxChunkZ = site.bounds.max.getZ() >> 4;
-        Set<TerritoryKey> desiredKeys = new HashSet<TerritoryKey>();
+        Set<TerritoryKey> desiredKeys = new HashSet<>();
         boolean replayed = true;
         for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
             for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
@@ -185,7 +190,7 @@ public final class TerritoryRegistry extends WorldSavedData {
         Objects.requireNonNull(root, "root");
         root.setInteger("SchemaVersion", SCHEMA_VERSION);
         NBTTagList rows = new NBTTagList();
-        List<TerritoryKey> keys = new ArrayList<TerritoryKey>(claims.keySet());
+        List<TerritoryKey> keys = new ArrayList<>(claims.keySet());
         Collections.sort(keys, Comparator
                 .comparingInt(TerritoryKey::getDimension)
                 .thenComparingInt(TerritoryKey::getChunkX)
@@ -209,7 +214,7 @@ public final class TerritoryRegistry extends WorldSavedData {
     private void put(TerritoryClaim claim) {
         claims.put(claim.key, claim);
         chunkClaims.computeIfAbsent(new ChunkKey(claim.key.dimension, claim.key.chunkX, claim.key.chunkZ),
-                key -> new HashMap<UUID, TerritoryClaim>()).put(claim.key.site, claim);
+                key -> new HashMap<>()).put(claim.key.site, claim);
         markDirty();
     }
 
@@ -228,7 +233,7 @@ public final class TerritoryRegistry extends WorldSavedData {
     }
 
     private void bindToDimension(int dimension) {
-        if (boundDimension != null && boundDimension.intValue() != dimension) {
+        if (boundDimension != null && boundDimension != dimension) {
             throw new IllegalStateException("Territory registry is already bound to another dimension.");
         }
         for (TerritoryKey key : claims.keySet()) {

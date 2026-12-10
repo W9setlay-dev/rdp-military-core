@@ -17,6 +17,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.Loader;
 
 import java.lang.reflect.Method;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Resolves block authority for a managed native operation at the position being changed. */
@@ -62,7 +63,7 @@ public final class StructureCombat {
         int dimension = world.provider.getDimension();
         if (event == null || event.dimension != dimension
                 || (event.phase != EventExecution.Phase.DISPATCHING && event.phase != EventExecution.Phase.OBSERVING)
-                || world.getMinecraftServer().getWorld(0).getTotalWorldTime() >= event.deadline) {
+                || Objects.requireNonNull(world.getMinecraftServer()).getWorld(0).getTotalWorldTime() >= event.deadline) {
             return deny("no active operation in this dimension");
         }
         SimulationData.Site supply = data.getSite(event.supplySite);

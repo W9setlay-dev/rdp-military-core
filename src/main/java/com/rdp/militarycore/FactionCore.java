@@ -135,6 +135,7 @@ public final class FactionCore {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        com.rdp.militarycore.integration.HbmStructureTurrets.registerAirTargets();
         v3Profile = null;
         try {
             V3Profile profile = readV3Profile();

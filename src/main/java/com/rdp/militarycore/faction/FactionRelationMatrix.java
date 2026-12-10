@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Objects;
 
 public final class FactionRelationMatrix {
-    private final Map<Pair, FactionRelation> relations = new HashMap<Pair, FactionRelation>();
+    private final Map<Pair, FactionRelation> relations = new HashMap<>();
 
     public synchronized FactionRelation getRelation(String firstFactionId, String secondFactionId) {
         String first = FactionIds.requireValid(firstFactionId);

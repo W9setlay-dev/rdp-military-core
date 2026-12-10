@@ -7,7 +7,6 @@ import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.config.V3Profile;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.events.PlayerSiteIncidentEvent;
-import com.rdp.militarycore.simulation.PlayerIncident;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.player.EntityPlayer;
@@ -26,6 +25,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import javax.annotation.Nonnull;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -307,6 +307,20 @@ public final class SiteAuthorization {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onUse(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getWorld() instanceof WorldServer)) return;
+        if (net.minecraftforge.fml.common.Loader.isModLoaded("hbm")
+                && com.rdp.militarycore.integration.HbmStructureTurrets.deniesInteraction(
+                        (WorldServer) event.getWorld(), event.getPos(), event.getEntityPlayer())) {
+            event.setUseBlock(net.minecraftforge.fml.common.eventhandler.Event.Result.DENY);
+            event.setUseItem(net.minecraftforge.fml.common.eventhandler.Event.Result.DENY);
+            event.setCanceled(true);
+            return;
+        }
+        SiteAction action = getAction(event);
+        if (denied(event.getEntityPlayer(), event.getPos(), action)) event.setCanceled(true);
+    }
+
+    @Nonnull
+    private SiteAction getAction(PlayerInteractEvent.RightClickBlock event) {
         WorldServer world = (WorldServer) event.getWorld();
         BlockPos position = event.getPos();
         SimulationRuntime runtime = core.getSimulation();
@@ -317,7 +331,7 @@ public final class SiteAuthorization {
             action = world.isBlockLoaded(position) && world.getTileEntity(position) != null
                     ? SiteAction.USE_TILE : SiteAction.USE_BLOCK;
         }
-        if (denied(event.getEntityPlayer(), event.getPos(), action)) event.setCanceled(true);
+        return action;
     }
 
     private boolean denied(EntityPlayer player, BlockPos pos, SiteAction action) {

@@ -35,6 +35,11 @@ public final class WarTechDefenseFlight {
         RegisteredSites sites = RegisteredSites.current();
         if (sites == null) return;
         bind(sites, sites.nativeMissileSite((WorldServer) launcher.getWorld(), launcher.getPos()), missile, target);
+        NBTTagCompound engagement = missile.getEntityData().getCompoundTag(ENGAGEMENT);
+        if (engagement.hasUniqueId("Site")) {
+            engagement.setLong("BlockLauncher", launcher.getPos().toLong());
+            engagement.setString("BlockLauncherType", launcher.getClass().getName());
+        }
     }
 
     public static void bindVehicle(Entity launcher, EntityWarTechMissile missile, Entity target) {
@@ -42,6 +47,11 @@ public final class WarTechDefenseFlight {
         RegisteredSites sites = RegisteredSites.current();
         if (sites == null) return;
         bind(sites, sites.defenseVehicleSite((WorldServer) launcher.world, launcher), missile, target);
+        NBTTagCompound engagement = missile.getEntityData().getCompoundTag(ENGAGEMENT);
+        if (engagement.hasUniqueId("Site")) {
+            engagement.setUniqueId("Launcher", launcher.getUniqueID());
+            engagement.setInteger("Tier", WarTechProvider.defenseTier(launcher));
+        }
     }
 
     private static void bind(RegisteredSites sites, SimulationData.Site site,
@@ -65,9 +75,32 @@ public final class WarTechDefenseFlight {
         // The provider may restore an old numeric entity ID when a saved missile rejoins.
         if (sites == null || !faction.equals(missile.getOwnerTeam())) return false;
         UUID site = engagement.getUniqueId("Site");
+        Entity launcher = engagement.hasUniqueId("Launcher")
+                ? world.getEntityFromUuid(engagement.getUniqueId("Launcher")) : null;
+        com.rdp.militarycore.simulation.SimulationRuntime runtime = FactionCore.INSTANCE == null
+                ? null : FactionCore.INSTANCE.getSimulation();
+        if (runtime == null || !runtime.isLoaded() || !runtime.belongsToServer(world)) return false;
+        SimulationData.Site station = runtime.data().getSite(site);
+        if (engagement.hasKey("BlockLauncher", 4)) {
+            net.minecraft.util.math.BlockPos position = net.minecraft.util.math.BlockPos.fromLong(engagement.getLong("BlockLauncher"));
+            if (!world.isBlockLoaded(position)) return false;
+            TileEntity tile = world.getTileEntity(position);
+            if (tile == null || tile.isInvalid() || !tile.getClass().getName().equals(engagement.getString("BlockLauncherType"))
+                    || station == null || !station.bounds.contains(position)) return false;
+            try {
+                if (!faction.equals(tile.getClass().getMethod("getOwnerTeam").invoke(tile))) return false;
+            } catch (ReflectiveOperationException | LinkageError incompatible) {
+                return false;
+            }
+        }
+        if (!StationedDefenseCrew.authorizes(world, station, launcher)) return false;
         InterceptionAuthority.Resolution resolution = InterceptionAuthority.resolve(world, engagement.getUniqueId("Target"),
-                null, target -> sites.permitsDefenseFlight(world, site, faction, target));
+                null, target -> sites.permitsDefenseFlight(world, site, faction, target)
+                        && (!McHeliVehicleProvider.radarInvisible(target) || engagement.getInteger("Tier") == 1
+                        && StationedDefenseCrew.visualAuthorizes(world, station, target, launcher)));
         if (resolution.decision != InterceptionAuthority.Decision.INTERCEPT) return false;
+        engagement.setString("ContactType", McHeliVehicleProvider.radarInvisible(resolution.target) ? "VISUAL" : "RADAR");
+        engagement.setLong("ContactValidUntil", world.getTotalWorldTime() + 1);
         if (trackedId != resolution.target.getEntityId()) missile.setTrackedEntity(resolution.target);
         if (resolution.target instanceof CoreGuidedProjectile && !engagement.getBoolean(ENGAGEMENT_REPORTED)) {
             engagement.setBoolean(ENGAGEMENT_REPORTED, true);

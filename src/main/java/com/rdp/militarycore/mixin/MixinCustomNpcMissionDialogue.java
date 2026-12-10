@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(targets = "noppes.npcs.EventHooks", remap = false)
+@Mixin(value = noppes.npcs.EventHooks.class, remap = false)
 public abstract class MixinCustomNpcMissionDialogue {
     @Inject(method = "onNPCDialog", at = @At("HEAD"), cancellable = true)
     private static void rdpRefuseUnsafeDialogue(EntityNPCInterface npc, EntityPlayer player, Dialog dialog,

@@ -9,7 +9,7 @@ import techguns.world.structures.MilitaryCamp;
 
 import java.util.Random;
 
-@Mixin(targets = "techguns.world.structures.MilitaryBaseStructure", remap = false)
+@Mixin(value = techguns.world.structures.MilitaryBaseStructure.class, remap = false)
 public abstract class MixinTechgunsMilitaryBaseStructure {
     @Redirect(method = "spawnStructureWorldgen", at = @At(value = "INVOKE",
             target = "Ltechguns/world/structures/MilitaryCamp;setBlocks(Lnet/minecraft/world/World;Ljava/util/Random;)V"),

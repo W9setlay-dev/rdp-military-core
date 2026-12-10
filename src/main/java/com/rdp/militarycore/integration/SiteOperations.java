@@ -5,7 +5,6 @@ import com.rdp.militarycore.claims.SiteAction;
 import com.rdp.militarycore.config.V3Profile.SiteSettings;
 import com.rdp.militarycore.event.EventSpawnException;
 import com.rdp.militarycore.event.MinecraftEventSpawner;
-import com.rdp.militarycore.faction.FactionIds;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.projectile.CoreGuidedProjectile;
@@ -155,7 +154,7 @@ final class SiteOperations {
     private boolean stillAuthorized(ActiveSite point, NBTTagCompound launch) {
         if (launch.getBoolean("OperatorApproved")) return true;
         if (!launch.hasUniqueId("RequestedBy")) return false;
-        EntityPlayer player = point.world.getPlayerEntityByUUID(launch.getUniqueId("RequestedBy"));
+        EntityPlayer player = point.world.getPlayerEntityByUUID(Objects.requireNonNull(launch.getUniqueId("RequestedBy")));
         return granted(point, player, false);
     }
 
@@ -418,7 +417,7 @@ final class SiteOperations {
             vehicle.getEntityData().setLong("RdpDefensePad", pad.toLong());
             vehicle.getClass().getMethod("setOwnerTeam", String.class).invoke(vehicle, point.site.owner);
             vehicle.getClass().getMethod("setDeployed", boolean.class).invoke(vehicle, true);
-            if (!"RADAR_9S18".equals(slot.type) && runtime.data().getSite(point.site.id).defenseArmed) {
+            if (!WarTechProvider.isRadarType(slot.type) && runtime.data().getSite(point.site.id).defenseArmed) {
                 vehicle.getClass().getMethod("setLegacyFireMode", int.class).invoke(vehicle, 1);
             }
         }
@@ -432,7 +431,7 @@ final class SiteOperations {
         if (point.mapping.defense == null) return "defense pads not configured";
         if (!currentForDefense(point, world)) return "native defense held by site autonomy";
         for (RcSiteConfig.Slot pad : point.mapping.slots) {
-            if (!point.mapping.defense.pads.contains(pad.id) || "RADAR_9S18".equals(pad.type)) continue;
+            if (!point.mapping.defense.pads.contains(pad.id) || WarTechProvider.isRadarType(pad.type)) continue;
             Entity launcher = world.getEntityFromUuid(padId(point, pad));
             if (launcher == null || !livePad(point, launcher) || !site.owner.equals(SiteDeployment.Vehicle.team(launcher))
                     || !operational(launcher)) continue;
@@ -441,11 +440,17 @@ final class SiteOperations {
                         && hasRadar(peer, launcher, point.mapping.defense.linkRange)) return null;
             }
         }
+        for (net.minecraft.tileentity.TileEntity tile : world.loadedTileEntityList) {
+            if (site.bounds.contains(tile.getPos()) && WarTechProvider.blockDefenseReady(tile, site.owner)
+                    && StationedDefenseCrew.authorizes(world, site, null)) return null;
+        }
         return "operational launcher or linked radar unavailable";
     }
 
     boolean permitsBlock(SimulationData.Site site, WorldServer world, String team, Entity target) {
-        return permitsFlight(site, world, team, target) && !HbmMissileDefense.hasActiveInterceptor(world, target, site.owner);
+        return !McHeliVehicleProvider.radarInvisible(target) && StationedDefenseCrew.authorizes(world, site, null)
+                && permitsFlight(site, world, team, target) && !HbmMissileDefense.hasActiveInterceptor(world, target, site.owner)
+                && !McHeliInterceptorCombat.reserved(target);
     }
 
     boolean permitsFlight(SimulationData.Site site, WorldServer world, String team, Entity target) {
@@ -458,7 +463,7 @@ final class SiteOperations {
         if (!site.defenseArmed) return false;
         for (ActiveSite other : active.values()) {
             if (currentForDefense(other, world) && networkPeers(point, other, world)
-                    && covers(other.site, target.posX, target.posZ, other.mapping.defense.territoryRadius)) return true;
+                    && InterceptionAuthority.protects(runtime, world, other.site, target.getPosition())) return true;
         }
         return false;
     }
@@ -477,29 +482,40 @@ final class SiteOperations {
         if (!currentForDefense(point, world) || !runtime.data().getSite(point.site.id).defenseArmed
                 || !point.site.owner.equals(Objects.requireNonNull(asset).owner) || point.mapping.defense == null
                 || !livePad(point, vehicle) || !hostile(point.site.owner, target)) return false;
-        if (HbmMissileDefense.hasActiveInterceptor(world, target, point.site.owner)) return false;
+        if (!StationedDefenseCrew.authorizes(world, point.site, vehicle)
+                || HbmMissileDefense.hasActiveInterceptor(world, target, point.site.owner)
+                || McHeliInterceptorCombat.reserved(target)) return false;
         RcSiteConfig.Defense defense = point.mapping.defense;
         if (!configuredPad(point, vehicle) || !point.site.owner.equals(SiteDeployment.Vehicle.team(vehicle))) return false;
         boolean covered = false;
-        boolean radar = false;
+        boolean radar = visualContact(world, point.site, vehicle, target);
+        if (McHeliVehicleProvider.radarInvisible(target) && !radar) return false;
         for (ActiveSite other : active.values()) {
             if (!currentForDefense(other, world) || !networkPeers(point, other, world)) continue;
             // A site's airspace extends the full height of the world over its protected footprint.
-            covered |= covers(other.site, target.posX, target.posZ, other.mapping.defense.territoryRadius);
+            covered |= InterceptionAuthority.protects(runtime, world, other.site, target.getPosition());
             if (!radar) radar = hasRadar(other, vehicle, defense.linkRange);
             if (covered && radar) return true;
         }
         return false;
     }
 
+    private static boolean visualContact(WorldServer world, SimulationData.Site site, Entity vehicle, Entity target) {
+        if (!McHeliVehicleProvider.radarInvisible(target)) return false;
+        return WarTechProvider.defenseTier(vehicle) == 1
+                && StationedDefenseCrew.visualAuthorizes(world, site, target, vehicle);
+    }
     private boolean hasRadar(ActiveSite point, Entity launcher, int range) {
         int distance = Math.min(range, point.mapping.defense.linkRange);
         for (RcSiteConfig.Slot pad : point.mapping.slots) {
-            if (!point.mapping.defense.pads.contains(pad.id) || !"RADAR_9S18".equals(pad.type)) continue;
+            if (!point.mapping.defense.pads.contains(pad.id) || !WarTechProvider.isRadarType(pad.type)) continue;
             Entity radar = point.world.getEntityFromUuid(padId(point, pad));
             if (radar == null || !livePad(point, radar) || radar.getDistanceSq(launcher) > distance * distance
                     || !point.site.owner.equals(SiteDeployment.Vehicle.team(radar))) continue;
-            if (operational(radar)) return true;
+            SimulationData.Asset shooter = runtime.activeAsset(launcher);
+            boolean local = shooter != null && point.site.id.equals(shooter.siteId);
+            if (operational(radar) && (local
+                    || InterceptionAuthority.linked(point.world, point.site.owner, radar, launcher))) return true;
         }
         return false;
     }

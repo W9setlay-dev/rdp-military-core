@@ -86,3 +86,121 @@ Use [UP_TO_DATE_MILITARY_BASELINE_AUDIT.md](UP_TO_DATE_MILITARY_BASELINE_AUDIT.m
 for the consolidated status matrix and
 [COMPLETE_WAR_POLITICS_MILITARY_EXECUTION_PROMPT.md](COMPLETE_WAR_POLITICS_MILITARY_EXECUTION_PROMPT.md)
 for the complete implementation sequence.
+
+## Layered air defense candidate, 2026-12-09
+
+Status is PARTIAL. The active RDP V3 Lab has not received this candidate.
+
+Java 8 is Temurin 1.8.0_502. Military Core targets Forge 14.23.5.2847. FullPack test and reobfuscation verification passed with 268 tests and zero failures or errors. The final build log contains zero mixin target warnings. The candidate SHA-256 is AED4104D938B2AF16350D244C118ABC1711098644418159385333425690DF3FA.
+
+The coreOnly baseline initially failed because WarDirector imported excluded runtime code and NativeActorProviders imported the integrated WarTech provider. The profile now excludes WarDirector and shares the WarTech hash constant through the model-compatible actor provider. Java 8 coreOnly tests pass and reobfJar is deliberately skipped.
+
+Implemented source paths cover shared site and territorial airspace admission, overlapping foreign-claim vetoes, live registered remote sensor links, cross-faction HBM reservation exclusion, managed HBM turret control and GUI access, live explicitly enrolled air_defense_crew checks, and saved receipts for existing RDP wingman sorties. Crew bindings persist the site, owning faction, native faction and native role. Existing managed defenses enter HOLD until an eligible crew has been explicitly enrolled. Save reconciliation preserves confirmed FPV releases and caps restored ammunition at the lower saved or native amount.
+
+McHeliCE source now accepts RadarInvisible in aircraft TXT and YAML definitions, defaults it to false, excludes those aircraft from advanced server radar acquisition and emitter handoff, and denies retained PPI locks. Its new provider artifact has not been built or consumed by Military Core. The installed provider remains the dependency for the passing Military Core build.
+
+Exact executed Military Core commands are recorded below. The fullPack argument file contains all installed dependency paths and the existing MCP-remapped RDP Core test dependency.
+
+```powershell
+$env:JAVA_HOME = 'D:/Forge Modding/jdk-1.8.0'
+./gradlew.bat --offline -PrdpBuildProfile=coreOnly test reobfJar
+$argsList = Get-Content .gradle/layered-air-defense/fullpack-arguments.txt
+./gradlew.bat @argsList
+```
+
+Build receipts are .gradle/layered-air-defense/core-final.log and fullpack-final.log. Raw javap signatures, bytecode and the platform route index are in the same directory. The signature ledger is docs/V3_NATIVE_API_EVIDENCE.md. The WorldSavedData, territorial overlap and managed-access regression tests pass. This test evidence does not establish native sortie flight or two-player access acceptance.
+
+A copied full-pack startup fixture is under build/release-evidence/layered-air-defense-runtime. Its exact launch arguments are .gradle/layered-air-defense/runtime.args and its process output is runtime-out.log and runtime-err.log in that directory. The copied pack successfully loaded 279 mods at 12:15:18 local time, with no MixinApplyError or injection failure in the captured log. The client closed normally at 12:16:13. Gameplay acceptance remains pending.
+
+McHeliCE build attempts and their exact failures are retained under McHeliCE-master/build/layered-air-defense-build-*.log. Recovery used a temporary build-local Gradle init script to select installed Temurin Java 8, fetch Kotlin library artifacts from Maven Central, and point RFG at build-local copies of verified Minecraft 1.12.2 SRG, exception and formatter inputs. The initial missing-toolchain and mapping-input failures were resolved. The latest attempt reached Minecraft decompilation and failed committing a 3072 MiB worker heap while the copied game was running. No provider replacement or Lab promotion occurred.
+
+Outstanding implementation and acceptance cover native CAP interceptor drone missions, all per-platform altitude/speed envelopes, radar-invisible visual authorization and cross-provider integration, ground-unit turret placement with resource settlement and claim-only deployment identities, complete crew and machine-gun runtime checks, Geran-2/Geran-5 swarms and missile saturation, player aircraft and infantry-group protection, two real player access sessions, save/world-restart sortie fixtures, and final Lab installation. The rduc_balistic_interceptor_01 complex and exact launch-pad behavior still require an end-to-end fixture.
+
+The copied runtime used Cleanroom 0.6.12-alpha, FML 14.23.5.2864 and OpenJDK 25.0.4.1, as recorded in its latest.log. This startup receipt covers the Military Core candidate with the installed McHeliCE provider. It does not cover the new McHeliCE aircraft setting. Subsequent sequential provider-build recovery completed vanilla decompilation and cleanup. The next failure was applyJST because net.neoforged.jst:jst-cli-bundle:1.0.67 could not be downloaded from Maven Central, with Java reporting Network is unreachable. Logs are McHeliCE-master/build/layered-air-defense-build-transformer.log and layered-air-defense-build-ipv4.log. Three aircraft-definition parser regression tests have been added in McHeliCE but remain unexecuted until that provider build reaches test execution.
+
+## Ground deployment continuation 2026-12-09
+
+This continuation supersedes the earlier source and build status. The candidate remains PARTIAL and awaits full gameplay acceptance and Lab promotion.
+
+The user selected a native carried turret item, with native ammunition and power supplied separately. The initial portable model is HBM Sentry. GroundTurretDeployment accepts enrolled WarTech garrison NPCs, verified CustomNPCs and verified Techguns actors with linked TGSpawnerNPCData. A unit must be grounded, within four blocks and in the placement chunk. Ownership, loaded placement, foreign claims and live local crew are checked before placement. The native held-item setter/getter confirms the debit. Per-operation unit receipts and WorldSavedData preserve retry identities. Completed operations retain their IDs and do not recreate destroyed turrets. Claim-only deployments retain faction ownership and receive the same server interaction, GUI, container and control checks.
+
+The command requires level 4. Player issuers also require owning-faction membership and the unit's dimension. Reuse the operation UUID when retrying.
+
+```text
+/faction turret deploy <unit UUID or selector> <x> <y> <z> <operation UUID>
+/faction ai enroll <local-entity> <faction> <site> air_defense_crew
+```
+
+Java 8 coreOnly test/reobfJar passes with the deliberate packaging skip. FullPack test/reobfJar passes with 270 tests and 0 failures/errors. Current Military Core SHA-256 is AFC401F7C47B04337C786EC24663720C66142D3314B81F0119C3202B7952A6C6. Receipts are .gradle/layered-air-defense/deployment-core.log and deployment-fullpack.log. The fullPack dependency arguments are fullpack-candidate-arguments.txt in that directory. TurretDeploymentDataTest covers committed replay, conflicting identities, copy isolation and invalid reload preservation.
+
+McHeliCE now passes 56 tests and packaging. Its Java 8 artifact SHA-256 is CB363DF5F6DFBBB83BFD85519212B69C56C75C78C1EF4F5F66151EC82C98D50D, with class major version 52 verified by javap. Military Core consumes the rebuilt API and pins this exact runtime artifact. WarTech long-range engagement denies radar-invisible aircraft. Tier-one mobile defense requires a current crew visual observation within 64 blocks, and guidance rechecks crew and contact authority. The YAML unit test exercises the javap-verified mapper, with full aircraft loading reserved for Forge acceptance.
+
+The earlier 279-mod startup receipt used Military Core AED4104D938B2AF16350D244C118ABC1711098644418159385333425690DF3FA and the installed McHeliCE provider. It does not establish startup or gameplay acceptance of this newer pair. Remaining work includes native CAP interceptor-drone missions, the complete target/envelope and saturation fixtures, all-three-provider deployment fixtures, real player GUI/packet sessions, restart fixtures, complete crew-loss behavior and final Lab installation. The active Lab has not received these artifacts.
+
+## Completeness review 2026-12-09, continuation
+
+Overall acceptance is FAIL / INCOMPLETE. This review supersedes earlier candidate hashes and distinguishes passing builds from missing native acceptance.
+
+| Definition-of-done criterion | Verified receipt | Remaining acceptance |
+| --- | --- | --- |
+| 1. Builds and native linkage | Java 8 fullPack test/reobfJar passed, 270 tests, zero failures/errors. Latest log is `.gradle/layered-air-defense/completeness-fullpack.log`. CoreOnly last passed with its agreed model-only packaging skip. McHeliCE passed 56 tests and packaging. | Exact Forge 14.23.5.2847 runtime fixture remains outstanding. The copied Lab uses Cleanroom 0.6.12-alpha / FML 14.23.5.2864 / Java 25. Zero-target-warning gate FAILS on two compatibility-mod targets listed below. |
+| 2. Spatial authority | Territorial overlap policy JUnit cases pass. Shared site/claim admission and live network-link checks are implemented. | Native site-only/claim-only/foreign/outside/link-loss and moving-boundary interception fixtures remain outstanding. |
+| 3. Target coverage and reservations | Provider signatures, route index and candidate stealth field are recorded. Native stealth acquisition filtering and crew visual checks compile. | Complete per-platform envelopes and all target-class, Geran swarm, mixed-group, player-aircraft and both-order/same-tick exactly-one-launch/debit fixtures remain outstanding. The exact rduc_balistic_interceptor_01 pad fixture is outstanding. |
+| 4. Durable interceptor drones | WorldSavedData receipt tests pass. This continuation fixed a restore guard that incorrectly rejected autonomous FPVs merely because they are UAVs. | Native CAP AA mission support is not implemented. Native release, finite-ammo and full save/stop/restart/reload reconciliation remain unaccepted. Existing STRIKE regression flight remains outstanding. |
+| 5. Deployment and access | Native-item Sentry deployment, persistent operation identities and server access guards compile. Saved-data and fail-closed access tests pass. This continuation fixed claim-only classification when a request UUID equals a registered site UUID. | All three physical ground-actor deployments, hostile/friendly behavior, interrupted retry, two-player GUI/open-container/packet/receiver mutations and successful member controls remain outstanding. Portable model currently covers Sentry only. |
+| 6. Crew | Explicit native faction/role bindings, life/incapacitation checks and HOLD/fire guards are implemented. | Both-provider local/linked crew, machine-gun operations, loss/compromise/link-loss and recovery fixtures remain outstanding. Local visual/mobile-crew radius is currently 64 blocks. |
+| 7. Audit | Signature evidence and all three required audit documents have been updated. Commands and raw logs are retained locally. | Complete native pass receipts are absent, so this gate cannot be signed off. |
+| 8. Lab integration | Active Lab unchanged. Disposable copy isolated under build/release-evidence/layered-air-defense-runtime. | Backup, exact accepted-artifact installation, installed hashes, boot and representative managed-site operation remain gated on the preceding acceptance. |
+
+The disposable candidate pair Military Core DF05DFD38F0E105A599A57C864F1112E3BD3147B5ED99B339DBCD939E4A3B222 and McHeliCE CB363DF5F6DFBBB83BFD85519212B69C56C75C78C1EF4F5F66151EC82C98D50D successfully loaded 279 mods at 17:10:37 local time. The owned client closed normally with exit code 0. Receipt: `.gradle/layered-air-defense/startup-candidate-df05.log`, monitored stdout/stderr and `runtime-monitored.exit`. This is a startup-only receipt.
+
+Full startup inspection found two missing-target warnings: Celeritas Extra adaptive_sync.MixinDisplay targets org.lwjgl.opengl.Display, and Fugue customnpcs.ScriptPlayerEventHandlerMixin targets noppes.npcs.ScriptPlayerEventHandler. Neither is a Military Core mixin, but the requested pack-wide zero-target-warning gate is not satisfied. No MixinApplyError, InvalidMixin or InjectionError match was found in that captured startup log. Native target classes not loaded during startup still require gameplay fixtures.
+
+The latest reobfuscated Military Core after the two continuation fixes is A8FF9B94730DBF1DDAA897A9B10CB1B8312AF248B089F1BDEC5265DD6F860746. It passed the fullPack build and has not yet received the startup receipt of the earlier DF05 candidate. Do not reuse that earlier hash's receipt as acceptance of this artifact.
+
+CoreOnly was rerun after the continuation fixes and passed 93 tests, zero failures/errors, with jar/reobfJar deliberately skipped. Receipt .gradle/layered-air-defense/completeness-core.log. The disposable DF05 client shut down at 17:11:20 and exited 0. The complete archived startup log includes shutdown. The subsequent native-envelope inspection is recorded in V3_NATIVE_API_EVIDENCE.md and does not sign off the outstanding platform fixtures or CAP implementation.
+
+### Native CAP implementation and fixture continuation — 2026-12-10
+
+Status remains PARTIAL pending runtime receipts. Added verified AH-6X CAP duty,
+finite native Stinger release, per-UUID drone reservations shared with managed
+WarTech/HBM launch admission, and retained-guidance crew/airspace checks. The
+existing sortie store restores CAP identity and conservatively merges accepted
+release counts and ammunition. Added a configuration boundary test (0/7 rounds,
+wrong model, occupied seat and missing station are rejected).
+
+Java 8 fullPack `test reobfJar` passed 271 tests, zero failures/errors. Receipt:
+`.gradle/layered-air-defense/cap-fixture-build.log` (the later independent fixture
+compile failed there and was fixed; do not treat that entire command as PASS).
+The subsequent `reobfAirDefenseFixtureJar` passed in
+`.gradle/layered-air-defense/cap-fixture-build-retry.log`.
+
+The disposable native runtime is testing Military Core
+`C2E8F202A8585F90C6A5F9F0A092E8BB2CE0695DE3844B8EBEAB814F5D667BE7`,
+fixture `B132BDBC14D28A4E7584B971BF4231967EF62892DA4CD4D3DEC6800918D49D8F`,
+and the unchanged pinned McHeliCE CB363DF5 candidate. Its exact launch arguments
+are `.gradle/layered-air-defense/runtime-cap.args`; full stdout/stderr are
+`cap-runtime-out.log` and `cap-runtime-err.log` in that directory. The active Lab
+is unchanged. New source edits after this runtime candidate add managed HBM
+neutral/outside-airspace rejection and broader aircraft collateral checks; they
+require a new build and runtime receipt before promotion.
+
+## Verification of unfinished air defense — 2026-12-10
+
+Overall acceptance remains INCOMPLETE. This review supersedes older assertions that CAP has no native release receipt, and older build counts and artifact hashes.
+
+The Java 8 fullPack rerun supplied RDP_MILITARY_RC_CONFIG pointing at the active Lab v3/recurrent-complex-sites.json. It executed all 272 tests with zero skips, one failure and zero errors. RcSiteConfigTest.activeInstanceSiteOverrideParsesWhenPathIsProvided rejects rows 20 (vijilancia) and 22 (escola): LINKED autonomy lacks the required defense/radio-link configuration. The rows have report links but no defense definition. Do not conceal this by omitting the environment variable. Receipt: .gradle/layered-air-defense/verification-fullpack.log and verification-fullpack-test-results. The command exited 1 before reobfJar. The previous candidate's successful reobfuscation remains recorded in headless-cap-fixture-build-checked.log (272 tests, one optional skip).
+
+Native CAP fixture server-cap-5 PASSED on Java 1.8.0_502 / Forge 14.23.5.2847. It observed a real native AA missile, finite ammunition debit, per-target drone reservation, crew-loss acquisition HOLD and retained-guidance denial. Site UUID cbe2da13-473c-39af-bf26-b4381950560e; aircraft UUID 934bd14d-0423-42b9-8dfd-4e1ee37ceefe. The world was saved and the server exited normally (0). Complete receipt: .gradle/layered-air-defense/server-cap-5.log. This verifies those assertions only, not impact/destruction, full ammunition exhaustion, every target class or provider reservation contention.
+
+Exact tested production Military Core SHA-256 CD4EE70BE4E5F9043C9EE7183FE4616FF020F4EEAFFEF32DB120C6511ECF0B99; McHeliCE CB363DF5F6DFBBB83BFD85519212B69C56C75C78C1EF4F5F66151EC82C98D50D; separate fixture 2163C5681B880096C0977947291DA93BF94AF0F207C25A0599F1DE0FA5F79BEC. Fixture build receipt headless-active-fixture-build.log. The fixture is not included in the production artifact. Forced chunks are fixture-only: the earlier empty-server run stopped aircraft physics and failed the timeout. The copied 279-mod client exhausted memory; its process exit 0 does not establish success.
+
+A separate process restart uses the same disposable Server-04 world and -Drdp.airDefense.fixtureResume=true. Its result must be recorded independently. No active Lab artifact installation has been performed.
+
+Remaining release gates: complete site/claim/foreign-boundary/network fixtures; legacy Tor/Pantsir/S400-radar native management; all target classes and native altitude/speed boundaries; mixed and saturated contacts; both provider reservation orders and same-tick debit; actual sortie restart, replay boundaries and STRIKE regression; three native deployer providers and interrupted item debit; two connected player sessions at block/GUI/container/packet/receiver boundaries; both crew providers, linked authorization, machine-gun operation and recovery; warning-free copied full-pack startup; final backed-up Lab installation. Managed turret access currently checks world/server thread and faction capability, but canonical connected-player identity and fake-player rejection are not explicitly enforced in permitsControl. These are unfinished implementation/verification work, not accepted capabilities.
+
+CoreOnly verification rerun PASSED: 93 tests, zero failures/errors/skips; model-only jar/reobfJar skipped by contract. Receipt verification-core.log. The failed active-Lab configuration input SHA-256 is 47682DD760F0B3BBD304800D1F4FB6CDA49BC5BFB8506E6AA72BF3215964FD02.
+
+Restart attempt server-cap-6 failed in fixture code with NoSuchMethodError: AirSortieData.writeToNBT, before reconciliation assertions. Its exit 0 is not acceptance. Receipt server-cap-6-resume.log. The separate fixture now invokes the inherited WorldSavedData method explicitly; javap of the reobfuscated fixture confirms WorldSavedData.func_189551_b(NBTTagCompound)NBTTagCompound. Fixture rebuild PASSED in verification-resume-fixture-build.log; SHA-256 D5F689A0A7C64450280D386FDFC535AEE172AE35ECB4E3EAADB4F647AF6D562A. Production Military Core and McHeliCE are unchanged. The next restart attempt is server-cap-7.
+
+Restart verification server-cap-7 PASSED. Same aircraft UUID 934bd14d-0423-42b9-8dfd-4e1ee37ceefe and stable sortie UUID survived a real process restart. Native CAP registry reconstruction succeeded; repeated reconciliation retained the same entry; accepted releases remained 1 and ammunition 5, with no gain/replay. Removed target was denied. One persisted site sortie was asserted. The server saved and exited normally (0). Receipt .gradle/layered-air-defense/server-cap-7-resume.log. This closes this CAP restart scenario only; interruption at debit boundaries, unloaded/destroyed aircraft cases, full exhaustion and existing FPV STRIKE regression remain unaccepted. All other unfinished gates listed above remain open.

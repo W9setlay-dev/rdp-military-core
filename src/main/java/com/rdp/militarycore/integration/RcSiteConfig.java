@@ -418,16 +418,19 @@ final class RcSiteConfig {
                     "existingName", "clone", "cloneTab", "garrisonRole");
             this.vehicle = vehicle || drone || mcheli;
             duty = mcheli ? McHeliGround.Duty.valueOf(string(row, "duty",
-                    "PARKED|TURRET|FRONTLINE|AIR_PATROL|FPV|TRANSPORT")) : null;
+                    "PARKED|TURRET|FRONTLINE|AIR_PATROL|FPV|INTERCEPTOR|TRANSPORT")) : null;
             frontline = mcheli && row.has("frontline") ? position(row.get("frontline")) : null;
             texture = mcheli && row.has("texture") ? string(row, "texture", "[a-z0-9_.-]{1,96}") : "";
             gunnerSeat = mcheli && row.has("gunnerSeat") ? bounded(row, "gunnerSeat", 0, 15) : -1;
             if (mcheli && ((duty == McHeliGround.Duty.FRONTLINE || duty == McHeliGround.Duty.AIR_PATROL
-                    || duty == McHeliGround.Duty.FPV || duty == McHeliGround.Duty.TRANSPORT) != (frontline != null)
+                    || duty == McHeliGround.Duty.FPV || duty == McHeliGround.Duty.INTERCEPTOR || duty == McHeliGround.Duty.TRANSPORT) != (frontline != null)
                     || (duty == McHeliGround.Duty.TURRET && gunnerSeat < 0)
                     || ((duty == McHeliGround.Duty.PARKED || duty == McHeliGround.Duty.TRANSPORT) && gunnerSeat >= 0)
                     || (duty == McHeliGround.Duty.FPV && (gunnerSeat >= 0 || bounded(row, "rounds", 0, 4000) != 1))
-                    || (row.has("rounds") && gunnerSeat < 0 && duty != McHeliGround.Duty.FPV))) {
+                    || (duty == McHeliGround.Duty.INTERCEPTOR && (gunnerSeat >= 0
+                        || bounded(row, "rounds", 0, 4000) < 1 || bounded(row, "rounds", 0, 4000) > 6))
+                    || (row.has("rounds") && gunnerSeat < 0 && duty != McHeliGround.Duty.FPV
+                        && duty != McHeliGround.Duty.INTERCEPTOR))) {
                 throw new IllegalArgumentException("McHeliCE duty, frontline marker, gunner seat or rounds conflict");
             }
             waypoint = drone ? position(row.get("waypoint")) : null;
@@ -447,13 +450,17 @@ final class RcSiteConfig {
             if (mcheli && duty == McHeliGround.Duty.FPV && !supportsFpvType(type)) {
                 throw new IllegalArgumentException("FPV duty requires a verified registered FPV model");
             }
+            if (mcheli && duty == McHeliGround.Duty.INTERCEPTOR && !"mcheli:ah-6x".equals(type)) {
+                throw new IllegalArgumentException("Interceptor duty requires the verified native AH-6X AA loadout");
+            }
             role = drone ? "recon_drone" : mcheli ? "mcheli_" + duty.name().toLowerCase(java.util.Locale.ROOT)
                     : vehicle ? "parked_vehicle" : string(row, "role", "[a-z][a-z0-9_]{0,31}");
             initialPower = mcheli ? bounded(row, "fuel", 0, 32000) : vehicle ? bounded(row, "initialPower", 0, 1_200_000) : 0;
-            interceptors = vehicle ? bounded(row, "interceptors", 0, 8) : 0;
+            interceptors = vehicle ? bounded(row, "interceptors", 0, "PANTSIR_S2".equals(type) ? 12 : 8) : 0;
             ammunition = mcheli ? bounded(row, "rounds", 0, 4000) : vehicle ? bounded(row, "ammunition", 0, 16) : 0;
-            if (interceptors > 0 && !("BUK_M3".equals(type) || "OSA".equals(type))) {
-                throw new IllegalArgumentException("Interceptors require BUK_M3 or OSA");
+            if (interceptors > 0 && !("BUK_M3".equals(type) || "OSA".equals(type)
+                    || "TOR_M1".equals(type) || "PANTSIR_S2".equals(type))) {
+                throw new IllegalArgumentException("Interceptors require BUK_M3, OSA, TOR_M1 or PANTSIR_S2");
             }
             if (!mcheli && ammunition > 0 && !("GRAD".equals(type) || "SMERCH".equals(type)
                     || "URAGAN".equals(type))) {
@@ -541,7 +548,8 @@ final class RcSiteConfig {
             for (JsonElement element : row.getAsJsonArray("pads")) {
                 String pad = element.getAsString();
                 if (!pads.add(pad) || slots.stream().noneMatch(slot -> slot.id.equals(pad) && slot.vehicle
-                        && ("RADAR_9S18".equals(slot.type) || "BUK_M3".equals(slot.type) || "OSA".equals(slot.type)))) {
+                        && (WarTechProvider.isRadarType(slot.type) || "BUK_M3".equals(slot.type) || "OSA".equals(slot.type)
+                        || "TOR_M1".equals(slot.type) || "PANTSIR_S2".equals(slot.type)))) {
                     throw new IllegalArgumentException("Invalid defense pad " + pad);
                 }
             }

@@ -10,7 +10,7 @@ import techguns.world.structures.WorldgenStructure.BiomeColorType;
 
 import java.util.Random;
 
-@Mixin(targets = "techguns.world.structures.WorldgenStructure", remap = false)
+@Mixin(value = techguns.world.structures.WorldgenStructure.class, remap = false)
 public abstract class MixinTechgunsWorldgenStructure {
     @Redirect(method = "spawnStructureWorldgen", at = @At(value = "INVOKE",
             target = "Ltechguns/world/structures/WorldgenStructure;setBlocks(Lnet/minecraft/world/World;IIIIIIILtechguns/world/structures/WorldgenStructure$BiomeColorType;Ljava/util/Random;)V"),

@@ -27,5 +27,8 @@
     "mode": "HOSTILE_FACTION_RECON",
     "sourceFaction": "rdp:rduc",
     "maxContactAgeTicks": 6000
+  },
+  "militaryEscalationTrigger": {
+    "level": 2
   }
 }

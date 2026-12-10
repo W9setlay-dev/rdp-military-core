@@ -17,7 +17,16 @@ archivesBaseName = 'rdp-military-core'
 
 sourceCompatibility = targetCompatibility = '1.8'
 
-def rdpBuildProfile = findProperty('rdpBuildProfile') ?: 'coreOnly'
+def localBuildProperties = new Properties()
+def localBuildPropertiesFile = file('gradle-local.properties')
+if (localBuildPropertiesFile.isFile()) {
+    localBuildPropertiesFile.withInputStream { localBuildProperties.load(it) }
+}
+def buildProperty = { String propertyName ->
+    findProperty(propertyName) ?: localBuildProperties.getProperty(propertyName)
+}
+
+def rdpBuildProfile = buildProperty('rdpBuildProfile') ?: 'coreOnly'
 if (!(rdpBuildProfile in ['coreOnly', 'fullPack'])) {
     throw new GradleException("Unknown rdpBuildProfile '${rdpBuildProfile}'. Use coreOnly or fullPack.")
 }
@@ -46,12 +55,16 @@ if (!fullPackBuild) {
         include 'com/rdp/militarycore/simulation/**'
         exclude 'com/rdp/militarycore/simulation/DecisionDirector.java'
         exclude 'com/rdp/militarycore/simulation/SimulationRuntime.java'
+        exclude 'com/rdp/militarycore/simulation/WarDirector.java'
     }
     sourceSets.test.java {
         include 'com/rdp/militarycore/ai/adapters/NativeActorProvidersTest.java'
         include 'com/rdp/militarycore/config/AiDirectorConfigTest.java'
         include 'com/rdp/militarycore/faction/FactionRelationMatrixTest.java'
         include 'com/rdp/militarycore/simulation/CheckpointTest.java'
+        include 'com/rdp/militarycore/simulation/DefenseTerritoryTest.java'
+        include 'com/rdp/militarycore/simulation/AirSortieDataTest.java'
+        include 'com/rdp/militarycore/simulation/TurretDeploymentDataTest.java'
         include 'com/rdp/militarycore/simulation/MilitaryResourceDataTest.java'
         include 'com/rdp/militarycore/simulation/SimulationDataTest.java'
     }
@@ -64,7 +77,7 @@ repositories {
 }
 
 def requireApiJar = { property ->
-    def path = findProperty(property)
+    def path = buildProperty(property)
     def jarFile = path == null ? null : file(path)
     if (jarFile == null || !jarFile.isFile()) {
         throw new GradleException("Full-pack profile requires -P${property}=<verified API JAR path>.")
@@ -76,7 +89,7 @@ dependencies {
     testCompile 'junit:junit:4.13.2'
     compileOnly 'io.github.llamalad7:mixinextras-common:0.5.5'
 
-    def mixinbooter = "zone.rong:mixinbooter:${findProperty('mixinbooterVersion')}"
+    def mixinbooter = "zone.rong:mixinbooter:${buildProperty('mixinbooterVersion')}"
     implementation(mixinbooter) {
         transitive = false
     }
@@ -90,7 +103,7 @@ dependencies {
         def gameStagesJar = requireApiJar('gameStagesJar')
         def wartechJar = requireApiJar('wartechJar')
         def hbmJar = requireApiJar('hbmJar')
-        def modularUiPath = findProperty('mcheliModularUiJar')
+        def modularUiPath = buildProperty('mcheliModularUiJar')
         def modularUiJar = modularUiPath == null
                 ? new File(mcheliJar.parentFile, 'modularui-3.1.6.jar') : file(modularUiPath)
         if (!modularUiJar.isFile()) {
@@ -141,7 +154,7 @@ if (!fullPackBuild) {
 }
 
 test {
-    if (fullPackBuild && project.hasProperty('rdpCoreTestJar')) {
+    if (fullPackBuild && buildProperty('rdpCoreTestJar')) {
         def packagedCore = requireApiJar('rdpCoreJar')
         classpath = files(requireApiJar('rdpCoreTestJar')) + classpath.filter { it != packagedCore }
     }
@@ -150,4 +163,20 @@ test {
     testLogging {
         events 'failed'
     }
+}
+
+// Explicit disposable-world fixture artifact; excluded from release packaging.
+if (fullPackBuild) {
+    sourceSets {
+        airDefenseFixture {
+            java.srcDir 'src/fixture/java'
+            compileClasspath = sourceSets.main.compileClasspath + sourceSets.main.output
+            runtimeClasspath = output + compileClasspath
+        }
+    }
+    task airDefenseFixtureJar(type: Jar, dependsOn: airDefenseFixtureClasses) {
+        classifier = 'air-defense-fixture'
+        from sourceSets.airDefenseFixture.output
+    }
+    reobf { airDefenseFixtureJar { mappingType = 'SEARGE' } }
 }

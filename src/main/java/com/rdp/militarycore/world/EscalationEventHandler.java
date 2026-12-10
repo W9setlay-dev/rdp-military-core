@@ -3,6 +3,7 @@ package com.rdp.militarycore.world;
 import com.rdp.militarycore.FactionEventBus;
 import com.rdp.militarycore.events.ArtilleryStrikeEvent;
 import com.rdp.militarycore.events.CoordinatedContactEvent;
+import com.rdp.militarycore.events.MilitaryEscalationAdvanceEvent;
 import com.rdp.militarycore.events.PhaseAdvanceEvent;
 import com.rdp.militarycore.events.ReputationChangeEvent;
 import com.rdp.militarycore.events.TamperDetonationEvent;
@@ -10,6 +11,8 @@ import com.rdp.militarycore.player.FactionPlayerCapability;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.PlayerEvent;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +20,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 public final class EscalationEventHandler {
+    private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-escalation");
     private final Supplier<EscalationTracker> trackerSupplier;
     private final StageGrantSink stageGrantSink;
     private final List<FactionEventBus.Subscription> subscriptions =
@@ -75,9 +79,16 @@ public final class EscalationEventHandler {
                 event.getNextPhase())) {
             return;
         }
-        if (event.getFactionId() != null
-                && tracker.unlockStage(event.getFactionId(), event.getStageToGrant())) {
-            stageGrantSink.grantToFaction(event.getFactionId(), event.getStageToGrant());
+        if (event.getFactionId() != null) {
+            MilitaryEscalationAdvanceEvent escalationAdvance = new MilitaryEscalationAdvanceEvent(
+                    event.getOperationId(), event.getFactionId(),
+                    tracker.getEscalation(event.getOperationId()));
+            startedEventBus.postObservation(escalationAdvance, failure ->
+                    LOGGER.error("Failed to process accepted military escalation for operation {}.",
+                            event.getOperationId(), failure));
+            if (tracker.unlockStage(event.getFactionId(), event.getStageToGrant())) {
+                stageGrantSink.grantToFaction(event.getFactionId(), event.getStageToGrant());
+            }
         }
     }
 

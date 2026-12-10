@@ -319,6 +319,15 @@ public final class SimulationRuntime {
                 resourceImportPending = false);
     }
 
+    /** Every overlapping territorial claimant must permit the defending faction. */
+    public boolean permitsDefenseTerritory(WorldServer world, BlockPos position, String defender) {
+        requireServerThread();
+        if (!belongsToServer(world) || !isLoaded() || data.requiresMigration() || data.getReadError() != null) return false;
+        return TerritoryRegistry.get(world).allowsAirspace(world.provider.getDimension(), position,
+                owner -> owner.equals(defender) || FactionCore.INSTANCE != null
+                        && FactionCore.INSTANCE.getRelation(defender, owner)
+                        == com.rdp.militarycore.faction.FactionRelation.ALLIED);
+    }
     public String territoryOwner(WorldServer world, BlockPos position) {
         requireServerThread();
         return TerritoryRegistry.get(world).ownerAt(world, position);
@@ -736,10 +745,12 @@ public final class SimulationRuntime {
         ResourceLocation type = EntityList.getKey(entity);
         if (type == null) throw new IllegalArgumentException("Unregistered roster entity");
         verifyDeployment(entity);
+        com.rdp.militarycore.integration.StationedDefenseCrew.bind(entity, siteId, faction, role);
         SpawnProvenance provenance = new SpawnProvenance(receiptId, operator, entity.getClass().getName(), hash);
         CompletableFuture<UUID> receipt = submit(
                 () -> data.enrollActor(id, siteId, dimension, type.toString(), faction, role, provenance, schedule));
         receipt.thenAccept(ignored -> {
+            com.rdp.militarycore.integration.GroundTurretDeployment.bindActor(entity, faction);
             if (entity.isDead) deaths.put(id, dimension);
             else if (isPresent(entity)) pendingJoins.putIfAbsent(id, entity);
             else absences.put(id, dimension);

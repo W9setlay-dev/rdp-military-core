@@ -20,6 +20,8 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.common.util.FakePlayer;
 
+import java.util.Objects;
+
 final class SiteCombat {
     private SiteCombat() {}
 
@@ -44,7 +46,7 @@ final class SiteCombat {
     static boolean permitsPlayerEngagement(FactionCore core, WorldServer world, SimulationData.Site site, Entity player) {
         SimulationData data = core.getSimulation().data();
         if (!(player instanceof EntityPlayerMP) || player.world != world || player.dimension != site.bounds.dimension
-                || world.getMinecraftServer().getPlayerList().getPlayerByUUID(player.getUniqueID()) != player
+                || Objects.requireNonNull(world.getMinecraftServer()).getPlayerList().getPlayerByUUID(player.getUniqueID()) != player
                 || !player.isEntityAlive() || !data.canUseSite(site.id)
                 || !hostile(core, data, site.owner, player)) return false;
         return withinOperatingArea(core, data, site, player.getUniqueID(), player.getPosition());

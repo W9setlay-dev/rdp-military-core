@@ -97,6 +97,7 @@ public final class HbmMissileDefense {
             return "pinned HBMCE provider unavailable";
         if (world == null || !RegisteredSites.loaded(world, site.bounds))
             return "site unavailable in loaded world";
+        if (!StationedDefenseCrew.authorizes(world, site, null)) return "HOLD: live stationed crew required";
         boolean radar = false;
         boolean launcher = false;
         for (TileEntity tile : world.loadedTileEntityList) {
@@ -136,7 +137,7 @@ public final class HbmMissileDefense {
             return true;
         return targetAllowed(world, sites, site, target) && hold(world, site) == null
                 && !hasActiveInterceptor(world, target, site.owner)
-                && !WarTechProvider.hasDefenseReservation(target);
+                && !WarTechProvider.hasDefenseReservation(target) && !McHeliInterceptorCombat.reserved(target);
     }
 
     public static void recordLaunch(TileEntity pad, Entity missile) {
@@ -174,7 +175,7 @@ public final class HbmMissileDefense {
     static boolean hasActiveInterceptor(WorldServer world, Entity target, String faction) {
         if (!isBallistic(target)) return false;
         NBTTagCompound reservation = target.getEntityData().getCompoundTag(RESERVATION);
-        if (!faction.equals(reservation.getString("Faction")) || !reservation.hasUniqueId("Interceptor")) return false;
+        if (reservation.getString("Faction").isEmpty() || !reservation.hasUniqueId("Interceptor")) return false;
         Entity interceptor = world.getEntityFromUuid(reservation.getUniqueId("Interceptor"));
         return interceptor != null && !interceptor.isDead && authorizedTarget(interceptor) == target;
     }
@@ -347,7 +348,7 @@ public final class HbmMissileDefense {
         try {
             int x = Archive.BALLISTIC.getField("targetX").getInt(target);
             int z = Archive.BALLISTIC.getField("targetZ").getInt(target);
-            return SiteOperations.covers(site, x + 0.5D, z + 0.5D, 0);
+            return InterceptionAuthority.protects(core.getSimulation(), world, site, new BlockPos(x, 0, z));
         } catch (ReflectiveOperationException unavailable) {
             return false;
         }

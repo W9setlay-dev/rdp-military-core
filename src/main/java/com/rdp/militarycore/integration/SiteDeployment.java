@@ -166,8 +166,10 @@ final class SiteDeployment {
             if (slot.fallbackNpc() && ((slot.cloneName.isEmpty() && slot.garrisonRole.isEmpty())
                     || !initiallySpawnerFree(world, site))) return true;
             BlockPos post = slot.frontline == null ? null : position(provider, placement, slot.frontline, size);
-            if (slot.duty == McHeliGround.Duty.AIR_PATROL || slot.duty == McHeliGround.Duty.FPV) {
-                if (slot.duty == McHeliGround.Duty.FPV && McHeliAir.helipad(world, site, pos) == null) {
+            if (slot.duty == McHeliGround.Duty.AIR_PATROL || slot.duty == McHeliGround.Duty.FPV
+                    || slot.duty == McHeliGround.Duty.INTERCEPTOR) {
+                if ((slot.duty == McHeliGround.Duty.FPV || slot.duty == McHeliGround.Duty.INTERCEPTOR)
+                        && McHeliAir.helipad(world, site, pos) == null) {
                     lastStatus = "FPV deployment requires a registered Wingman HELIPAD marker at " + pos.down();
                     return false;
                 }
@@ -351,8 +353,13 @@ final class SiteDeployment {
         if (!site.bounds.contains(entity.getPosition())
                 || (!slot.existingName.isEmpty() && !slot.existingName.equals(authoredName))) return false;
         if (slot.vehicle) {
-            if (slot.duty != null || !WarTechProvider.verified()
-                    || !"com.wartec.wartecmod.port.entity.EntityModernVehicle".equals(entity.getClass().getName())) return false;
+            if (slot.duty != null || !WarTechProvider.verified()) return false;
+            String legacy = WarTechProvider.legacyDefenseType(entity);
+            if (legacy != null) return slot.type.equals(legacy)
+                    && entity instanceof ParkedVehicleAccess.DefenseGuarded
+                    && site.owner.equals(Vehicle.team(entity))
+                    && entity.getClass().getMethod("getOwnerUuid").invoke(entity) == null;
+            if (!"com.wartec.wartecmod.port.entity.EntityModernVehicle".equals(entity.getClass().getName())) return false;
             Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
             return profile instanceof Enum && slot.type.equals(((Enum<?>) profile).name())
                     && site.owner.equals(Vehicle.team(entity))
@@ -620,8 +627,13 @@ final class SiteDeployment {
             if (!VERIFIED) return false;
             try {
                 if (slot.waypoint != null) return ParkedVehicleAccess.Guarded.class.isAssignableFrom(drone());
-                Class.forName(PREFIX + "ModernVehicleProfile").getField(slot.type);
-                Class<?> vehicle = Class.forName(PREFIX + "EntityModernVehicle");
+                Class<?> vehicle;
+                if (WarTechProvider.isLegacyDefenseType(slot.type)) {
+                    vehicle = legacyClass(slot.type);
+                } else {
+                    Class.forName(PREFIX + "ModernVehicleProfile").getField(slot.type);
+                    vehicle = Class.forName(PREFIX + "EntityModernVehicle");
+                }
                 return ParkedVehicleAccess.Guarded.class.isAssignableFrom(vehicle)
                         && ParkedVehicleAccess.DefenseGuarded.class.isAssignableFrom(vehicle);
             } catch (ReflectiveOperationException | LinkageError unavailable) {
@@ -634,6 +646,12 @@ final class SiteDeployment {
             Entity entity;
             if (slot.waypoint != null) {
                 entity = (Entity) drone().getConstructor(World.class).newInstance(world);
+            } else if (WarTechProvider.isLegacyDefenseType(slot.type)) {
+                entity = (Entity) legacyClass(slot.type).getConstructor(World.class).newInstance(world);
+                String visual = "RADAR_TRUCK".equals(slot.type) ? "mobile_radar_truck"
+                        : "S400_RADAR".equals(slot.type) ? "s400_long_range_radar" : "mobile_air_defense";
+                entity.getClass().getMethod("setVisual", String.class, int.class).invoke(entity,
+                        "deployment/" + visual, "PANTSIR_S2".equals(slot.type) ? 1 : 0);
             } else {
                 Class<?> profiles = Class.forName(PREFIX + "ModernVehicleProfile");
                 entity = (Entity) Class.forName(PREFIX + "EntityModernVehicle")
@@ -658,8 +676,16 @@ final class SiteDeployment {
                 int capacity = (Integer) entity.getClass().getMethod("getEnergyCapacity").invoke(entity);
                 entity.getClass().getMethod("setLegacyPower", int.class).invoke(entity, Math.min(slot.initialPower, capacity));
             }
-            Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
-            Item ammo = (Item) profile.getClass().getMethod("ammunition").invoke(profile);
+            if (slot.interceptors == 0 && slot.ammunition == 0) return;
+            Item ammo;
+            if (WarTechProvider.legacyDefenseType(entity) != null) {
+                ammo = "TOR_M1".equals(slot.type)
+                        ? com.wartec.wartecmod.port.content.WarTechContent.ITEM_MISSILE_ANTI_AIR_TIER_2
+                        : com.wartec.wartecmod.port.content.WarTechContent.ITEM_MISSILE_ANTI_AIR_TIER_1;
+            } else {
+                Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
+                ammo = (Item) profile.getClass().getMethod("ammunition").invoke(profile);
+            }
             IInventory inventory = (IInventory) entity;
             if (slot.interceptors > 0 || slot.ammunition > 0) {
                 if (ammo == null) throw new IllegalStateException("WarTech profile has no registered ammunition");
@@ -689,6 +715,11 @@ final class SiteDeployment {
 
         private static Class<?> drone() throws ClassNotFoundException {
             return Class.forName(PREFIX + "EntityCustomUav");
+        }
+
+        private static Class<?> legacyClass(String type) throws ClassNotFoundException {
+            return Class.forName(PREFIX + "LegacyEntityTypes$" + ("RADAR_TRUCK".equals(type) ? "RadarTruck"
+                    : "S400_RADAR".equals(type) ? "S400Radar" : "MobileAirDefense"));
         }
     }
 }

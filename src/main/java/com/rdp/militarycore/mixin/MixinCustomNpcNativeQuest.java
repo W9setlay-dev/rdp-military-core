@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(targets = "noppes.npcs.controllers.PlayerQuestController", remap = false)
+@Mixin(value = noppes.npcs.controllers.PlayerQuestController.class, remap = false)
 public abstract class MixinCustomNpcNativeQuest {
     @Inject(method = "addActiveQuest", at = @At("HEAD"), cancellable = true)
     private static void rdpBlockNativeAdmission(Quest quest, EntityPlayer player, boolean notify, CallbackInfo ci) {

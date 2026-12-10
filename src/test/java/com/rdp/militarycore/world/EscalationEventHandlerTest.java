@@ -3,6 +3,7 @@ package com.rdp.militarycore.world;
 import com.rdp.militarycore.FactionEventBus;
 import com.rdp.militarycore.events.ArtilleryStrikeEvent;
 import com.rdp.militarycore.events.CoordinatedContactEvent;
+import com.rdp.militarycore.events.MilitaryEscalationAdvanceEvent;
 import com.rdp.militarycore.events.PhaseAdvanceEvent;
 import com.rdp.militarycore.events.ReputationChangeEvent;
 import com.rdp.militarycore.events.TamperDetonationEvent;
@@ -35,6 +36,9 @@ public class EscalationEventHandlerTest {
             }
         };
         FactionEventBus bus = new FactionEventBus();
+        List<MilitaryEscalationAdvanceEvent> escalationAdvances =
+                new ArrayList<MilitaryEscalationAdvanceEvent>();
+        bus.subscribe(MilitaryEscalationAdvanceEvent.class, escalationAdvances::add);
         EscalationEventHandler handler = new EscalationEventHandler(() -> tracker, sink);
         handler.start(bus);
 
@@ -43,6 +47,8 @@ public class EscalationEventHandlerTest {
                 "phase_1", "phase_2", "rdp:remnant", "sat_basic");
         bus.post(phase);
         bus.post(phase);
+        bus.post(new PhaseAdvanceEvent(operationId,
+                "phase_2", "phase_3", "rdp:remnant", "sat_basic"));
         bus.post(new CoordinatedContactEvent(UUID.randomUUID(), UUID.randomUUID(), 0));
         bus.post(new ArtilleryStrikeEvent(UUID.randomUUID(), "rdp:remnant", 0,
                 new BlockPos(12, 70, -4)));
@@ -51,8 +57,13 @@ public class EscalationEventHandlerTest {
                 7.0F, 30.0F));
         bus.post(new ReputationChangeEvent("rdp:remnant", 5, "operation success"));
 
-        assertEquals("phase_2", tracker.getCurrentPhase(operationId));
-        assertEquals(1, tracker.getEscalation(operationId));
+        assertEquals("phase_3", tracker.getCurrentPhase(operationId));
+        assertEquals(2, tracker.getEscalation(operationId));
+        assertEquals(2, escalationAdvances.size());
+        assertEquals(1, escalationAdvances.get(0).getLevel());
+        assertEquals(2, escalationAdvances.get(1).getLevel());
+        assertEquals(operationId, escalationAdvances.get(0).getOperationId());
+        assertEquals("rdp:remnant", escalationAdvances.get(0).getFactionId());
         assertEquals(1, tracker.getAssetOperationCount("rdp:remnant"));
         assertEquals(1, tracker.getTamperIncidentCount("rdp:remnant"));
         assertEquals(5, tracker.getReputation("rdp:remnant"));

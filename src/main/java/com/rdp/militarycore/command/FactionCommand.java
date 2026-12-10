@@ -90,6 +90,31 @@ public final class FactionCommand extends CommandBase {
             showHelp(server, sender, args);
             return;
         }
+        if ("turret".equalsIgnoreCase(args[0])) {
+            requirePermission(sender, 4);
+            if (args.length != 7 || !"deploy".equalsIgnoreCase(args[1])) {
+                throw new WrongUsageException("/faction turret deploy <unit> <x> <y> <z> <operation UUID>");
+            }
+            Entity unit = getEntity(server, sender, args[2]);
+            if (!(unit instanceof net.minecraft.entity.EntityLivingBase) || !(unit.world instanceof WorldServer)) {
+                throw new CommandException("Choose a loaded ground unit");
+            }
+            SimulationRuntime runtime = core.getSimulation();
+            SimulationData.Asset asset = runtime == null ? null : runtime.activeAsset(unit);
+            if (sender instanceof EntityPlayer && (asset == null || asset.owner == null || unit.world != sender.getEntityWorld()
+                    || !asset.owner.equals(FactionPlayerCapability.get((EntityPlayer) sender).getFactionId()))) {
+                throw new CommandException("Owning faction membership required");
+            }
+            try {
+                String result = com.rdp.militarycore.integration.GroundTurretDeployment.deploy(
+                        (WorldServer) unit.world, (net.minecraft.entity.EntityLivingBase) unit,
+                        parseBlockPos(sender, args, 3, false), UUID.fromString(args[6]));
+                sender.sendMessage(new TextComponentString(result));
+            } catch (IllegalArgumentException | IllegalStateException error) {
+                throw new CommandException(error.getMessage());
+            }
+            return;
+        }
         if ("campaign".equalsIgnoreCase(args[0])) {
             ICommand tool = args.length > 1 ? campaignTools.get(args[1]) : null;
             if (tool == null) throw new WrongUsageException("/faction help campaign");
@@ -1196,8 +1221,10 @@ public final class FactionCommand extends CommandBase {
                     WorldServer world = net.minecraftforge.common.DimensionManager.getWorld(site.bounds.dimension);
                     String hold = runtime.registeredSites().defenseHold(site, world);
                     String ballistic = runtime.registeredSites().ballisticDefenseHold(site, world);
-                    if (hold != null && ballistic != null) {
-                        throw new CommandException("Defense mode rejected. WarTech " + hold + ". HBMCE " + ballistic);
+                    String interceptor = com.rdp.militarycore.integration.McHeliInterceptorCombat.hold(world, site);
+                    if (hold != null && ballistic != null && interceptor != null) {
+                        throw new CommandException("Defense mode rejected. WarTech " + hold + ". HBMCE " + ballistic
+                                + ". Interceptor " + interceptor);
                     }
                 }
                 runtime.submit(() -> data.setSiteDefenseArmed(id, site.owner, arm))

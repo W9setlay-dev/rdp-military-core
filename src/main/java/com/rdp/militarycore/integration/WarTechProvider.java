@@ -10,7 +10,7 @@ import java.nio.file.Path;
 
 public final class WarTechProvider {
     private static final String LEGACY_SHA256 = "6bbe1a31bb3efce6af35e4501e38c4cbad31cf137f70ef0173950658becda4e0";
-    public static final String GARRISON_SHA256 = "72f2b2e7e9694d70b70eb663f600f56a8166429c11e936596f80626b00cf963e";
+    public static final String GARRISON_SHA256 = com.rdp.militarycore.ai.adapters.NativeActorProviders.WARTECH_GARRISON_SHA256;
     private static final Path SOURCE = ProviderArchive.sourceOf("wartecmod");
     private static final String ACTIVE_SHA256 = ProviderArchive.matchedHash(SOURCE, GARRISON_SHA256, LEGACY_SHA256);
 
@@ -62,6 +62,12 @@ public final class WarTechProvider {
         if (!verified() || entity == null || !entity.isEntityAlive()
                 || !owner.equals(SiteDeployment.Vehicle.team(entity))) return null;
         try {
+            String legacy = legacyDefenseType(entity);
+            if (legacy != null) {
+                if (!(entity instanceof ParkedVehicleAccess.DefenseGuarded)) return null;
+                return isRadarType(legacy) ? com.rdp.militarycore.network.FactionNetworkRole.RADAR_TRUCK
+                        : com.rdp.militarycore.network.FactionNetworkRole.MOBILE_AIR_DEFENSE;
+            }
             Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
             if (Boolean.TRUE.equals(profile.getClass().getMethod("isRadar").invoke(profile))) {
                 return com.rdp.militarycore.network.FactionNetworkRole.RADAR_TRUCK;
@@ -73,6 +79,50 @@ public final class WarTechProvider {
             return null;
         }
         return null;
+    }
+
+    static boolean isRadarType(String type) {
+        return "RADAR_9S18".equals(type) || "RADAR_TRUCK".equals(type) || "S400_RADAR".equals(type);
+    }
+
+    static boolean isLegacyDefenseType(String type) {
+        return "TOR_M1".equals(type) || "PANTSIR_S2".equals(type)
+                || "RADAR_TRUCK".equals(type) || "S400_RADAR".equals(type);
+    }
+
+    static String legacyDefenseType(Entity entity) {
+        if (!(entity instanceof com.wartec.wartecmod.port.entity.EntityWarTechGroundVehicle)) return null;
+        com.wartec.wartecmod.port.entity.EntityWarTechBase vehicle =
+                (com.wartec.wartecmod.port.entity.EntityWarTechBase) entity;
+        switch (vehicle.getProfile()) {
+            case MOBILE_AIR_DEFENSE:
+                if (vehicle.getVisualVariant() == 0) return "TOR_M1";
+                if (vehicle.getVisualVariant() == 1) return "PANTSIR_S2";
+                return null;
+            case RADAR_TRUCK: return "RADAR_TRUCK";
+            case S400_RADAR: return "S400_RADAR";
+            default: return null;
+        }
+    }
+
+    static int defenseTier(Entity entity) {
+        if (entity instanceof com.wartec.wartecmod.port.entity.EntityModernVehicle) {
+            return ((com.wartec.wartecmod.port.entity.EntityModernVehicle) entity).modernProfile().tier;
+        }
+        String legacy = legacyDefenseType(entity);
+        return "TOR_M1".equals(legacy) ? 2 : "PANTSIR_S2".equals(legacy) ? 1 : 0;
+    }
+
+    static boolean blockDefenseReady(net.minecraft.tileentity.TileEntity tile, String owner) {
+        if (!verified() || tile == null || tile.isInvalid()
+                || !(tile instanceof com.wartec.wartecmod.port.gameplay.TileEntityWarTechMachine)) return false;
+        com.wartec.wartecmod.port.gameplay.TileEntityWarTechMachine launcher =
+                (com.wartec.wartecmod.port.gameplay.TileEntityWarTechMachine) tile;
+        if (!launcher.isAnimatedSam() || !owner.equals(launcher.getOwnerTeam())) return false;
+        net.minecraft.nbt.NBTTagCompound state = launcher.commandDefenseTelemetry();
+        return state.getBoolean("Enabled") && state.getBoolean("Deployed")
+                && launcher.getSamAmmoCount() > 0 && launcher.getPower() >= launcher.getCommandLaunchPower(false)
+                && !launcher.isCrewBlocked() && launcher.getSamNetworkRadars() > 0;
     }
 
     public static int mobileDefenseCoverage(Entity entity, String owner, int configuredCoverage, boolean radar) {
@@ -100,7 +150,16 @@ public final class WarTechProvider {
             Class<?> type = entity.getClass();
             if (!Boolean.TRUE.equals(type.getMethod("isLegacyOperational").invoke(entity))) return MobileDefenseReadiness.UNKNOWN;
             if (radar) return new MobileDefenseReadiness(configuredCoverage, null);
-            int loaded = (Integer) type.getMethod("loadedCount").invoke(entity);
+            int loaded;
+            String legacy = legacyDefenseType(entity);
+            if (legacy != null) {
+                com.wartec.wartecmod.port.entity.EntityWarTechBase vehicle =
+                        (com.wartec.wartecmod.port.entity.EntityWarTechBase) entity;
+                loaded = 0;
+                for (int i = 0; i < ("TOR_M1".equals(legacy) ? 8 : 12); i++) {
+                    if (vehicle.isRequiredInterceptor(vehicle.getStackInSlot(i))) loaded++;
+                }
+            } else loaded = (Integer) type.getMethod("loadedCount").invoke(entity);
             if (loaded <= 0) return new MobileDefenseReadiness(0, 0);
             int nativeRange = (Integer) type.getMethod("getDefenseEngagementRange").invoke(entity);
             return new MobileDefenseReadiness(
@@ -120,6 +179,7 @@ public final class WarTechProvider {
             boolean operational = Boolean.TRUE.equals(type.getMethod("isLegacyOperational").invoke(entity));
             net.minecraft.util.ResourceLocation key = net.minecraft.entity.EntityList.getKey(entity);
             return "position=" + entity.getPosition() + " definition=" + key
+                    + (legacyDefenseType(entity) == null ? "" : " variant=" + legacyDefenseType(entity))
                     + " available=" + (operational && !entity.isBeingRidden())
                     + (entity.isBeingRidden() ? " reason=operator_control" : operational ? "" : " reason=provider_hold");
         } catch (ReflectiveOperationException | LinkageError incompatible) {

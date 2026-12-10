@@ -30,6 +30,7 @@ public final class ScheduledEventDefinition {
     private final List<FactionNetworkNode> networkNodes;
     private final List<FactionNetworkLink> networkLinks;
     private final EscalationTrigger escalationTrigger;
+    private final MilitaryEscalationTrigger militaryEscalationTrigger;
     private final SpawnOriginMode spawnOriginMode;
 
     public ScheduledEventDefinition(String id, boolean enabled, String triggerPhase, int dimension,
@@ -63,6 +64,20 @@ public final class ScheduledEventDefinition {
                                     List<FactionNetworkLink> networkLinks,
                                     EscalationTrigger escalationTrigger,
                                     SpawnOriginMode spawnOriginMode) {
+        this(id, enabled, triggerPhase, dimension, delayTicks, durationTicks, spawnType,
+                spawnOrigin, factionId, module, variant, targetQuery, networkNodes, networkLinks,
+                escalationTrigger, spawnOriginMode, null);
+    }
+
+    public ScheduledEventDefinition(String id, boolean enabled, String triggerPhase, int dimension,
+                                    int delayTicks, int durationTicks, EventSpawnType spawnType,
+                                    Vec3d spawnOrigin, String factionId, String module,
+                                    String variant, TargetSelector.Query targetQuery,
+                                    List<FactionNetworkNode> networkNodes,
+                                    List<FactionNetworkLink> networkLinks,
+                                    EscalationTrigger escalationTrigger,
+                                    SpawnOriginMode spawnOriginMode,
+                                    MilitaryEscalationTrigger militaryEscalationTrigger) {
         this.id = requireText(id, "id");
         this.enabled = enabled;
         this.triggerPhase = requireText(triggerPhase, "triggerPhase");
@@ -80,6 +95,7 @@ public final class ScheduledEventDefinition {
         this.networkLinks = Collections.unmodifiableList(
                 new ArrayList<FactionNetworkLink>(networkLinks));
         this.escalationTrigger = escalationTrigger;
+        this.militaryEscalationTrigger = militaryEscalationTrigger;
         this.spawnOriginMode = Objects.requireNonNull(spawnOriginMode, "spawnOriginMode");
     }
 
@@ -151,6 +167,10 @@ public final class ScheduledEventDefinition {
         return escalationTrigger;
     }
 
+    public MilitaryEscalationTrigger getMilitaryEscalationTrigger() {
+        return militaryEscalationTrigger;
+    }
+
     public SpawnOriginMode getSpawnOriginMode() {
         return spawnOriginMode;
     }
@@ -192,6 +212,21 @@ public final class ScheduledEventDefinition {
 
         public long getMaxContactAgeTicks() {
             return maxContactAgeTicks;
+        }
+    }
+
+    public static final class MilitaryEscalationTrigger {
+        private final int level;
+
+        public MilitaryEscalationTrigger(int level) {
+            if (level < 1 || level > 100) {
+                throw new IllegalArgumentException("Invalid military escalation level.");
+            }
+            this.level = level;
+        }
+
+        public int getLevel() {
+            return level;
         }
     }
 }

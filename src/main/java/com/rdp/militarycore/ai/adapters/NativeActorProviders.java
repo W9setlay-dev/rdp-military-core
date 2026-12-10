@@ -1,6 +1,6 @@
 package com.rdp.militarycore.ai.adapters;
 
-import com.rdp.militarycore.integration.WarTechProvider;
+
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.nbt.NBTTagCompound;
@@ -19,6 +19,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
 public final class NativeActorProviders {
+    public static final String WARTECH_GARRISON_SHA256 =
+            "72f2b2e7e9694d70b70eb663f600f56a8166429c11e936596f80626b00cf963e";
     private static final String CUSTOM_NPC_CLASS = "noppes.npcs.entity.EntityCustomNpc";
     private static final String GARRISON_NPC_CLASS = "com.wartec.wartecmod.port.garrison.EntityGarrisonNpc";
     public static final String MCHELI_CREW_CLASS = "com.norwood.mcheli.mob.MCH_EntityGunner";
@@ -26,6 +28,8 @@ public final class NativeActorProviders {
             "7e5cc5864763450c956325460c273726ef82c99f6a2c925d190ead1e3de1c703";
     public static final String MCHELI_LAB_SHA256 =
             "eaa3be682f1fd2961709edf87cc239bba05a031b04e55ffdb65139826ec91cab";
+    public static final String MCHELI_RADAR_INVISIBLE_SHA256 =
+            "cb363df5f6dfbbb83bfd85519212b69c56c75c78c1ef4f5f66151ec82c98d50d";
     public static final String MCHELI_INTERCEPTION_SHA256 =
             "542ea20d11639fd05fdda23db260e97e71910f0c2936dccd060c8fd9dd1d58ac";
     private static final ResourceLocation CALL_OF_THE_HIVE = new ResourceLocation("srparasites", "coth");
@@ -45,7 +49,7 @@ public final class NativeActorProviders {
         pins.put(MCHELI_CREW_CLASS, new Pin("mcheli", MCHELI_PROVIDER_SHA256));
         pins.put(CUSTOM_NPC_CLASS, new Pin("customnpcs",
                 "3cca966c65b6b6f84593813864176a518cfa47de7f5355ec4897adead5416df9"));
-        pins.put(GARRISON_NPC_CLASS, new Pin("wartecmod", WarTechProvider.GARRISON_SHA256));
+        pins.put(GARRISON_NPC_CLASS, new Pin("wartecmod", WARTECH_GARRISON_SHA256));
         PINS = Collections.unmodifiableMap(pins);
     }
 
@@ -236,7 +240,7 @@ public final class NativeActorProviders {
 
     public static String verifiedMcHeliArchive(Path archive) {
         return ProviderArchive.matchedHash(archive, MCHELI_PROVIDER_SHA256, MCHELI_LAB_SHA256,
-                MCHELI_INTERCEPTION_SHA256);
+                MCHELI_INTERCEPTION_SHA256, MCHELI_RADAR_INVISIBLE_SHA256);
     }
 
     private static final class Pin {

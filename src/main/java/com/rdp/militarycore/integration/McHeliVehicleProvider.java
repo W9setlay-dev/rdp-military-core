@@ -76,6 +76,13 @@ public final class McHeliVehicleProvider {
         return ArchiveEvidence.INTERCEPTION_LAB;
     }
 
+    public static boolean radarInvisible(Entity target) {
+        if (!NativeActorProviders.MCHELI_RADAR_INVISIBLE_SHA256.equals(ArchiveEvidence.HASH)
+                || !(target instanceof MCH_EntityAircraft)) return false;
+        MCH_AircraftInfo info = ((MCH_EntityAircraft) target).getAcInfo();
+        return info != null && info.radarInvisible;
+    }
+
     static Entity combatController(Entity target) {
         if (!canObserveInterceptionFlags()) return null;
         Entity operator = null;
@@ -105,8 +112,10 @@ public final class McHeliVehicleProvider {
         private static final Path SOURCE = ProviderArchive.sourceOf("mcheli");
         private static final String HASH = NativeActorProviders.verifiedMcHeliArchive(SOURCE);
         private static final boolean INTERCEPTION_LAB =
-                NativeActorProviders.MCHELI_INTERCEPTION_SHA256.equals(HASH);
-        private static final boolean FPV = ProviderArchive.matches(SOURCE, LAB_REGISTRY_SHA256);
+                NativeActorProviders.MCHELI_INTERCEPTION_SHA256.equals(HASH)
+                        || NativeActorProviders.MCHELI_RADAR_INVISIBLE_SHA256.equals(HASH);
+        private static final boolean FPV = ProviderArchive.matches(SOURCE, LAB_REGISTRY_SHA256)
+                || NativeActorProviders.MCHELI_RADAR_INVISIBLE_SHA256.equals(HASH);
     }
 
     public static String readiness(Entity entity) {

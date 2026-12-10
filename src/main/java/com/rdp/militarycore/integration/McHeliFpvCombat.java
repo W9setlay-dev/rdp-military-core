@@ -22,12 +22,12 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import java.util.Comparator;
-import java.util.UUID;
+import java.util.Objects;
 
 /** Faction-owned FPV strike policy and finite native payload handling. */
 public final class McHeliFpvCombat {
     private static final String ASSIGNMENT = ParkedVehicleAccess.MCHELI_ASSIGNMENT;
-    private static final int TARGET_RANGE = 128;
+    private static final int TARGET_RANGE = 264;
 
     private McHeliFpvCombat() {}
 
@@ -131,7 +131,8 @@ public final class McHeliFpvCombat {
         if (order == null || order.order == null || !order.order.hasType(MissionType.STRIKE)
                 || order.autoState != AutonomousState.STRIKE_PASS) return null;
         SimulationData.Site site = site(world, aircraft);
-        if (site == null || !SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site)) return null;
+        if (site == null || !StationedDefenseCrew.authorizes(world, site, aircraft)
+                || !SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site)) return null;
         SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
         Entity target = world.loadedEntityList.stream()
                 .filter(candidate -> authorizedTarget(world, runtime, site, aircraft, candidate))
@@ -161,7 +162,8 @@ public final class McHeliFpvCombat {
         WorldServer world = (WorldServer) aircraft.world;
         SimulationData.Site site = site(world, aircraft);
         Entity target = world.getEntityFromUuid(assignment.getUniqueId("FpvTarget"));
-        if (site == null || !SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site)
+        if (site == null || !StationedDefenseCrew.authorizes(world, site, aircraft)
+                || !SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site)
                 || !authorizedTarget(world, FactionCore.INSTANCE.getSimulation(), site, aircraft, target)) {
             return false;
         }
@@ -173,6 +175,7 @@ public final class McHeliFpvCombat {
             assignment.setLong("FpvPayloadReleasedAt", world.getTotalWorldTime());
             assignment.setUniqueId("FpvReleasedTarget", target.getUniqueID());
             assignment.setString("FpvPayloadReceipt", "NATIVE_USE_ACCEPTED");
+            McHeliAir.persist(aircraft);
         }
         return fired;
     }
@@ -190,13 +193,14 @@ public final class McHeliFpvCombat {
 
     private static SimulationData.Site site(WorldServer world, MCH_EntityAircraft aircraft) {
         if (FactionCore.INSTANCE == null || !McHeliVehicleProvider.isFpvVerified()
-                || !world.getMinecraftServer().isCallingFromMinecraftThread()) return null;
+                || !Objects.requireNonNull(world.getMinecraftServer()).isCallingFromMinecraftThread()) return null;
         SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
         if (runtime == null || !runtime.isLoaded() || runtime.data().getReadError() != null
                 || runtime.data().requiresMigration()) return null;
         SimulationData.Asset asset = runtime.activeAsset(aircraft);
         if (asset == null || !aircraft.getUniqueID().equals(asset.id)
-                || !aircraft.getEntityData().getUniqueId(SiteDeployment.VEHICLE_SITE).equals(asset.siteId)
+                || !Objects.equals(aircraft.getEntityData().getUniqueId(SiteDeployment.VEHICLE_SITE),
+                asset.siteId)
                 || !("rdp:rduc".equals(asset.owner) || "rdp:chaos_insurgency".equals(asset.owner))) return null;
         SimulationData.Site site = runtime.data().getSite(asset.siteId);
         if (site == null || !site.owner.equals(asset.owner) || !runtime.data().canUseSite(site.id)

@@ -96,7 +96,9 @@ config/rdp-military-core/events/
 Bundled definitions:
 
 - `early-artillery.json`
+- `early-air-defense-network.json`
 - `midgame-cruise-missile.json`
+- `midgame-air-defense-network.json`
 - `late-game-air-defense-network.json`
 - `hbm-generic-missile.json`
 - `wartech-grad-strike.json`
@@ -108,13 +110,14 @@ Bundled definitions:
 - `wartech-geran-multi-drone.json`
 
 The core owns the schema and scheduler; WarTech is not treated as providing a
-JSON event API. Definitions may trigger from typed phase events or bounded
-evidence. Player incidents select one strongest eligible response at the
-configured −20/−50/−80 reputation tiers; hostile non-player recon selects one
-configured response per fresh contact. RDUC's recurrent-complex airfield
-mapping supplies lifecycle-managed MLRS assets and the loaded site origin for
-the configured air-defense network. Phase and evidence triggers may coexist
-on one definition. See
+JSON event API. Definitions may trigger from typed phase events, verified
+hostile-faction recon, or a configured per-operation military escalation level.
+Player incidents select one strongest eligible response at the configured
+−20/−50/−80 reputation tiers; hostile non-player recon selects one configured
+response per fresh contact. RDUC's recurrent-complex airfield mapping supplies
+lifecycle-managed MLRS assets and the loaded site origin for the configured
+air-defense network. Phase, evidence, and military escalation triggers may
+coexist on one definition. See
 [configuration](docs/CONFIGURATION.md) and
 [site mappings](docs/RECURRENT_COMPLEX_SITES.md) for activation and validation
 limits, and [DESIGN.md](DESIGN.md) for the event schema, target modes, spawn
@@ -158,9 +161,20 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
   '-Dorg.gradle.jvmargs=-Xmx768m'
 ```
 
+For full IntelliJ IDEA code insight on this checkout, Gradle also reads the
+optional, git-ignored `gradle-local.properties` file as a fallback for build
+properties. It is configured locally with `rdpBuildProfile=fullPack` and the
+exact RDP Core, CustomNPCs, Techguns, McHeliCE, ModularUI, GameStages, WarTech,
+and HBM API JAR paths from the development pack. Gradle command-line `-P`
+properties take precedence. Set IDEA's Gradle JVM to the project JDK
+`temurin-1.8`, then reload the Gradle project to attach those APIs to the
+source and test classpaths. Keep the local properties file and dependency
+JARs out of version control.
+
 Use `fullPack` to compile and package the integrated mod. This profile fails
-during Gradle configuration unless every exact local API JAR is supplied; do
-not copy or commit those dependencies:
+during Gradle configuration unless every exact local API JAR is supplied
+through command-line `-P` properties or `gradle-local.properties`; do not copy
+or commit those dependencies:
 
 ```powershell
 .\gradlew.bat test build --no-daemon --max-workers=1 `

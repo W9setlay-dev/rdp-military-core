@@ -25,6 +25,6 @@ public abstract class MixinHbmSatelliteInterface {
             return;
         }
         player.sendStatusMessage(new TextComponentString("Satellite access requires sat_basic."), true);
-        callback.setReturnValue(new ActionResult<ItemStack>(EnumActionResult.FAIL, player.getHeldItem(hand)));
+        callback.setReturnValue(new ActionResult<>(EnumActionResult.FAIL, player.getHeldItem(hand)));
     }
 }

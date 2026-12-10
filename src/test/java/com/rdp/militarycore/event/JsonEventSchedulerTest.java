@@ -63,8 +63,10 @@ public class JsonEventSchedulerTest {
         List<String> ids = scheduler.load();
 
         assertTrue(ids.contains("early-artillery"));
+        assertTrue(ids.contains("early-air-defense-network"));
         assertTrue(ids.contains("hbm-generic-missile"));
         assertTrue(ids.contains("late-game-air-defense-network"));
+        assertTrue(ids.contains("midgame-air-defense-network"));
         assertTrue(ids.contains("midgame-cruise-missile"));
         assertTrue(ids.contains("rdp-rduc-grad-escalation"));
         assertTrue(ids.contains("rdp-chaos-geran5-escalation"));
@@ -84,6 +86,54 @@ public class JsonEventSchedulerTest {
         assertEquals("flood:CONVERGENCE",
                 scheduler.getDefinition("midgame-cruise-missile").getTriggerPhase());
         assertEquals("flood:INUNDATION", network.getTriggerPhase());
+        ScheduledEventDefinition earlyNetwork = scheduler.getDefinition("early-air-defense-network");
+        assertEquals("harvest:INITIAL_OCCLUSION", earlyNetwork.getTriggerPhase());
+        assertEquals(EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK, earlyNetwork.getSpawnType());
+        assertEquals(3, earlyNetwork.getNetworkNodes().size());
+        assertEquals(2, earlyNetwork.getNetworkLinks().size());
+        assertEquals(ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE,
+                earlyNetwork.getSpawnOriginMode());
+        ScheduledEventDefinition midgameNetwork = scheduler.getDefinition("midgame-air-defense-network");
+        assertEquals("flood:CONVERGENCE", midgameNetwork.getTriggerPhase());
+        assertEquals(EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK, midgameNetwork.getSpawnType());
+        assertEquals(3, midgameNetwork.getNetworkNodes().size());
+        assertEquals(2, midgameNetwork.getNetworkLinks().size());
+        assertEquals(ScheduledEventDefinition.SpawnOriginMode.NEAREST_CONFIGURED_RDUC_DEFENSE_SITE,
+                midgameNetwork.getSpawnOriginMode());
+        assertEquals(ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_FACTION_RECON,
+                earlyNetwork.getEscalationTrigger().getMode());
+        assertEquals(ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_FACTION_RECON,
+                midgameNetwork.getEscalationTrigger().getMode());
+        assertEquals("rdp:rduc", earlyNetwork.getEscalationTrigger().getSourceFaction());
+        assertEquals("rdp:rduc", midgameNetwork.getEscalationTrigger().getSourceFaction());
+        assertEquals(1, earlyNetwork.getMilitaryEscalationTrigger().getLevel());
+        assertEquals(2, midgameNetwork.getMilitaryEscalationTrigger().getLevel());
+        assertEquals(3, network.getMilitaryEscalationTrigger().getLevel());
+        List<ScheduledEventDefinition> airDefenseNetworks =
+                Arrays.asList(earlyNetwork, midgameNetwork, network);
+        assertEquals("early-air-defense-network",
+                JsonEventScheduler.selectMilitaryEscalationEvents(
+                        airDefenseNetworks, "rdp:rduc", 1).get(0).getId());
+        assertEquals("midgame-air-defense-network",
+                JsonEventScheduler.selectMilitaryEscalationEvents(
+                        airDefenseNetworks, "rdp:rduc", 2).get(0).getId());
+        assertEquals("late-game-air-defense-network",
+                JsonEventScheduler.selectMilitaryEscalationEvents(
+                        airDefenseNetworks, "rdp:rduc", 3).get(0).getId());
+        assertTrue(JsonEventScheduler.selectMilitaryEscalationEvents(
+                airDefenseNetworks, "rdp:rduc", 4).isEmpty());
+        assertTrue(JsonEventScheduler.selectMilitaryEscalationEvents(
+                airDefenseNetworks, "rdp:chaos_insurgency", 2).isEmpty());
+        ScheduledEventDefinition reconResponse = JsonEventScheduler.selectFactionReconResponse(
+                airDefenseNetworks, "rdp:rduc", 0, 6000L, UUID.randomUUID());
+        assertTrue(reconResponse != null
+                && airDefenseNetworks.stream().anyMatch(event -> event.getId().equals(reconResponse.getId())));
+        assertNull(JsonEventScheduler.selectFactionReconResponse(
+                airDefenseNetworks, "rdp:rduc", 0, 6001L, UUID.randomUUID()));
+        assertNull(JsonEventScheduler.selectFactionReconResponse(
+                airDefenseNetworks, "rdp:rduc", 1, 0L, UUID.randomUUID()));
+        assertNull(JsonEventScheduler.selectFactionReconResponse(
+                airDefenseNetworks, "rdp:chaos_insurgency", 0, 0L, UUID.randomUUID()));
         ScheduledEventDefinition grad = scheduler.getDefinition("wartech-grad-strike");
         assertEquals(ScheduledEventDefinition.EscalationTrigger.Mode.HOSTILE_PLAYER_INCIDENT,
                 grad.getEscalationTrigger().getMode());

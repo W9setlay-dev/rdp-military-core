@@ -329,7 +329,7 @@ final class LinkedEventRunner {
 
     boolean identifyAssignedShot(Entity shot, Entity launcher, UUID id, BlockPos target) {
         if (!permitsAssignedLaunch(launcher, id, target)) return false;
-        EventExecution event = runtime((WorldServer) launcher.world).data().getEventExecution(id);
+        EventExecution event = Objects.requireNonNull(runtime((WorldServer) launcher.world)).data().getEventExecution(id);
         shot.setUniqueId(event.nativeId(0));
         shot.getEntityData().setUniqueId(EXECUTION_TAG, id);
         return true;
@@ -1011,6 +1011,7 @@ final class LinkedEventRunner {
     }
 
     static long now(WorldServer world) {
+        assert world.getMinecraftServer() != null;
         return world.getMinecraftServer().getWorld(0).getTotalWorldTime();
     }
 }
