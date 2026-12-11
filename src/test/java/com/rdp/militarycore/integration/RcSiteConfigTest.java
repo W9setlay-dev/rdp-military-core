@@ -2,6 +2,11 @@ package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SiteBounds;
+import com.norwood.mcheli.helicopter.MCH_ItemHeli;
+import com.norwood.mcheli.plane.MCP_ItemPlane;
+import com.norwood.mcheli.tank.MCH_ItemTank;
+import com.norwood.mcheli.wingman.mission.AutonomousState;
+import com.norwood.mcheli.wingman.mission.TaxiRoute;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
 import org.junit.Assume;
@@ -434,7 +439,7 @@ public class RcSiteConfigTest {
         assertTrue(config.errors.toString(), config.errors.isEmpty());
         RcSiteConfig.Site site = config.sites.get("basemilitar");
         assertNotNull(site);
-        assertEquals(12, site.slots.size());
+        assertEquals(18, site.slots.size());
         assertEquals(RcSiteConfig.Autonomy.LOCAL, site.autonomy);
         assertEquals(1, site.strikes.size());
         assertEquals("WARTECH_ISKANDER", site.strikes.get("iskander").provider);
@@ -468,6 +473,16 @@ public class RcSiteConfigTest {
         assertEquals(1, fpv.ammunition);
         assertEquals(new BlockPos(16, 1, 56), fpv.offset);
         assertEquals(new BlockPos(16, 15, 70), fpv.frontline);
+        assertEquals("rduc_attack_apache", site.slots.get(12).id);
+        assertEquals("mcheli:ah-64", site.slots.get(12).type);
+        assertEquals("rduc_attack_mi28", site.slots.get(13).id);
+        assertEquals("rduc_attack_mi24", site.slots.get(14).id);
+        assertEquals("rduc_recon_drone", site.slots.get(15).id);
+        assertEquals("mcheli:mq-9", site.slots.get(15).type);
+        assertEquals("rduc_close_air_support", site.slots.get(16).id);
+        assertEquals("mcheli:a-10", site.slots.get(16).type);
+        assertEquals("rduc_air_superiority", site.slots.get(17).id);
+        assertEquals("mcheli:f-35b", site.slots.get(17).type);
         assertEquals(3, site.defense.pads.size());
         assertTrue(site.defense.pads.contains("rpuc_air_radar"));
         assertTrue(site.defense.pads.contains("rpuc_air_buk"));
@@ -477,6 +492,33 @@ public class RcSiteConfigTest {
             assertTrue(slot.id + " Y offset", slot.offset.getY() >= 0 && slot.offset.getY() < 25);
             assertTrue(slot.id + " Z offset", slot.offset.getZ() >= 0 && slot.offset.getZ() < 85);
         }
+    }
+
+    @Test
+    public void airPatrolAcceptsCrewedPlaneAndHelicopterItemsButRejectsUavsAndGroundVehicles() {
+        assertTrue(McHeliGround.supportsAutonomousAirPatrol(MCH_ItemHeli.class, false));
+        assertTrue(McHeliGround.supportsAutonomousAirPatrol(MCP_ItemPlane.class, false));
+        assertFalse(McHeliGround.supportsAutonomousAirPatrol(MCP_ItemPlane.class, true));
+        assertFalse(McHeliGround.supportsAutonomousAirPatrol(MCH_ItemTank.class, false));
+    }
+
+    @Test
+    public void fixedWingTaxiRouteMustMatchItsBaseParkingAndRunway() {
+        TaxiRoute route = new TaxiRoute("rduc_route", "rduc_base", "rduc_parking",
+                "rduc_runway_a", "rduc_runway_b", java.util.Collections.emptyList());
+        assertTrue(McHeliAir.matchesFixedWingRoute(route, "rduc_base", "rduc_parking"));
+        assertFalse(McHeliAir.matchesFixedWingRoute(route, "other_base", "rduc_parking"));
+        assertFalse(McHeliAir.matchesFixedWingRoute(route, "rduc_base", "other_parking"));
+    }
+
+    @Test
+    public void fixedWingSortieCompletesOnlyAfterNativeParkingAndPhysicalParking() {
+        assertFalse(McHeliAir.verifiedParking(true, AutonomousState.TAXI_IN, true));
+        assertFalse(McHeliAir.verifiedParking(true, AutonomousState.PARKED, false));
+        assertTrue(McHeliAir.verifiedParking(true, AutonomousState.PARKED, true));
+        assertTrue(McHeliAir.verifiedParking(false, AutonomousState.VTOL_LAND, true));
+        assertFalse(McHeliAir.matchesFixedWingRoute(new TaxiRoute("rduc_route", "rduc_base",
+                "rduc_parking", "", "", java.util.Collections.emptyList()), "rduc_base", "rduc_parking"));
     }
 
     @Test

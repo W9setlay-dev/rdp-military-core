@@ -29,6 +29,6 @@
     "maxContactAgeTicks": 6000
   },
   "militaryEscalationTrigger": {
-    "level": 2
+    "level": 3
   }
 }

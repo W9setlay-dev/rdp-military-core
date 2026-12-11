@@ -178,3 +178,134 @@ fixtureResume mode for a second real process run, not yet exercised.
 
 Air-defense verification 2026-12-10: Java8/Forge2847 server-cap-5 observes native CAP AA release, finite debit, target reservation and crew-loss acquisition/guidance HOLD. Production hash CD4EE70BE4E5F9043C9EE7183FE4616FF020F4EEAFFEF32DB120C6511ECF0B99. CoreOnly rerun passes 93 tests, no skips. FullPack with active Lab config fails 1/272 tests (no skips): invalid LINKED rows vijilancia/escola. Resume fixture mapping failure corrected and reobfuscated; actual restart result remains separate. See docs/V3_RUNTIME_AUDIT.md verification section. No active Lab promotion performed.
 Native CAP restart server-cap-7 PASSED: stable aircraft/sortie, one registry entry on repeat reconciliation, spent=1/ammo=5, removed target denied; full receipt .gradle/layered-air-defense/server-cap-7-resume.log. Overall acceptance still incomplete.
+
+## Event escalation regression 2026-12-10
+
+Branch `codex/rdp-military-core-release`; worktree was clean before this task.
+The bundled `late-game-air-defense-network` default incorrectly assigned
+escalation level 2, duplicating midgame and conflicting with the existing
+test's level-1/2/3 progression. Corrected it to level 3. No Minecraft process
+was running; active Lab files and JARs were not modified.
+
+Java 8u492 / Gradle 4.10.3 fullPack `test build` passed: 273 tests, 0 failures,
+0 errors, 1 skipped. `git diff --check` passed. Packaged JAR SHA-256:
+`4372572532B05D700334D2DDB5CD4432B421C6FFDEC22363B26DF3BB39DE9049`.
+Changed source config SHA-256:
+`80F59BC1DBF2B6CED60E3E62E7CBFC4F6CE64EC1888CEFD7F466E4D1F6BD89C3`.
+No live startup, world behavior, or modpack promotion was performed.
+
+## McHeli fixed-wing AIR_PATROL continuation 2026-12-10
+
+Branch `codex/rdp-military-core-release`; pre-existing dirty changes to the
+runtime ledger and `late-game-air-defense-network.json` were preserved. Source
+changes add `MCP_ItemPlane` recognition, exclude native UAVs from general
+AIR_PATROL, and gate fixed-wing launch on a registered PARKING marker, paired
+runway markers, and a validated loaded TaxiRoute. Return tracking includes
+DESCEND; completion requires both native PARKED phase and physical parking.
+The pinned McHeli build API hash is
+`CB363DF5F6DFBBB83BFD85519212B69C56C75C78C1EF4F5F66151EC82C98D50D`.
+
+The source airfield JSON parses with 11 unique McHeli slots and 7 AIR_PATROL
+slots; its SHA-256 is
+`7040FC603A51FB77F3A332E8AEC18EBDB3740246FD8DE3CF332FA45141439ECF`.
+Java 8 fullPack `RcSiteConfigTest` passed: 42 tests, 0 failures, 0 errors,
+1 skipped. `git diff --check` passed. The first attempt under the default
+Java 25 failed in Gradle 4.10.3's Windows environment handling; the pinned
+Java 8 run succeeded. Native marker registration bytecode was checked and
+imposes no ID-length limit.
+
+The active `basemilitar.rcst` still has only its HELIPAD at local
+`[16,0,56]`, with no PARKING, runway, or taxi-route markers; configured
+AIR_PATROL slots therefore remain fail-closed in this template, and
+`mcheli:mq-9` remains unsupported as a native UAV. No JAR was produced or
+promoted. No active instance config, installed JAR, or world was modified;
+startup and in-world behavior remain NOT RUN.
+
+## Aircraft combat-policy follow-up — 2026-12-10
+
+Source changes close two policy gaps: provider aircraft require a resolved
+hostile faction before site combat can target them, and CAP gives the
+aircraft's faction precedence over its pilot. Unknown, allied, and civilian
+aircraft fail closed; a player operator must also be hostile. Techguns
+AttackHelicopter affiliation is resolved through its provider bridge; WarTech
+port aircraft use their verified owner team. AIR_PATROL and TRANSPORT gunner
+duties are denied engagement; only TURRET and FRONTLINE duties can initiate
+gunner fire.
+
+Java 1.8.0_502 / Gradle 4.10.3 fullPack targeted tests passed against pinned
+McHeli source API `CB363DF5F6DFBBB83BFD85519212B69C56C75C78C1EF4F5F66151EC82C98D50D`:
+`RegisteredSitesCombatPolicyTest` 9/9, and `RcSiteConfigTest` 41 passed, 1
+skipped; zero failures/errors. `git diff --check` passed. The first compile
+using installed McHeli `542EA20D...` failed because its `MCH_AircraftInfo`
+lacks `radarInvisible`; the pinned source API includes that field. No
+reobfuscated JAR was produced. The optional active-override parsing test was
+skipped because `RDP_MILITARY_RC_CONFIG` was unset; the prior recorded
+active-Lab validation still fails its `vijilancia` and `escola` LINKED rows,
+so this focused pass is not active-config acceptance.
+
+The active McHeli `542EA20D...` pin is not accepted by the source FPV provider
+gate (which accepts the EAA3 registry or CB363 radar-invisible pin), so the
+configured FPV slot and any INTERCEPTOR slot fail closed against that
+installed archive; the active site config has no INTERCEPTOR slot. The
+`rduc_close_air_support` A-10 entry is still duty `AIR_PATROL`, not a dedicated
+close-support mission. The configured FPV payload is ballistic and has no
+verified guidance; a native use-accepted receipt is not evidence of impact or
+damage. Player-operated automatic aircraft defense remains unverified.
+
+No live startup or new in-world tests were run. Earlier CAP server receipts
+remain positive-path evidence only and do not test friendly-aircraft rejection
+or the reconnaissance gunner restriction. The active lab and its existing
+dirty files were not modified; promotion remains NOT AUTHORIZED.
+
+## Broken event-config follow-up — 2026-12-10
+
+The crash report pointed to the active Lab's `lab-rduc-m1a2-patrol-action.json`:
+it enabled `SITE_PATROL`, although this is a linked-only action and must remain
+disabled as a standalone definition. The source copy was already disabled;
+the Lab copy now matches it. Parsing the full Lab catalog then found the
+RDUC war-front transport step lacked its required squad and was unreachable.
+It now follows successful patrol, uses configured `rduc_ground_troops`, and
+requires one passenger. `lab-rduc-chaos-transport` also referenced nonexistent
+`rduc_pickup`; source and Lab definitions now use that configured squad.
+
+Disabled `rdp-rduc-evacuation-relocation` in both source and Lab configs. No
+`rduc_evacuation` squad is configured, and `McHeliTransport` transports living
+members of the named faction squad, not civilian-settlement residents. The
+prior event claimed relocation without an evacuation squad or civilian
+passenger provider; keep it disabled until that capability exists.
+
+Java 8 fullPack `WarFrontTemplateTest` and `JsonEventSchedulerTest` passed
+against both the source event catalog and the exact active-Lab event folder:
+12 tests per run, zero failures/errors/skips. All 41 Lab event files parse as
+JSON; every enabled transport step references a configured site squad.
+`git diff --check` passed in source and Lab. The active Military Core JAR
+SHA-256 was `0231EEC6EA2833379217ABF6C206717A2CBB007E1F4060B09DF2DCAB05AFC7F8`;
+it was inspected but not replaced. No Minecraft process was running, no
+world was opened/modified, and no startup or in-game behavior was tested.
+Event-file backups are under the session `files/broken-events-before-fix`
+directory; the initially failing action backup is
+`files/lab-rduc-m1a2-patrol-action.json.before-event-fix`.
+
+## RDUC troop-escort event rebuild - 2026-12-10
+
+The user selected troop escort only: do not move civilians, use the configured
+`rduc_ground_troops` squad, and rename the event semantics. This supersedes the
+temporary disabled state recorded above. The source and exact active-Lab
+`rdp-rduc-evacuation-relocation` templates are enabled for RDUC civilian-contact
+response, but the transport step is now `troop-escort`, requires one passenger,
+and references `rduc_ground_troops`. It carries registered squad members only;
+it does not evacuate or transport settlement residents.
+
+The persistent template ID remains `rdp-rduc-evacuation-relocation` to preserve
+cooldown and journal compatibility. The linked-only
+`lab-rduc-kurganets-transport-action` remains disabled as a standalone action.
+Both event files are byte-identical with SHA-256
+`59572EEF654B2C30648BD717C83F0139DB73F54F8E1080639D500F9B839C1A8B`.
+
+Java 8 fullPack `WarFrontTemplateTest` and `JsonEventSchedulerTest` passed
+against the source catalog and active-Lab catalog: 12 tests per run, zero
+failures, errors, or skips. Static validation parsed all 41 event JSON files
+in each catalog and confirmed this event is enabled with the expected squad
+and passenger minimum. `git diff --check` passed in both repositories. No
+Minecraft process was running; no JAR was built or installed, no world was
+opened or modified, and startup/in-game transport behavior remains NOT RUN.

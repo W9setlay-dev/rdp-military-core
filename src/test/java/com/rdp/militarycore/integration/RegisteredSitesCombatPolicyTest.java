@@ -18,6 +18,32 @@ public class RegisteredSitesCombatPolicyTest {
     }
 
     @Test
+    public void aircraftTargetsRequireAResolvedHostileFaction() {
+        assertTrue(SiteCombat.permitsFactionTarget("rdp:chaos_insurgency", true));
+        assertFalse(SiteCombat.permitsFactionTarget("rdp:rduc", false));
+        assertFalse(SiteCombat.permitsFactionTarget("rdp:civilian_settlements", true));
+        assertFalse(SiteCombat.permitsFactionTarget(null, true));
+    }
+
+    @Test
+    public void interceptorRejectsFriendlyAircraftEvenWhenItsPilotIsHostile() {
+        assertFalse(McHeliInterceptorCombat.permitsInterceptorTarget("rdp:rduc", false, true, true));
+        assertFalse(McHeliInterceptorCombat.permitsInterceptorTarget("rdp:civilian_settlements", true, true, true));
+        assertTrue(McHeliInterceptorCombat.permitsInterceptorTarget("rdp:chaos_insurgency", true, true, true));
+        assertFalse(McHeliInterceptorCombat.permitsInterceptorTarget("rdp:chaos_insurgency", true, true, false));
+        assertFalse(McHeliInterceptorCombat.permitsInterceptorTarget(null, false, true, true));
+        assertFalse(McHeliInterceptorCombat.permitsInterceptorTarget(null, false, false, false));
+    }
+
+    @Test
+    public void reconnaissanceAirPatrolGunnersCannotStartCombat() {
+        assertTrue(McHeliGround.allowsGunnerEngagement(McHeliGround.Duty.TURRET.name()));
+        assertTrue(McHeliGround.allowsGunnerEngagement(McHeliGround.Duty.FRONTLINE.name()));
+        assertFalse(McHeliGround.allowsGunnerEngagement(McHeliGround.Duty.AIR_PATROL.name()));
+        assertFalse(McHeliGround.allowsGunnerEngagement(McHeliGround.Duty.TRANSPORT.name()));
+    }
+
+    @Test
     public void managedNpcCanOnlyAttackHostileFactionsOrFactionlessNonPlayersAtOperatingSites() {
         assertTrue(RegisteredSites.permitsManagedCombatTarget(true, false, true, true));
         assertFalse(RegisteredSites.permitsManagedCombatTarget(true, false, true, false));

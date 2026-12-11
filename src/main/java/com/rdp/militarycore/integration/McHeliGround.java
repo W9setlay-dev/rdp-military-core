@@ -6,6 +6,7 @@ import com.norwood.mcheli.aircraft.MCH_EntitySeat;
 import com.norwood.mcheli.aircraft.MCH_ItemAircraft;
 import com.norwood.mcheli.helicopter.MCH_ItemHeli;
 import com.norwood.mcheli.mob.MCH_EntityGunner;
+import com.norwood.mcheli.plane.MCP_ItemPlane;
 import com.norwood.mcheli.tank.MCH_EntityTank;
 import com.norwood.mcheli.tank.MCH_ItemTank;
 import com.norwood.mcheli.vehicle.MCH_ItemVehicle;
@@ -60,9 +61,24 @@ public final class McHeliGround {
 
     enum Duty { PARKED, TURRET, FRONTLINE, AIR_PATROL, FPV, INTERCEPTOR, TRANSPORT }
 
+    static boolean allowsGunnerEngagement(String duty) {
+        return Duty.TURRET.name().equals(duty) || Duty.FRONTLINE.name().equals(duty);
+    }
+
     private static MCH_ItemAircraft item(RcSiteConfig.Slot slot) {
         Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(slot.type));
-        return item instanceof MCH_ItemTank || item instanceof MCH_ItemVehicle || item instanceof MCH_ItemHeli ? (MCH_ItemAircraft) item : null;
+        return item instanceof MCH_ItemTank || item instanceof MCH_ItemVehicle || item instanceof MCH_ItemHeli
+                || item instanceof MCP_ItemPlane ? (MCH_ItemAircraft) item : null;
+    }
+
+    static boolean supportsAutonomousAirPatrol(Class<?> itemClass, boolean uav) {
+        return !uav && itemClass != null
+                && (MCH_ItemHeli.class.isAssignableFrom(itemClass)
+                || MCP_ItemPlane.class.isAssignableFrom(itemClass));
+    }
+
+    static boolean isFixedWing(RcSiteConfig.Slot slot) {
+        return item(slot) instanceof MCP_ItemPlane;
     }
 
     static String diagnose(RcSiteConfig.Slot slot) {
@@ -76,9 +92,12 @@ public final class McHeliGround {
         MCH_ItemAircraft item = item(slot);
         MCH_AircraftInfo info = item == null ? null : item.getAircraftInfo();
         if (info == null) return "Unknown native McHeliCE site item " + slot.type;
-        if (slot.duty == Duty.AIR_PATROL && (!(item instanceof MCH_ItemHeli)
-                || Math.min(info.maxFuel, slot.initialPower) <= McHeliAir.reserve(info.maxFuel))) {
-            return "Air patrol requires a supported helicopter with finite fuel above reserve";
+        if (slot.duty == Duty.AIR_PATROL && !supportsAutonomousAirPatrol(item.getClass(), info.isUAV)) {
+            return "Air patrol requires a supported crewed helicopter or fixed-wing aircraft; native UAVs are unsupported";
+        }
+        if (slot.duty == Duty.AIR_PATROL
+                && Math.min(info.maxFuel, slot.initialPower) <= McHeliAir.reserve(info.maxFuel)) {
+            return "Air patrol requires finite fuel above reserve";
         }
         if ((slot.duty == Duty.FRONTLINE || slot.duty == Duty.TRANSPORT) && (!(item instanceof MCH_ItemTank)
                 || !TankControl.class.isAssignableFrom(MCH_EntityTank.class))) {
@@ -521,6 +540,7 @@ public final class McHeliGround {
         String duty = vehicle.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty");
         if (site == null || !(vehicle.world instanceof WorldServer)
                 || McHeliAir.assigned(vehicle) && !McHeliAir.onMission(vehicle)) return false;
+        if (!allowsGunnerEngagement(duty)) return false;
         if (target instanceof net.minecraft.entity.player.EntityPlayer) {
             return SiteCombat.permitsPlayerPursuit(FactionCore.INSTANCE, (WorldServer) vehicle.world, site,
                     gunner, target);

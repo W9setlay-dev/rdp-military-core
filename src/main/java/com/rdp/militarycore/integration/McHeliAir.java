@@ -2,15 +2,19 @@ package com.rdp.militarycore.integration;
 
 import com.norwood.mcheli.aircraft.MCH_EntityAircraft;
 import com.norwood.mcheli.helicopter.MCH_EntityHeli;
+import com.norwood.mcheli.plane.MCH_EntityPlane;
 import com.norwood.mcheli.wingman.block.MarkerType;
 import com.norwood.mcheli.wingman.block.WingmanMarkerTileEntity;
 import com.norwood.mcheli.wingman.mission.AutonomousState;
 import com.norwood.mcheli.wingman.mission.MissionOrder;
 import com.norwood.mcheli.wingman.mission.MissionType;
+import com.norwood.mcheli.wingman.mission.TaxiRoute;
 import com.norwood.mcheli.wingman.registry.MarkerRegistry;
+import com.norwood.mcheli.wingman.registry.TaxiRouteRegistry;
 import com.norwood.mcheli.wingman.wingman.WingmanEntry;
 import com.norwood.mcheli.wingman.wingman.WingmanRegistry;
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.simulation.AircraftProfile;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SiteBounds;
 import net.minecraft.entity.Entity;
@@ -23,6 +27,7 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.WorldServer;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.EnumSet;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -36,6 +41,9 @@ public final class McHeliAir {
     private static final int MAX_SORTIE_TICKS = 2400;
     private static final int MAX_RETURN_TICKS = 600;
     private static final String ASSIGNMENT = ParkedVehicleAccess.MCHELI_ASSIGNMENT;
+    private static final EnumSet<AutonomousState> FIXED_WING_RETURN_PHASES = EnumSet.of(
+            AutonomousState.DESCEND, AutonomousState.CIRCUIT_DOWNWIND, AutonomousState.CIRCUIT_BASE,
+            AutonomousState.CIRCUIT_FINAL, AutonomousState.LANDING, AutonomousState.TAXI_IN);
 
     private McHeliAir() {}
 
@@ -43,6 +51,7 @@ public final class McHeliAir {
         final MCH_EntityAircraft aircraft;
         final UUID site;
         final boolean fpv;
+        final boolean fixedWing;
         long started;
         private long lastProgress;
         private long returningSince = -1;
@@ -50,10 +59,12 @@ public final class McHeliAir {
         private AutonomousState lastPhase;
 
         SiteSortie(MCH_EntityAircraft aircraft, UUID site, MissionOrder mission,
-                   MarkerRegistry.MarkerInfo pad, AutonomousState initialPhase, boolean fpv) {
+                   MarkerRegistry.MarkerInfo pad, TaxiRoute taxiRoute,
+                   AutonomousState initialPhase, boolean fpv) {
             this.aircraft = aircraft;
             this.site = site;
             this.fpv = fpv;
+            fixedWing = aircraft instanceof MCH_EntityPlane;
             started = aircraft.world.getTotalWorldTime();
             lastProgress = started;
             lastPosition = aircraft.getPositionVector();
@@ -61,18 +72,25 @@ public final class McHeliAir {
             if (initialPhase == AutonomousState.RTB) returningSince = started;
             order = mission;
             assignedParkingId = pad.id;
+            if (fixedWing) {
+                departureRouteId = taxiRoute.routeId;
+                order.arrivalRouteId = taxiRoute.routeId;
+            }
             if (fpv) {
                 strikePassesRemaining = mission.strikePasses;
                 weaponType = "bomb";
             }
-            autoTargetX = pad.pos.getX() + .5;
-            autoTargetY = pad.pos.getY() + 1;
-            autoTargetZ = pad.pos.getZ() + .5;
+            if (!fixedWing) {
+                autoTargetX = pad.pos.getX() + .5;
+                autoTargetY = pad.pos.getY() + 1;
+                autoTargetZ = pad.pos.getZ() + .5;
+            }
             autoState = initialPhase;
         }
 
         boolean returning() {
-            return autoState == AutonomousState.RTB || autoState == AutonomousState.VTOL_LAND;
+            return autoState == AutonomousState.RTB || autoState == AutonomousState.VTOL_LAND
+                    || fixedWing && FIXED_WING_RETURN_PHASES.contains(autoState);
         }
 
         void observe(long now) {
@@ -99,14 +117,17 @@ public final class McHeliAir {
     }
 
     static boolean assigned(MCH_EntityAircraft aircraft) {
-        return aircraft instanceof MCH_EntityHeli && ParkedVehicleAccess.mcheliAssigned(aircraft)
-                && (McHeliGround.Duty.AIR_PATROL.name().equals(
-                        aircraft.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty"))
-                || McHeliFpvCombat.assigned(aircraft) || McHeliInterceptorCombat.assigned(aircraft));
+        if (!ParkedVehicleAccess.mcheliAssigned(aircraft)) return false;
+        String duty = aircraft.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty");
+        if (McHeliGround.Duty.AIR_PATROL.name().equals(duty)) {
+            return !aircraft.isUAV() && (aircraft instanceof MCH_EntityHeli || aircraft instanceof MCH_EntityPlane);
+        }
+        return aircraft instanceof MCH_EntityHeli
+                && (McHeliFpvCombat.assigned(aircraft) || McHeliInterceptorCombat.assigned(aircraft));
     }
 
     public static void relinquishToPlayer(Entity entity) {
-        if (!(entity instanceof MCH_EntityHeli) || !assigned((MCH_EntityAircraft) entity)) return;
+        if (!(entity instanceof MCH_EntityAircraft) || !assigned((MCH_EntityAircraft) entity)) return;
         WingmanEntry entry = WingmanRegistry.get(entity.getUniqueID());
         if (entry instanceof SiteSortie && ((SiteSortie) entry).aircraft == entity) {
             NBTTagCompound assignment = entity.getEntityData().getCompoundTag(ASSIGNMENT);
@@ -122,7 +143,7 @@ public final class McHeliAir {
     }
 
     static void detach(Entity entity) {
-        if (!(entity instanceof MCH_EntityHeli) || !assigned((MCH_EntityAircraft) entity)) return;
+        if (!(entity instanceof MCH_EntityAircraft) || !assigned((MCH_EntityAircraft) entity)) return;
         WingmanEntry entry = WingmanRegistry.get(entity.getUniqueID());
         if (!(entry instanceof SiteSortie) || ((SiteSortie) entry).aircraft != entity) return;
         if (entity.isDead || ((MCH_EntityAircraft) entity).isDestroyed()) {
@@ -262,7 +283,7 @@ public final class McHeliAir {
             setState(assignment, "SUSPENDED", "LOW_FUEL");
         } else {
             aircraft.throttleDown = false;
-            launch(aircraft, assignment, site.id, marker, post, AutonomousState.VTOL_TAKEOFF);
+            launch(aircraft, assignment, site, marker, post, AutonomousState.VTOL_TAKEOFF);
         }
     }
 
@@ -312,16 +333,12 @@ public final class McHeliAir {
         BlockPos post = BlockPos.fromLong(assignment.getLong("Post"));
         boolean alert = SiteCombat.frontlineAlert(FactionCore.INSTANCE, world, site);
         if (!alert) assignment.setBoolean("SortieAttempted", false);
-        MarkerRegistry.MarkerInfo marker = helipad(world, site, pad);
+        MarkerRegistry.MarkerInfo marker = patrolMarker(world, site, aircraft, pad);
         boolean loaded = validRoute(world, site, pad, post);
         boolean parked = marker != null && parkedAt(aircraft, pad);
         long now = world.getTotalWorldTime();
 
         if (sortie != null && sortie.order != null) {
-            if (sortie.order == null) {
-                finish(sortie, assignment, parked ? "SORTIE_PARKED" : "NATIVE_OUTCOME_UNVERIFIED");
-                return;
-            }
             if (!site.id.equals(sortie.site) || !loaded || marker == null
                     || !marker.id.equals(sortie.assignedParkingId) || !marker.baseId.equals(sortie.order.baseId)) {
                 finish(sortie, assignment, "ROUTE_UNAVAILABLE");
@@ -355,7 +372,8 @@ public final class McHeliAir {
         }
 
         if (sortie != null) {
-            finish(sortie, assignment, parked ? "SORTIE_PARKED" : "NATIVE_OUTCOME_UNVERIFIED");
+            finish(sortie, assignment, verifiedParking(sortie.fixedWing, sortie.autoState, parked)
+                    ? "SORTIE_PARKED" : "NATIVE_OUTCOME_UNVERIFIED");
             return;
         }
         if (parked) {
@@ -366,14 +384,17 @@ public final class McHeliAir {
         }
         boolean resume = assignment.getBoolean("ResumeAirSortie");
         if (marker == null || !loaded) {
-            setState(assignment, "SUSPENDED", marker == null ? "HELIPAD_REQUIRED" : "ROUTE_UNAVAILABLE");
+            setState(assignment, "SUSPENDED", marker == null
+                    ? (aircraft instanceof MCH_EntityPlane ? "RUNWAY_ROUTE_REQUIRED" : "HELIPAD_REQUIRED")
+                    : "ROUTE_UNAVAILABLE");
         } else if (!parked && (!resume || !canReturn(world, site, aircraft.getPosition(), pad))) {
             setState(assignment, "SUSPENDED", "RECOVERY_REQUIRED");
         } else if (aircraft.getFuel() <= (parked ? reserve(aircraft.getMaxFuel()) + MINIMUM_FUEL : 0)) {
             setState(assignment, "SUSPENDED", "LOW_FUEL");
         } else if ((!parked && resume) || (alert && (resume || !assignment.getBoolean("SortieAttempted")))) {
-            launch(aircraft, assignment, site.id, marker, post,
-                    parked ? AutonomousState.VTOL_TAKEOFF : AutonomousState.RTB);
+            launch(aircraft, assignment, site, marker, post,
+                    parked ? (aircraft instanceof MCH_EntityPlane ? AutonomousState.NONE : AutonomousState.VTOL_TAKEOFF)
+                            : AutonomousState.RTB);
         } else {
             assignment.removeTag("ResumeAirSortie");
             setState(assignment, "SUSPENDED", "PARKED");
@@ -392,8 +413,14 @@ public final class McHeliAir {
         return aircraft.getRiddenByEntity() instanceof EntityPlayer || aircraft.isUAV();
     }
 
-    private static void launch(MCH_EntityAircraft aircraft, NBTTagCompound assignment, UUID site,
+    private static void launch(MCH_EntityAircraft aircraft, NBTTagCompound assignment, SimulationData.Site site,
                                MarkerRegistry.MarkerInfo marker, BlockPos post, AutonomousState phase) {
+        TaxiRoute taxiRoute = aircraft instanceof MCH_EntityPlane
+                ? fixedWingRoute((WorldServer) aircraft.world, site, marker) : null;
+        if (aircraft instanceof MCH_EntityPlane && taxiRoute == null) {
+            setState(assignment, "SUSPENDED", "RUNWAY_ROUTE_REQUIRED");
+            return;
+        }
         if (!com.rdp.militarycore.simulation.AirSortieData.get((WorldServer) aircraft.world)
                 .canRecord(aircraft.getUniqueID())) {
             setState(assignment, "SUSPENDED", "SORTIE_CAPACITY_REACHED");
@@ -417,7 +444,8 @@ public final class McHeliAir {
         UUID id = aircraft.getUniqueID();
         synchronized (WingmanRegistry.class) {
             if (WingmanRegistry.get(id) != null) return;
-            WingmanRegistry.put(id, new SiteSortie(aircraft, site, order, marker, phase, fpv || interceptor));
+            WingmanRegistry.put(id, new SiteSortie(aircraft, site.id, order, marker, taxiRoute,
+                    phase, fpv || interceptor));
         }
         assignment.setUniqueId("AirSortie", UUID.randomUUID());
         if (interceptor) WingmanRegistry.get(id).weaponType = "aamissile";
@@ -486,14 +514,14 @@ public final class McHeliAir {
         if (record == null || !site.id.equals(record.getUniqueId("Site"))
                 || record.getInteger("Dimension") != world.provider.getDimension()) return;
         if (assignment.hasUniqueId("AirSortie")
-                && !assignment.getUniqueId("AirSortie").equals(record.getUniqueId("Sortie"))) return;
+                && !Objects.equals(assignment.getUniqueId("AirSortie"), record.getUniqueId("Sortie"))) return;
         NBTTagCompound saved = record.getCompoundTag("Assignment");
         if (!assignment.getString("Duty").equals(saved.getString("Duty"))
                 || assignment.getLong("Pad") != saved.getLong("Pad")
                 || assignment.getLong("Post") != saved.getLong("Post")) return;
         BlockPos pad = BlockPos.fromLong(assignment.getLong("Pad"));
         BlockPos post = BlockPos.fromLong(assignment.getLong("Post"));
-        MarkerRegistry.MarkerInfo marker = helipad(world, site, pad);
+        MarkerRegistry.MarkerInfo marker = patrolMarker(world, site, aircraft, pad);
         if (marker == null || !validRoute(world, site, pad, post)) return;
         AutonomousState phase;
         try {
@@ -516,14 +544,14 @@ public final class McHeliAir {
             assignment.setLong("FpvPayloadReleasedAt", current.getLong("FpvPayloadReleasedAt"));
             assignment.setString("FpvPayloadReceipt", current.getString("FpvPayloadReceipt"));
             if (current.hasUniqueId("FpvReleasedTarget")) {
-                assignment.setUniqueId("FpvReleasedTarget", current.getUniqueId("FpvReleasedTarget"));
+                assignment.setUniqueId("FpvReleasedTarget", Objects.requireNonNull(current.getUniqueId("FpvReleasedTarget")));
             }
         }
-        launch(aircraft, assignment, site.id, marker, post, phase);
+        launch(aircraft, assignment, site, marker, post, phase);
         WingmanEntry restored = WingmanRegistry.get(aircraft.getUniqueID());
         if (!(restored instanceof SiteSortie)) return;
         SiteSortie sortie = (SiteSortie) restored;
-        assignment.setUniqueId("AirSortie", record.getUniqueId("Sortie"));
+        assignment.setUniqueId("AirSortie", Objects.requireNonNull(record.getUniqueId("Sortie")));
         net.minecraft.nbt.NBTTagList ammunition = record.getTagList("Ammunition", 10);
         com.norwood.mcheli.weapon.MCH_WeaponSet[] weapons = aircraft.getWeapons();
         if (weapons != null) {
@@ -609,6 +637,68 @@ public final class McHeliAir {
         }
         return registered != null && markerPos.equals(registered.pos)
                 && marker.getMarkerId().equals(registered.id) ? registered : null;
+    }
+
+    static MarkerRegistry.MarkerInfo fixedWingParking(WorldServer world, SimulationData.Site site, BlockPos parking) {
+        if (site == null || site.bounds.dimension != world.provider.getDimension()
+                || !site.bounds.contains(parking)) return null;
+        BlockPos markerPos = parking.down();
+        if (!world.isBlockLoaded(markerPos, false)) return null;
+        TileEntity tile = world.getTileEntity(markerPos);
+        if (!(tile instanceof WingmanMarkerTileEntity)) return null;
+        WingmanMarkerTileEntity marker = (WingmanMarkerTileEntity) tile;
+        if (marker.getMarkerType() != MarkerType.PARKING) return null;
+        if (marker.getBaseId().trim().isEmpty()) {
+            marker.setBaseId(siteMarkerBaseId(site.id, site.bounds.dimension,
+                    site.bounds.min.getX(), site.bounds.min.getZ()));
+        }
+        if (marker.getMarkerId().trim().isEmpty()) marker.setMarkerId(fixedWingParkingId(markerPos));
+        MarkerRegistry.MarkerInfo prior = MarkerRegistry.findById(world, MarkerType.PARKING,
+                marker.getMarkerId(), marker.getBaseId());
+        if (prior != null && !markerPos.equals(prior.pos)) return null;
+        MarkerRegistry.register(world, markerPos, marker);
+        MarkerRegistry.MarkerInfo registered = MarkerRegistry.findById(world, MarkerType.PARKING,
+                marker.getMarkerId(), marker.getBaseId());
+        return registered != null && markerPos.equals(registered.pos)
+                && registered.type == MarkerType.PARKING && marker.getBaseId().equals(registered.baseId)
+                && marker.getMarkerId().equals(registered.id)
+                && fixedWingRoute(world, site, registered) != null ? registered : null;
+    }
+
+    private static MarkerRegistry.MarkerInfo patrolMarker(WorldServer world, SimulationData.Site site,
+                                                           MCH_EntityAircraft aircraft, BlockPos parking) {
+        return aircraft instanceof MCH_EntityPlane
+                ? fixedWingParking(world, site, parking) : helipad(world, site, parking);
+    }
+
+    private static TaxiRoute fixedWingRoute(WorldServer world, SimulationData.Site site,
+                                            MarkerRegistry.MarkerInfo parking) {
+        TaxiRoute route = TaxiRouteRegistry.findByParking(world, parking.id);
+        if (!matchesFixedWingRoute(route, parking.baseId, parking.id)) return null;
+        try {
+            McHeliRelocation.facility(world, site, AircraftProfile.Category.FIXED_WING,
+                    parking.baseId, parking.id, route.routeId);
+        } catch (IllegalArgumentException unavailable) {
+            return null;
+        }
+        return route;
+    }
+
+    static boolean matchesFixedWingRoute(TaxiRoute route, String baseId, String parkingId) {
+        return route != null && route.routeId != null && !route.routeId.isEmpty()
+                && baseId != null && baseId.equals(route.baseId)
+                && parkingId != null && parkingId.equals(route.parkingId)
+                && route.runwayId != null && !route.runwayId.isEmpty()
+                && route.runwayId.equals(route.effectiveArrivalEntry());
+    }
+
+    static boolean verifiedParking(boolean fixedWing, AutonomousState state, boolean parked) {
+        return parked && (!fixedWing || state == AutonomousState.PARKED);
+    }
+
+    static String fixedWingParkingId(BlockPos markerPos) {
+        return "fixedwing_parking_x" + coordinateToken(markerPos.getX())
+                + "_y" + coordinateToken(markerPos.getY()) + "_z" + coordinateToken(markerPos.getZ());
     }
 
     static String siteMarkerBaseId(String siteId, int dimension, int minX, int minZ) {

@@ -141,8 +141,14 @@ public final class McHeliInterceptorCombat {
             pilot = ((MCH_EntityAircraft) target).getUavStation().getOperator();
         }
         Entity opponent = pilot instanceof EntityPlayer ? pilot : target;
-        if (!SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), site.owner, opponent)
-                || opponent instanceof EntityPlayer
+        boolean playerOperator = opponent instanceof EntityPlayer;
+        String aircraftFaction = SiteOperations.faction(FactionCore.INSTANCE, target);
+        boolean hostileFaction = aircraftFaction != null
+                && FactionCore.INSTANCE.areHostile(site.owner, aircraftFaction);
+        boolean hostilePlayer = playerOperator
+                && SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), site.owner, opponent);
+        if (!permitsInterceptorTarget(aircraftFaction, hostileFaction, playerOperator, hostilePlayer)
+                || playerOperator
                 && !SiteCombat.permitsPlayerEngagement(FactionCore.INSTANCE, world, site, opponent)) return false;
         return world.getEntitiesWithinAABB(Entity.class, target.getEntityBoundingBox().grow(12),
                 nearby -> nearby != target && nearby != opponent && nearby != aircraft
@@ -150,6 +156,12 @@ public final class McHeliInterceptorCombat {
                             || nearby instanceof com.wartec.wartecmod.port.entity.EntityCustomUav)
                         && !aircraft.isMountedEntity(nearby)
                         && !SiteCombat.hostile(FactionCore.INSTANCE, runtime.data(), site.owner, nearby)).isEmpty();
+    }
+
+    static boolean permitsInterceptorTarget(String aircraftFaction, boolean hostileFaction,
+                                              boolean playerOperator, boolean hostilePlayer) {
+        return SiteCombat.permitsFactionTarget(aircraftFaction, hostileFaction)
+                && (!playerOperator || hostilePlayer);
     }
 
     static String diagnoseTarget(MCH_EntityAircraft aircraft, Entity target) {

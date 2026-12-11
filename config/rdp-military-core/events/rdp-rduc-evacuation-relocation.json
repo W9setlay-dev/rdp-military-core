@@ -9,7 +9,7 @@
   "timeoutTicks": 4800,
   "cooldownTicks": 3600,
   "steps": [
-    { "id": "civilian-relocation", "action": "lab-rduc-kurganets-transport-action", "siteOrigin": true, "squad": "rduc_evacuation", "minimumPassengers": 1, "onSuccess": "safe-observation" },
+    { "id": "troop-escort", "action": "lab-rduc-kurganets-transport-action", "siteOrigin": true, "squad": "rduc_ground_troops", "minimumPassengers": 1, "onSuccess": "safe-observation" },
     { "id": "safe-observation", "action": "lab-rduc-observation-action", "siteOrigin": true, "requiredPhase": "flood:CONVERGENCE", "maxConcurrent": 1 }
   ]
 }

@@ -108,11 +108,27 @@ final class SiteCombat {
             return conflict.warningEnds == 0
                     && permitsPlayerConflict(FactionIds.RDUC.equals(owner), conflict.status, relation, standingHostile);
         }
+        if (isProviderAircraft(target)) {
+            String affiliation = SiteOperations.faction(core, target);
+            return permitsFactionTarget(affiliation,
+                    affiliation != null && core.areHostile(owner, affiliation));
+        }
         String affiliation = SiteOperations.faction(core, target);
         if (affiliation != null) {
-            return !"rdp:civilian_settlements".equals(affiliation) && core.areHostile(owner, affiliation);
+            return permitsFactionTarget(affiliation, core.areHostile(owner, affiliation));
         }
         return isEnvironmentalThreat(target);
+    }
+
+    static boolean permitsFactionTarget(String affiliation, boolean hostile) {
+        return affiliation != null && !"rdp:civilian_settlements".equals(affiliation) && hostile;
+    }
+
+    private static boolean isProviderAircraft(Entity target) {
+        String type = target.getClass().getName();
+        return "techguns.entities.npcs.AttackHelicopter".equals(type)
+                || "com.wartec.wartecmod.port.entity.EntityCustomUav".equals(type)
+                || "com.wartec.wartecmod.port.entity.EntityWarTechAircraft".equals(type);
     }
 
     static boolean isEnvironmentalThreat(Entity target) {

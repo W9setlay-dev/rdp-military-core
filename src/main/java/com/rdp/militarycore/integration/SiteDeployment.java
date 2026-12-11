@@ -168,6 +168,17 @@ final class SiteDeployment {
             BlockPos post = slot.frontline == null ? null : position(provider, placement, slot.frontline, size);
             if (slot.duty == McHeliGround.Duty.AIR_PATROL || slot.duty == McHeliGround.Duty.FPV
                     || slot.duty == McHeliGround.Duty.INTERCEPTOR) {
+                if (slot.duty == McHeliGround.Duty.AIR_PATROL) {
+                    boolean runwayReady = McHeliGround.isFixedWing(slot)
+                            ? McHeliAir.fixedWingParking(world, site, pos) != null
+                            : McHeliAir.helipad(world, site, pos) != null;
+                    if (!runwayReady) {
+                        lastStatus = McHeliGround.isFixedWing(slot)
+                                ? "Fixed-wing air patrol requires a native PARKING marker and loaded paired runway taxi route at " + pos.down()
+                                : "Helicopter air patrol requires a native Wingman HELIPAD marker at " + pos.down();
+                        return false;
+                    }
+                }
                 if ((slot.duty == McHeliGround.Duty.FPV || slot.duty == McHeliGround.Duty.INTERCEPTOR)
                         && McHeliAir.helipad(world, site, pos) == null) {
                     lastStatus = "FPV deployment requires a registered Wingman HELIPAD marker at " + pos.down();

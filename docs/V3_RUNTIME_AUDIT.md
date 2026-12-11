@@ -204,3 +204,67 @@ CoreOnly verification rerun PASSED: 93 tests, zero failures/errors/skips; model-
 Restart attempt server-cap-6 failed in fixture code with NoSuchMethodError: AirSortieData.writeToNBT, before reconciliation assertions. Its exit 0 is not acceptance. Receipt server-cap-6-resume.log. The separate fixture now invokes the inherited WorldSavedData method explicitly; javap of the reobfuscated fixture confirms WorldSavedData.func_189551_b(NBTTagCompound)NBTTagCompound. Fixture rebuild PASSED in verification-resume-fixture-build.log; SHA-256 D5F689A0A7C64450280D386FDFC535AEE172AE35ECB4E3EAADB4F647AF6D562A. Production Military Core and McHeliCE are unchanged. The next restart attempt is server-cap-7.
 
 Restart verification server-cap-7 PASSED. Same aircraft UUID 934bd14d-0423-42b9-8dfd-4e1ee37ceefe and stable sortie UUID survived a real process restart. Native CAP registry reconstruction succeeded; repeated reconciliation retained the same entry; accepted releases remained 1 and ammunition 5, with no gain/replay. Removed target was denied. One persisted site sortie was asserted. The server saved and exited normally (0). Receipt .gradle/layered-air-defense/server-cap-7-resume.log. This closes this CAP restart scenario only; interruption at debit boundaries, unloaded/destroyed aircraft cases, full exhaustion and existing FPV STRIKE regression remain unaccepted. All other unfinished gates listed above remain open.
+
+## Aircraft combat-policy follow-up — 2026-12-10
+
+Source policy now blocks AIR_PATROL and TRANSPORT gunner engagement, requires
+known hostile affiliation for supported provider-aircraft targets, and
+requires a hostile aircraft owner (plus a hostile player operator, when
+present) for CAP. Unknown, allied, and civilian aircraft fail closed. Focused
+Java 8 fullPack tests passed: `RegisteredSitesCombatPolicyTest` 9 tests and
+`RcSiteConfigTest` 42 tests (one skipped), with zero failures/errors. The
+compile used the pinned McHeli source API CB363; using the installed
+interception-pin archive 542EA failed compilation because it lacks
+`MCH_AircraftInfo.radarInvisible`. This is a provider/API mismatch, not a
+runtime test result. The active-override parsing test was skipped because
+`RDP_MILITARY_RC_CONFIG` was unset; the previously recorded active-Lab config
+failure on LINKED rows `vijilancia` and `escola` remains unresolved.
+
+The active 542EA archive does not satisfy the FPV provider predicate, and the
+active site config has no INTERCEPTOR slot. The A-10 `rduc_close_air_support`
+slot is configured as AIR_PATROL; no dedicated close-support mission or
+guided-bomb behavior is verified. Existing native CAP receipts are positive
+path only and predate these policy changes. Friendly-aircraft rejection,
+reconnaissance gunner suppression, strike impact/damage, and player-operated
+aircraft defense remain NOT RUN. No Minecraft startup, active-lab change, or
+promotion was performed.
+
+## Event configuration repair — 2026-12-10
+
+The crash-triggering Lab action `lab-rduc-m1a2-patrol-action` was enabled
+despite `SITE_PATROL` being linked-only; it is now disabled as a standalone
+definition, while the enabled war-front template still references it. The
+Lab war-front transport step was missing its required squad and had no path
+from the patrol step; it now uses the configured `rduc_ground_troops` squad
+and follows successful patrol completion. The Lab chaos-transport step's
+missing `rduc_pickup` reference was corrected to the same configured squad.
+
+Disabled `rdp-rduc-evacuation-relocation` in source and Lab configuration:
+the configured transport carries registered squad members, not civilian
+residents, and no evacuation squad/provider is configured. This avoids
+claiming civilian relocation until native passenger support is implemented.
+The source and exact Lab event catalogs both passed Java 8
+`WarFrontTemplateTest` and `JsonEventSchedulerTest` (12 tests each, no
+failures/skips). All 41 Lab event JSON files parsed, and enabled transport
+steps resolved to configured squads. The installed Lab JAR was not replaced;
+no game startup or world test was run.
+
+## RDUC troop-escort event rebuild - 2026-12-10
+
+The temporary disabled state above is superseded by the user's selected
+escort-only behavior. The source and active-Lab
+`rdp-rduc-evacuation-relocation` templates are enabled for civilian-contact
+response, with the transport step renamed `troop-escort`. It selects the
+configured `rduc_ground_troops` squad and requires at least one passenger.
+This transports registered faction squad members only; it does not move
+civilians. The stable template ID is retained for cooldown/journal
+compatibility. The referenced Kurganets transport action remains linked-only
+and disabled as a standalone scheduled event.
+
+Both catalogs passed Java 8 fullPack `WarFrontTemplateTest` and
+`JsonEventSchedulerTest`: 12 tests each, zero failures/errors/skips. Static
+validation parsed all 41 JSON files in both catalogs and confirmed the
+escort-event settings. Source and Lab event hashes match:
+`59572EEF654B2C30648BD717C83F0139DB73F54F8E1080639D500F9B839C1A8B`.
+`git diff --check` passed in both worktrees. No JAR build/install, Minecraft
+startup, world access, or in-game behavior test was performed.

@@ -602,6 +602,15 @@ final class SiteOperations {
     static String faction(FactionCore core, Entity entity) {
         ResourceLocation known = core.getEntityFaction(entity);
         if (known != null) return known.toString();
+        if (net.minecraftforge.fml.common.Loader.isModLoaded("techguns")
+                && "techguns.entities.npcs.AttackHelicopter".equals(entity.getClass().getName())) {
+            return TechgunsAirCombat.faction(entity);
+        }
+        if (net.minecraftforge.fml.common.Loader.isModLoaded("wartecmod")
+                && entity.getClass().getName().startsWith("com.wartec.wartecmod.port.entity.")) {
+            String owner = SiteDeployment.Vehicle.team(entity);
+            if (owner != null && owner.matches("rdp:[a-z][a-z0-9_]{0,47}")) return owner;
+        }
         if (entity instanceof EntityPlayer && FactionPlayerCapability.CAPABILITY != null) {
             IFactionData affiliation = entity.getCapability(FactionPlayerCapability.CAPABILITY, null);
             if (affiliation != null) return affiliation.getFactionId();

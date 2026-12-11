@@ -13,7 +13,7 @@
       "id": "move-pickup-squad",
       "action": "lab-rduc-kurganets-transport-action",
       "siteOrigin": true,
-      "squad": "rduc_pickup",
+      "squad": "rduc_ground_troops",
       "minimumPassengers": 1,
       "maxConcurrent": 1
     }

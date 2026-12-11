@@ -237,6 +237,72 @@
           "facing": "south",
           "rounds": 1,
           "fuel": 120
+        },
+        {
+          "id": "rduc_attack_apache",
+          "type": "mcheli:ah-64",
+          "duty": "AIR_PATROL",
+          "offset": [18, 1, 56],
+          "frontline": [18, 15, 70],
+          "facing": "south",
+          "gunnerSeat": 1,
+          "rounds": 240,
+          "fuel": 480
+        },
+        {
+          "id": "rduc_attack_mi28",
+          "type": "mcheli:mi28",
+          "duty": "AIR_PATROL",
+          "offset": [23, 1, 56],
+          "frontline": [23, 15, 70],
+          "facing": "south",
+          "gunnerSeat": 1,
+          "rounds": 240,
+          "fuel": 480
+        },
+        {
+          "id": "rduc_attack_mi24",
+          "type": "mcheli:mi-24",
+          "duty": "AIR_PATROL",
+          "offset": [28, 1, 56],
+          "frontline": [28, 15, 70],
+          "facing": "south",
+          "gunnerSeat": 1,
+          "rounds": 240,
+          "fuel": 480
+        },
+        {
+          "id": "rduc_recon_drone",
+          "type": "mcheli:mq-9",
+          "duty": "AIR_PATROL",
+          "offset": [33, 1, 56],
+          "frontline": [33, 18, 70],
+          "facing": "south",
+          "gunnerSeat": 1,
+          "rounds": 120,
+          "fuel": 600
+        },
+        {
+          "id": "rduc_close_air_support",
+          "type": "mcheli:a-10",
+          "duty": "AIR_PATROL",
+          "offset": [38, 1, 56],
+          "frontline": [38, 20, 70],
+          "facing": "south",
+          "gunnerSeat": 1,
+          "rounds": 240,
+          "fuel": 600
+        },
+        {
+          "id": "rduc_air_superiority",
+          "type": "mcheli:f-35b",
+          "duty": "AIR_PATROL",
+          "offset": [43, 1, 56],
+          "frontline": [43, 20, 70],
+          "facing": "south",
+          "gunnerSeat": 1,
+          "rounds": 240,
+          "fuel": 600
         }
       ],
       "wartech": [
