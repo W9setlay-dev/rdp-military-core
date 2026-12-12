@@ -80,7 +80,26 @@ public final class McHeliVehicleProvider {
         if (!NativeActorProviders.MCHELI_RADAR_INVISIBLE_SHA256.equals(ArchiveEvidence.HASH)
                 || !(target instanceof MCH_EntityAircraft)) return false;
         MCH_AircraftInfo info = ((MCH_EntityAircraft) target).getAcInfo();
-        return info != null && info.radarInvisible;
+        if (info == null || RadarEvidence.FIELD == null) return false;
+        try {
+            return RadarEvidence.FIELD.getBoolean(info);
+        } catch (IllegalAccessException unavailable) {
+            return false;
+        }
+    }
+
+    // This extension is absent in the installed interception archive. Do not link it into
+    // the common API surface; the exact radar-capable archive gate above remains required.
+    private static final class RadarEvidence {
+        static final java.lang.reflect.Field FIELD = field();
+        private static java.lang.reflect.Field field() {
+            try {
+                java.lang.reflect.Field field = MCH_AircraftInfo.class.getField("radarInvisible");
+                return field.getType() == boolean.class ? field : null;
+            } catch (NoSuchFieldException unavailable) {
+                return null;
+            }
+        }
     }
 
     static Entity combatController(Entity target) {

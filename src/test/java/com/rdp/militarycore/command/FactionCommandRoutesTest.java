@@ -56,7 +56,11 @@ public class FactionCommandRoutesTest {
         assertFalse(choices(3, "").contains("capabilities"));
         assertFalse(choices(3, "").contains("test"));
         assertTrue(choices(4, "").containsAll(Arrays.asList("menu", "capabilities", "test")));
-        assertEquals(Arrays.asList("list", "preview", "run", "status", "stop", "results"), choices(4, "test", ""));
+        assertEquals(Arrays.asList("list", "preview", "run", "status", "stop", "results", "overview", "performance",
+                "inspect", "bind", "designate", "export"), choices(4, "test", ""));
+        assertEquals(Collections.singletonList("confirm"), choices(4, "test", "bind", ""));
+        assertEquals(Collections.singletonList("confirm"), choices(4, "test", "designate", ""));
+        assertEquals(Collections.emptyList(), choices(3, "test", "bind", ""));
         assertEquals(Collections.singletonList("confirm"), choices(4, "test", "run", "scenario", "preset", ""));
     }
 

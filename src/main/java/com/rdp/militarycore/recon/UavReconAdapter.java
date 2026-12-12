@@ -89,8 +89,8 @@ public final class UavReconAdapter {
 
         FactionReconReport report = new FactionReconReport(source.getDimension(), source.getUpdatedAt(), cells,
                 contacts, entityData.getBoolean("RdpReconTargeting"));
-        assert ((WorldServer) uav.world).getMinecraftServer() != null;
-        long createdAt = ((WorldServer) uav.world).getMinecraftServer().getWorld(0).getTotalWorldTime();
+        assert uav.world.getMinecraftServer() != null;
+        long createdAt = uav.world.getMinecraftServer().getWorld(0).getTotalWorldTime();
         FactionCore core = FactionCore.INSTANCE;
         if (core == null) {
             throw new IllegalStateException("RDP Military Core is not initialized for UAV recon completion.");

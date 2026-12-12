@@ -167,6 +167,7 @@ test {
 
 // Explicit disposable-world fixture artifact; excluded from release packaging.
 if (fullPackBuild) {
+    apply from: 'scripts/verify-release.gradle'
     sourceSets {
         airDefenseFixture {
             java.srcDir 'src/fixture/java'

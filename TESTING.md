@@ -1,5 +1,47 @@
 # Build and validation
 
+## Release crash investigation (2026-12-12)
+
+Baseline: release branch `9c80e1c`. The installed Lab archive differs from
+that source: it still includes the removed `FieldStationSmoke` fixture and
+MCP-named Minecraft calls. December 12 failures include `getMinecraft`,
+`gameDir`, `Items.ARROW`, `BlockPos.ORIGIN`, and Vec3d coordinate access.
+
+Changes restore the guided projectile renderer, replace reflective coordinate
+guessing with normal remappable field access, and add `verifyReleaseJar` to
+fullPack `check` and as a `reobfJar` finalizer. The check reads class-file
+member references against ForgeGradle's MCP-to-SRG mapping, including lambda
+references, and rejects the removed smoke fixture. It does not prove full
+runtime compatibility or validate arbitrary reflective member names.
+
+- **PASS:** Java 8 / Gradle 4.10.3 fullPack `test build`; 283 tests, zero
+  failures/errors, one optional active-site snapshot test skipped. API inputs
+  use the configured RDP Core development JAR, McHeli development JAR, and
+  `.gradle/war-release-acceptance/rdpcore-lab-mcp-test.jar` for tests.
+- **PASS:** the bytecode gate accepts the candidate and rejects the installed
+  Lab JAR, including its removed fixture and unmapped member references.
+- **PASS:** an isolated loader executes the packaged coordinate helper against
+  the local Forge 1.12.2-14.23.5.2864 SRG JAR and preserves distinct x/y/z values.
+- **PASS:** read-only parsing of all 71 active Lab event definitions with the
+  current source; the earlier `searchCenter` failure is not reproduced.
+- **FAIL (active configuration):** the Lab site loader rejects `basemilitar`
+  with stock 1 and maximum launches 2. A staged copy reduces maximum launches
+  to 1 and parses all 15 site rows successfully. Live configuration is untouched.
+
+All 53 reports from December 11-12 were classified: 36 HBM particle-dispatch
+null failures, nine Military Core linkage/coordinate failures, one Military
+Core event-catalog failure, one HBM radiation-generator buffer decode failure,
+two inventory slot-update failures, two missing `World$2` class failures,
+one Recurrent Complex placement heap exhaustion, and one WarTech model-warmup
+system-resource failure. These other failures are not established as fixed.
+
+Evidence: `.gradle/crash-investigation-verified-build.log`,
+`.gradle/crash-investigation-installed-rejected.log`, and
+`.gradle/crash-investigation-catalog.log`. The candidate and corrected site
+configuration are staged under `.gradle/crash-fix-candidate/`.
+No live JAR/configuration/save was changed. Exact Cleanroom client startup,
+renderer behavior, world load/save/restart, and deployment remain **NOT RUN**.
+
 ## Territory claim rework
 
 - **PASS (source tests):** Gradle 4.10.3 `test` passed all 149 tests across 41

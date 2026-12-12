@@ -1,0 +1,64 @@
+import java.util.zip.ZipFile
+
+// Inspect actual constant-pool references, including lambda method handles.
+// Unit tests run with MCP names and cannot detect an unreobfuscated release.
+task verifyReleaseJar(dependsOn: reobfJar) {
+    group = 'verification'
+    description = 'Rejects release JARs containing unmapped Minecraft member references.'
+    doLast {
+        File candidate = project.hasProperty('releaseJarToVerify')
+                ? project.file(project.property('releaseJarToVerify')) : jar.archivePath
+        Set<String> unmappedMembers = new HashSet<>()
+        genSrgs.mcpToSrg.eachLine('UTF-8') { line ->
+            String[] parts = line.split(' ')
+            if (parts[0] == 'FD:' && parts[1] != parts[2]) {
+                unmappedMembers.add(parts[1])
+            } else if (parts[0] == 'MD:' && parts[1] != parts[3]) {
+                unmappedMembers.add(parts[1] + ' ' + parts[2])
+            }
+        }
+        if (unmappedMembers.isEmpty()) throw new GradleException('Missing MCP-to-SRG member mappings.')
+
+        Set<String> failures = new TreeSet<>()
+        def classReader = project.buildscript.classLoader.loadClass('org.objectweb.asm.ClassReader')
+        ZipFile archive = new ZipFile(candidate)
+        try {
+            if (archive.getEntry('com/rdp/militarycore/FactionCore.class') == null) {
+                throw new GradleException('Release JAR is missing FactionCore.class.')
+            }
+            if (archive.getEntry('com/rdp/militarycore/campaign/FieldStationSmoke.class') != null) {
+                failures.add('Removed development fixture FieldStationSmoke.class is present')
+            }
+            archive.entries().each { entry ->
+                if (!entry.name.endsWith('.class')) return
+                def reader
+                archive.getInputStream(entry).withCloseable { stream ->
+                    reader = classReader.getConstructor(InputStream).newInstance(stream)
+                }
+                char[] buffer = new char[reader.maxStringLength]
+                for (int index = 1; index < reader.itemCount; index++) {
+                    int offset = reader.getItem(index)
+                    if (offset == 0) continue // Long/double constants occupy two slots.
+                    int tag = reader.readByte(offset - 1)
+                    if (tag != 9 && tag != 10 && tag != 11) continue
+                    String owner = reader.readClass(offset, buffer)
+                    if (!owner.startsWith('net/minecraft/')) continue
+                    int nameAndType = reader.getItem(reader.readUnsignedShort(offset + 2))
+                    String member = owner + '/' + reader.readUTF8(nameAndType, buffer)
+                    if (tag != 9) member += ' ' + reader.readUTF8(nameAndType + 2, buffer)
+                    if (unmappedMembers.contains(member)) failures.add(entry.name + ': ' + member)
+                }
+            }
+        } finally {
+            archive.close()
+        }
+        if (!failures.isEmpty()) {
+            throw new GradleException('Invalid release JAR ' + candidate + ':\n' + failures.join('\n'))
+        }
+        logger.lifecycle('Release bytecode verified: ' + candidate)
+    }
+}
+
+// Also guard callers that request reobfJar directly instead of build.
+reobfJar.finalizedBy verifyReleaseJar
+check.dependsOn verifyReleaseJar

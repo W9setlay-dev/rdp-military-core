@@ -57,6 +57,13 @@ skipped tests; inspect the reobfuscated JAR for the expected classes,
 resources, and `MixinConfigs` manifest entry. A test/build failure blocks
 staging.
 
+Full-pack builds now run `verifyReleaseJar` during `check` and after
+`reobfJar`. It rejects known MCP-named Minecraft member references and the
+removed `FieldStationSmoke` fixture in the packaged archive. To audit an
+existing archive, run `verifyReleaseJar -PreleaseJarToVerify=<path-to-jar>`
+with the same full-pack API properties. This check supplements exact-runtime
+staging; it cannot establish gameplay compatibility.
+
 ## 3. Stage and verify the candidate
 
 1. Copy only the newly built `build\libs\rdp-military-core-1.0.0.jar` to a

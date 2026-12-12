@@ -18,6 +18,8 @@ final class FactionCommandRoutes {
             route(4, "test run <test-scenario> <test-preset> confirm"),
             route(4, "test status <run-uuid>"), route(4, "test stop <run-uuid>"),
             route(4, "test results [<run-uuid>]"),
+            route(4, "test overview"), route(4, "test performance"), route(4, "test inspect"),
+            route(4, "test bind confirm"), route(4, "test designate confirm"), route(4, "test export <run-uuid>"),
             route(0, "status"), route(0, "events"), route(2, "events status <event-uuid>"),
             route(0, "checkpoint"), route(0, "launch <launch-site> [<site-event>]"),
             route(0, "strike <source-site> <strike-id> <strike-target>"), route(2, "strike status <site>"),

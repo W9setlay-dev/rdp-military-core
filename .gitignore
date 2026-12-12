@@ -17,11 +17,17 @@ hs_err_pid*.log
 /src/legacyBetterQuesting/
 /scripts/*
 !/scripts/verify-native-vehicle.cjs
+!/scripts/verify-release.gradle
+!/scripts/Test-FactionHarness.ps1
+!/scripts/Prepare-FactionLabConfig.ps1
+!/scripts/verify-faction-harness.cjs
 /integration/
 *.md
 !/MODLOG.md
 !/docs/LEGACY_AIR_DEFENSE.md
 !/docs/FACTION_TESTS.md
+!/docs/TEST_HARNESS_DESIGN.md
+!/docs/HARNESS_ACCEPTANCE.md
 README.md/
 /opencomputers/
 /resources/

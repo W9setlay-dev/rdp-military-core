@@ -3,7 +3,6 @@ package com.rdp.militarycore.testing;
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.config.ConfigSnapshot;
 import com.rdp.militarycore.event.EventSpawnType;
-import com.rdp.militarycore.event.JsonEventScheduler.TestScenario;
 import com.rdp.militarycore.event.JsonEventScheduler.TestStep;
 import com.rdp.militarycore.event.ScheduledEventDefinition;
 import com.rdp.militarycore.integration.HbmMissileDefense;
@@ -18,6 +17,63 @@ import java.util.Locale;
 
 final class FactionTestCatalog {
     private FactionTestCatalog() {}
+
+    /** Explicit coverage gaps stay in the same catalog as runnable scenarios. */
+    static List<Entry> entries(FactionCore core) {
+        List<Entry> entries = new ArrayList<>();
+        String[][] systems = {
+                {"identity", "Faction identity and diplomacy", "Ownership, relations, reputation and player membership"},
+                {"progression", "Progression and player contracts", "GameStages, mission eligibility, objectives and rewards"},
+                {"territory", "Territory and sites", "Claims, discovered structures, operational facilities and handover"},
+                {"personnel", "Personnel and equipment", "Crew, assignments, ammunition, fuel, impairment and asset loss"},
+                {"industry", "Resources and industry", "Production, storage, native machine output and depletion"},
+                {"construction", "Construction and maintenance", "Funded repair, provider receipts, service loss and recovery"},
+                {"logistics", "Logistics and shared services", "Reservation, physical carriage, delivery and exactly-once settlement"},
+                {"comms", "Reconnaissance and communications", "Detection, contact attribution, reports and delivery"},
+                {"ground", "Ground combat and transport", "Orders, boarding, delivery, capture and native combat outcomes"},
+                {"aviation", "Aviation", "Taxi, takeoff, transit, landing, parking and crew custody"},
+                {"defense", "Layered air defense", "Readiness, authorized engagement, ammunition debit and interception"},
+                {"strikes", "Artillery and strategic strikes", "Native launch, flight, impact and durable resource accounting"},
+                {"war", "Escalation and sustained war", "Incidents, declarations, fronts, ceasefire and resupply"},
+                {"anomalies", "Anomaly integrations", "SRP impairment and transformation, SCP and Reality Defense facility state"},
+                {"persistence", "Persistence and concurrency", "Restart, chunk unload, duplicate callbacks and competing operators"}
+        };
+        for (String[] system : systems) entries.add(new Entry("system:" + system[0], system[1], "UNVERIFIED",
+                system[2] + ".\nFull-system acceptance is not established. Inspect registered sites and provider capabilities;"
+                        + " use a matching scenario below for an observed native outcome.", ""));
+        if (core.getEventScheduler() != null) core.getEventScheduler().linkedTestScenarios().values().forEach(scenario -> {
+            String hold = !scenario.enabled ? "Disabled in configuration." : null;
+            for (TestStep step : scenario.steps) {
+                String stepHold = stepHold(step);
+                if (stepHold != null) hold = stepHold;
+            }
+            boolean driver = scenario.contact || scenario.recon || scenario.observesCampaign();
+            if (!driver) hold = "No native trigger observation driver.";
+            entries.add(new Entry(scenario.id, readable(scenario.id), hold == null ? "AVAILABLE" : "BLOCKED",
+                    "Faction: " + scenario.faction + "\nTrigger: " + scenario.trigger + "\nExpected: "
+                            + scenario.steps.stream().map(step -> step.expected).collect(java.util.stream.Collectors.joining(" -> "))
+                            + "\n" + (hold == null ? "Setup and native readiness are checked before admission." : hold), scenario.id));
+        });
+        entries.add(new Entry(FactionTestFlight.SCENARIO, "McHeliCE relocation", "FIXTURE_REQUIRED",
+                "Aircraft, pilot and registered native facility markers are required. Success needs native verified parking.",
+                FactionTestFlight.SCENARIO));
+        entries.add(new Entry(FactionTestCheckpoint.SCENARIO, "Two-faction checkpoint", "FIXTURE_REQUIRED",
+                "Opposed squads, objective and rally posts are required. Success needs capture, relay and supply handover.",
+                FactionTestCheckpoint.SCENARIO));
+        return entries;
+    }
+
+    static final class Entry {
+        final String id, title, state, detail, scenario;
+        Entry(String id, String title, String state, String detail, String scenario) {
+            this.id = id;
+            this.title = title;
+            this.state = state;
+            this.detail = detail;
+            this.scenario = scenario;
+        }
+        String describe() { return title + "\n" + state + "\n" + detail; }
+    }
 
     static List<String> describe(FactionCore core, String faction) {
         List<String> rows = new ArrayList<>();

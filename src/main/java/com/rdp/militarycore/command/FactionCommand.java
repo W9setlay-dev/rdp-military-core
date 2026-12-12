@@ -440,6 +440,30 @@ public final class FactionCommand extends CommandBase {
         }
         if (args.length > 1) {
             switch (args[1]) {
+                case "overview":
+                    if (args.length != 2) break;
+                    tests.overview(sender).forEach(row -> send(sender, row));
+                    return;
+                case "performance":
+                    if (args.length != 2) break;
+                    tests.performance(sender).forEach(row -> send(sender, row));
+                    return;
+                case "inspect":
+                    if (args.length != 2) break;
+                    tests.inspectHere(getCommandSenderAsPlayer(sender)).forEach(row -> send(sender, row));
+                    return;
+                case "bind":
+                    if (args.length != 3 || !"confirm".equals(args[2])) break;
+                    send(sender, tests.bindCampaign(getCommandSenderAsPlayer(sender)));
+                    return;
+                case "designate":
+                    if (args.length != 3 || !"confirm".equals(args[2])) break;
+                    send(sender, tests.designateHere(getCommandSenderAsPlayer(sender)));
+                    return;
+                case "export":
+                    if (args.length != 3) break;
+                    send(sender, tests.export(sender, args[2]));
+                    return;
                 case "list":
                     if (args.length != 2) break;
                     tests.list(sender).forEach(row -> send(sender, row));

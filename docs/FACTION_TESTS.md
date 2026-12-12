@@ -1,10 +1,12 @@
 # Faction simulation and testing
 
-Open `/faction menu` in Minecraft 1.12.2 with ModularUI 3.1.6 installed. The menu and the new commands require server operator level 4.
+Open `/faction menu` in Minecraft 1.12.2 with ModularUI 3.1.6 installed. The menu and test commands require server operator level 4. The current dashboard has Overview, Systems, Setup, Live, Results and Performance views with searchable selection lists and scrolling details. See [the testing design and acceptance matrix](TEST_HARNESS_DESIGN.md) for current coverage and remaining gates.
 
-- **Factions & Capabilities** shows configured factions, missions, installed vehicles, provider health, event triggers, and expected outcomes. Registry availability and native mission support are reported separately.
-- **Mission Setup** cycles through registered missions, factions, sites, units, and vehicles. Use **Preview** to read prerequisites. **Run Live** reviews the current setup, and **Confirm run** starts it. **Copy command** sends a clickable command to chat. The command refers to a snapshot of the selection for that operator and server session.
-- **Live Tests** lists loaded linked scenarios and named presets. **Active Runs** shows native progress and can request a stop. **Results** shows the last 256 recorded runs on this save.
+For persistent creative testing, select **Enable this world** on Overview, press **World**, review and press **World** again. Stand inside each registered operational test site and use **Designate here** the same way. World changes remain after Stop. **Inspect here** reads native site readiness and enrolled assets. Select a run on Live or Results and press **Export** for a local report. The disposable-save workflow below remains supported for legacy fixtures.
+
+- **Systems** shows configured factions, missions, installed vehicles, provider health, event triggers, expected outcomes and explicit coverage gaps. Registry availability and native mission support are reported separately.
+- **Setup** provides searchable choices for missions, factions, sites, units and vehicles. Use **Preview**, then press **Run / confirm** twice against the reviewed selection.
+- **Live** shows test progress and production activity. Select a test run and press **Stop** to save withdrawal intent. **Results** retains up to 256 historical runs; unresolved native work remains visible on Live.
 
 ```text
 /faction menu

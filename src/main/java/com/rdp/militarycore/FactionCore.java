@@ -203,6 +203,7 @@ public final class FactionCore {
     @Mod.EventHandler
     public void serverStopping(FMLServerStoppingEvent event) {
         if (factionTests != null) {
+            factionTests.close();
             MinecraftForge.EVENT_BUS.unregister(factionTests);
             factionTests = null;
         }

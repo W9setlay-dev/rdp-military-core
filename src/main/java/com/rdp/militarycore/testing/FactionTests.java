@@ -2,6 +2,7 @@ package com.rdp.militarycore.testing;
 
 import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.event.EventSpawnType;
+import com.rdp.militarycore.event.JsonEventScheduler;
 import com.rdp.militarycore.event.JsonEventScheduler.TestScenario;
 import com.rdp.militarycore.event.JsonEventScheduler.TestStep;
 import com.rdp.militarycore.integration.HbmMissileDefense;
@@ -52,6 +53,9 @@ public final class FactionTests {
     private final MinecraftServer server;
     private final Map<UUID, Selection> drafts = new LinkedHashMap<>();
     private final Map<UUID, Map<String, Selection>> selections = new LinkedHashMap<>();
+    private final TestTelemetry telemetry = new TestTelemetry();
+    private int observationTick;
+    private History loadedHistory;
 
     public FactionTests(FactionCore core, MinecraftServer server) {
         this.core = core;
@@ -80,6 +84,101 @@ public final class FactionTests {
                 .map(id -> "rdp:" + id).collect(Collectors.toList());
     }
 
+    /** Explicitly binds this save, never whichever save happens to be newest on disk. */
+    public String bindCampaign(EntityPlayerMP player) throws CommandException {
+        requirePermission(player);
+        if (!player.isCreative()) throw new CommandException("Select the creative campaign world while in creative mode.");
+        History history = history();
+        if (history == null) throw new CommandException("The campaign store is unavailable.");
+        history.campaign = true;
+        history.boundBy = player.getUniqueID();
+        history.markDirty();
+        history.flush();
+        return "Creative campaign enabled for this save. Captures, spending, damage and diplomacy persist.";
+    }
+
+    public String designateHere(EntityPlayerMP player) throws CommandException {
+        requirePermission(player);
+        History history = history();
+        SimulationRuntime runtime = core.getSimulation();
+        if (history == null || !history.campaign || runtime == null || !runtime.isLoaded()) {
+            throw new CommandException("Enable this creative campaign on Overview first.");
+        }
+        SimulationData.Site site = runtime.data().findSite(player.dimension, player.getPosition());
+        if (site == null) throw new CommandException("Stand inside a registered faction site first.");
+        if (!runtime.data().canUseSite(site.id)) throw new CommandException("This site is not operational.");
+        history.areas.put(site.id, player.getPosition());
+        history.markDirty();
+        history.flush();
+        return "Designated " + site.archetype + " at your position. Campaign effects at this site persist.";
+    }
+
+    public List<String> overview(ICommandSender sender) throws CommandException {
+        requirePermission(sender);
+        History history = history();
+        SimulationRuntime runtime = core.getSimulation();
+        return Arrays.asList("Campaign: " + (history != null && history.campaign ? "PERSISTENT" : "not enabled")
+                        + "\nSave: " + (DimensionManager.getWorld(0) == null ? "unavailable"
+                            : DimensionManager.getWorld(0).getSaveHandler().getWorldDirectory().getName())
+                        + "\nDesignated sites: " + areas().size() + "\nActive runs: " + runIds(true).size()
+                        + "\nLoaded factions: " + factions().size() + "\nLinked scenarios: " + scenarios().size()
+                        + "\nSimulation: " + (runtime != null && runtime.isLoaded() ? "loaded" : "unavailable")
+                        + "\nTest journal: " + (history == null ? "unavailable" : history.storageError.isEmpty() ? "ready" : history.storageError),
+                "Persistent effects\nCompleted captures, spending, damage and diplomacy remain after Stop."
+                        + "\nEnable this world, then stand inside each registered test site and choose Designate here."
+                        + "\nA listed capability is not proof of native operation.");
+    }
+
+    public List<String> performance(ICommandSender sender) throws CommandException {
+        requirePermission(sender);
+        return Arrays.asList(telemetry.describe(),
+                "Workload targets (not measured capacity)\nSmall: 2 factions / 8 sites / 32 actors / 2 operations"
+                + "\nMedium: 4 / 16 / 128 / 4\nLarge: 8 / 32 / 256 / 8"
+                + "\nAdmission ceiling: 8 active tests. Existing gameplay continues when new tests pause.");
+    }
+
+    public List<String> inspectHere(EntityPlayerMP player) throws CommandException {
+        requirePermission(player);
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime == null || !runtime.isLoaded()) return Collections.singletonList("Simulation unavailable.");
+        SimulationData.Site site = runtime.data().findSite(player.dimension, player.getPosition());
+        if (site == null) return Collections.singletonList("Stand inside a registered site to inspect its live readiness.");
+        List<String> result = new ArrayList<>();
+        result.add("Site " + site.id + "\n" + site.archetype + " / " + site.owner + "\nStock: " + site.stock
+                + "\nDimension: " + site.bounds.dimension + "\nBounds: " + site.bounds.min + " to " + site.bounds.max);
+        result.addAll(runtime.siteReadiness(site.id));
+        runtime.data().getAssets().stream().filter(asset -> site.id.equals(asset.siteId)).limit(32).forEach(asset -> {
+            WorldServer world = DimensionManager.getWorld(asset.dimension);
+            Entity entity = world == null ? null : world.getEntityFromUuid(asset.id);
+            result.add("Asset " + asset.id + "\nOwner: " + asset.owner + "\nRole: " + asset.role
+                    + "\nAdmission: " + asset.status + "\nNative entity: "
+                    + (entity == null ? "UNLOADED / UNKNOWN" : entity.isDead ? "DEAD" : entity.getName()));
+        });
+        return result;
+    }
+
+    Map<String, String> campaignActivity(ICommandSender sender) throws CommandException {
+        requirePermission(sender);
+        Map<String, String> result = new LinkedHashMap<>();
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime == null || !runtime.isLoaded()) return result;
+        runtime.data().getOperations().stream().filter(operation -> !operation.phase.isTerminal()).limit(64).forEach(operation ->
+                result.put("operation:" + operation.id, "Operation " + operation.id + "\n" + operation.sourceOwner + " / "
+                        + operation.template + "\nPhase: " + operation.phase + "\nReason: " + operation.reason
+                        + "\nSite: " + operation.site + "\nSource: " + operation.sourceId + "\nRevision: " + operation.revision
+                        + "\nDeadline: " + operation.deadline + "\n" + (operation.aviation == null ? ""
+                            : "Aircraft: " + operation.aviation.aircraft + "\nPilot: " + operation.aviation.pilot
+                                + "\nNative leg: " + operation.aviation.leg)
+                        + "\nProduction observation; use its owning controller for cancellation."));
+        runtime.data().getEventExecutions().stream().filter(event -> !event.phase.terminal()).limit(64).forEach(event ->
+                result.put("event:" + event.id, "Native event " + event.id + "\nFaction: " + event.faction
+                        + "\nTemplate: " + event.template + "\nPhase: " + event.phase + "\nStep: " + event.step
+                        + "\nReason: " + event.detail + "\nSource: " + event.source
+                        + "\nReceipts: " + event.receipts.size() + "/" + event.expectedReceipts
+                        + "\nProduction observation; listing is not an outcome assertion."));
+        return result;
+    }
+
     Map<String, TestScenario> scenarios() {
         return core.getEventScheduler().linkedTestScenarios();
     }
@@ -101,7 +200,7 @@ public final class FactionTests {
     public List<String> list(ICommandSender sender) throws CommandException {
         requirePermission(sender);
         List<String> result = new ArrayList<>();
-        result.add("Preview checks the setup. Run requires confirm and a designated disposable test save.");
+        result.add("Preview checks the setup. Enable the creative campaign and designate sites on /faction menu Overview.");
         result.add("Presets: frontline (survival), aviation (manual), manual, survival, survival-advance-cooldown.");
         result.add("mcheli-relocation — manual aviation preset with native takeoff, transit and recovery observations.");
         result.add("frontline-checkpoint — normal faction director with opposed squads, capture and supply handover.");
@@ -247,17 +346,21 @@ public final class FactionTests {
 
     public String run(ICommandSender sender, String id, String preset) throws CommandException {
         requirePermission(sender);
-        if (FactionTestFlight.SCENARIO.equals(id)) return runFlight(preset);
-        if (FactionTestCheckpoint.SCENARIO.equals(id)) return runCheckpoint(preset);
+        if (!telemetry.permitsAdmission()) throw new CommandException("New tests paused: server tick p95 exceeds 50 ms.");
+        if (runIds(true).size() >= 8) throw new CommandException("Eight tests are already active. Stop or finish a run first.");
+        if (FactionTestFlight.SCENARIO.equals(id)) return runFlight(sender, preset);
+        if (FactionTestCheckpoint.SCENARIO.equals(id)) return runCheckpoint(sender, preset);
         TestScenario scenario = scenario(id);
         Selection selection = selection(sender, scenario, preset);
         History history = history();
         if (history == null) throw new CommandException("The test result store is unavailable.");
-        if (history.runs.values().stream().anyMatch(run -> !run.terminal() && selection.site != null && selection.site.equals(run.site))) {
+        if (history.runs.values().stream().anyMatch(run -> run.needsAttention() && selection.site != null && selection.site.equals(run.site))) {
             throw new CommandException("This area already has an active test.");
         }
         Run run = scenario.observesCampaign() ? new Run(scenario.id, preset, tick(), scenario.timeout + 72000,
                 selection.site, selection.subject, true, 0) : new Run(scenario, selection, preset, tick());
+        run.operator = sender instanceof EntityPlayerMP ? ((EntityPlayerMP) sender).getUniqueID() : null;
+        run.revision = scenario.revision;
         String hold = hold(scenario, selection);
         if (hold != null) run.finish("BLOCKED", hold, "Setup");
         history.add(run);
@@ -308,7 +411,7 @@ public final class FactionTests {
         return FactionTestCheckpoint.read(core, core.getSimulation(), world, areas());
     }
 
-    private String runCheckpoint(String preset) throws CommandException {
+    private String runCheckpoint(ICommandSender sender, String preset) throws CommandException {
         checkCheckpointPreset(preset);
         History history = history();
         if (history == null) throw new CommandException("The test result store is unavailable.");
@@ -317,30 +420,32 @@ public final class FactionTests {
             checkpoint = checkpointFixture();
         } catch (IllegalArgumentException | IllegalStateException blocked) {
             Run run = new Run(FactionTestCheckpoint.SCENARIO, preset, tick(), 24200, null, null, true, 0);
+            run.operator = sender instanceof EntityPlayerMP ? ((EntityPlayerMP) sender).getUniqueID() : null;
             run.finish("BLOCKED", blocked.getMessage(), "Frontline setup");
             history.add(run);
             return run.summary();
         }
-        if (history.runs.values().stream().anyMatch(run -> !run.terminal() && checkpoint.site().equals(run.site))) {
+        if (history.runs.values().stream().anyMatch(run -> run.needsAttention() && checkpoint.site().equals(run.site))) {
             throw new CommandException("This area already has an active test.");
         }
         Run run = new Run(FactionTestCheckpoint.SCENARIO, preset, tick(), 24200, checkpoint.site(), null, true, 0);
+        run.operator = sender instanceof EntityPlayerMP ? ((EntityPlayerMP) sender).getUniqueID() : null;
         run.step = "Squad staging";
         run.detail = checkpoint.description();
         run.event = checkpoint.encounter();
         history.add(run);
-        checkpoint.run(core.getSimulation()).whenComplete((staged, error) -> {
+        checkpoint.run(core.getSimulation()).whenComplete((staged, error) -> server.addScheduledTask(() -> {
             if (error != null || !Boolean.TRUE.equals(staged)) {
                 run.finish("FAIL", error == null ? "The director declined the staged checkpoint." : error.getMessage(),
                         "Checkpoint staging");
             }
             history.markDirty();
-        });
+        }));
         return run.summary();
     }
 
     private Path fixtureWorld() {
-        if (!designatedSave()) throw new IllegalArgumentException("Select a disposable test save first.");
+        if (!designatedSave()) throw new IllegalArgumentException("Enable this creative campaign on the menu Overview first.");
         SimulationRuntime runtime = core.getSimulation();
         if (runtime == null || runtime.data().getReadError() != null || runtime.data().requiresMigration()) {
             throw new IllegalArgumentException("Faction simulation data is not ready. See /faction doctor.");
@@ -362,7 +467,7 @@ public final class FactionTests {
         return flight;
     }
 
-    private String runFlight(String preset) throws CommandException {
+    private String runFlight(ICommandSender sender, String preset) throws CommandException {
         checkAviationPreset(preset);
         History history = history();
         if (history == null) throw new CommandException("The test result store is unavailable.");
@@ -373,23 +478,25 @@ public final class FactionTests {
             preview = flight.preview(core.getSimulation());
         } catch (IllegalArgumentException | IllegalStateException blocked) {
             Run run = new Run(FactionTestFlight.SCENARIO, preset, tick(), 5000, null, null, false, 0);
+            run.operator = sender instanceof EntityPlayerMP ? ((EntityPlayerMP) sender).getUniqueID() : null;
             run.finish("BLOCKED", blocked.getMessage(), "Flight setup");
             history.add(run);
             return run.summary();
         }
         UUID site = flight.origin(core.getSimulation());
-        if (history.runs.values().stream().anyMatch(run -> !run.terminal() && site.equals(run.site))) {
+        if (history.runs.values().stream().anyMatch(run -> run.needsAttention() && site.equals(run.site))) {
             throw new CommandException("This area already has an active test.");
         }
         Run run = new Run(FactionTestFlight.SCENARIO, preset, tick(), 5000, site, null, false, 0);
+        run.operator = sender instanceof EntityPlayerMP ? ((EntityPlayerMP) sender).getUniqueID() : null;
         run.step = "Aircraft and crew";
         run.detail = preview;
         history.add(run);
-        flight.run(core.getSimulation(), run.id).whenComplete((operation, error) -> {
+        flight.run(core.getSimulation(), run.id).whenComplete((operation, error) -> server.addScheduledTask(() -> {
             if (error != null) run.finish("FAIL", error.getMessage(), "Flight reservation");
             else run.event = operation.id;
             history.markDirty();
-        });
+        }));
         return run.summary();
     }
 
@@ -408,13 +515,13 @@ public final class FactionTests {
         if ("FACTION_CONTACT".equals(scenario.trigger) && !scenario.value.equals(selection.opponent)) {
             return "This scenario requires opposing faction " + scenario.value + ".";
         }
-        if (!designatedSave()) return "Live tests require a disposable save selected by -Drdp.factionTests.save.";
+        if (!designatedSave()) return "Enable this creative campaign on Overview, or select a legacy disposable test save.";
         SimulationRuntime runtime = core.getSimulation();
         if (runtime == null || runtime.data().getReadError() != null || runtime.data().requiresMigration()) {
             return "Faction simulation data is not ready. See /faction doctor.";
         }
         if (selection.site == null || !areas().containsKey(selection.site)) {
-            return "Select a registered test site listed in the disposable save's test area file.";
+            return "Stand inside a registered test site and designate it on Overview first.";
         }
         SimulationData.Site site = runtime.data().getSite(selection.site);
         WorldServer world = DimensionManager.getWorld(scenario.dimension);
@@ -475,7 +582,7 @@ public final class FactionTests {
 
     private String campaignHold(TestScenario scenario, Selection selection) {
         if (!selection.survival || selection.advanceCooldown) return "Use the survival observation preset.";
-        if (!designatedSave()) return "Select a disposable save with -Drdp.factionTests.save.";
+        if (!designatedSave()) return "Enable this creative campaign on the menu Overview first.";
         SimulationRuntime runtime = core.getSimulation();
         if (runtime == null || !runtime.isLoaded() || runtime.data().getReadError() != null
                 || runtime.data().requiresMigration()) return "Faction simulation data is unavailable.";
@@ -599,6 +706,9 @@ public final class FactionTests {
 
     private boolean designatedSave() {
         WorldServer overworld = DimensionManager.getWorld(0);
+        History history = history();
+        if (history != null && !history.storageError.isEmpty()) return false;
+        if (overworld != null && history != null && history.campaign) return true;
         String designated = System.getProperty("rdp.factionTests.save", "");
         if (overworld == null || designated.isEmpty()) return false;
         try {
@@ -616,21 +726,25 @@ public final class FactionTests {
         Path path = world.getSaveHandler().getWorldDirectory().toPath().resolve("rdp-faction-test-areas.properties");
         Properties rows = new Properties();
         Map<UUID, BlockPos> result = new LinkedHashMap<>();
+        History history = history();
+        if (history != null) result.putAll(history.areas);
+        if (!Files.isRegularFile(path)) return result;
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             rows.load(reader);
             for (String key : rows.stringPropertyNames()) {
                 String[] xyz = rows.getProperty(key).trim().split("\\s*,\\s*");
-                if (xyz.length != 3) return Collections.emptyMap();
+                if (xyz.length != 3) return history == null ? Collections.emptyMap() : new LinkedHashMap<>(history.areas);
                 result.put(UUID.fromString(key), new BlockPos(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2])));
             }
         } catch (IOException | IllegalArgumentException unavailable) {
-            return Collections.emptyMap();
+            return history == null ? Collections.emptyMap() : new LinkedHashMap<>(history.areas);
         }
+        if (history != null) result.putAll(history.areas);
         return result;
     }
 
     public int effectiveCooldown(EventExecution event, int configured) {
-        if (event.originSite == null || System.getProperty("rdp.factionTests.save", "").isEmpty()) return configured;
+        if (event.originSite == null) return configured;
         History history = history();
         if (history == null || !designatedSave()) return configured;
         return history.runs.values().stream().anyMatch(run -> !run.terminal() && !run.stop && run.override > 0
@@ -640,7 +754,6 @@ public final class FactionTests {
     }
 
     public boolean stopBeforeDispatch(EventExecution event) {
-        if (System.getProperty("rdp.factionTests.save", "").isEmpty()) return false;
         History history = history();
         if (history == null || !designatedSave()) return false;
         return history.runs.values().stream().anyMatch(run -> run.stop && event.createdAt >= run.started
@@ -652,7 +765,15 @@ public final class FactionTests {
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent tick) {
-        if (tick.phase != TickEvent.Phase.END) return;
+        if (tick.phase == TickEvent.Phase.START) {
+            return;
+        }
+        long observerStarted = System.nanoTime();
+        // Native directors still tick normally; the observer uses a bounded 5 Hz cadence.
+        if (++observationTick % 4 != 0) {
+            telemetry.record(previousServerTick(), 0);
+            return;
+        }
         SimulationRuntime runtime = core.getSimulation();
         History history = history();
         if (runtime == null || history == null || !server.isServerRunning()) return;
@@ -662,21 +783,27 @@ public final class FactionTests {
             run.elapsed = Math.max(0, now - run.started);
             if (FactionTestFlight.SCENARIO.equals(run.scenario)) {
                 observeFlight(runtime, run);
-                history.markDirty();
+                if (run.observe(now)) history.markDirty();
                 continue;
             }
             if (FactionTestCheckpoint.SCENARIO.equals(run.scenario)) {
                 observeCheckpoint(runtime, run);
-                history.markDirty();
+                if (run.observe(now)) history.markDirty();
                 continue;
             }
             TestScenario scenario = scenarios().get(run.scenario);
-            EventExecution event = run.event == null && run.survival ? runtime.data().getEventExecutions().stream()
-                    .filter(entry -> entry.createdAt >= run.started && matchesObservedEvent(runtime, run, scenario, entry))
+            EventExecution event = run.event == null ? runtime.data().getEventExecutions().stream()
+                    .filter(entry -> entry.createdAt >= run.started && (run.id.equals(entry.source)
+                            || run.survival && matchesObservedEvent(runtime, run, scenario, entry)))
                     .findFirst().orElse(null)
-                    : run.event == null ? null : runtime.data().getEventExecution(run.event);
+                    : runtime.data().getEventExecution(run.event);
             if (event != null) {
                 run.event = event.id;
+                if (run.stop && !event.phase.terminal()) requestNativeStop(run, event);
+                run.nativeEvidence = "Execution " + event.id + "\nRevision " + event.revision + "\nStep " + event.step
+                        + "\nNative receipts " + event.receipts + "\n" + event.previousSteps.stream()
+                            .map(receipt -> receipt.step + " / " + receipt.outcome + " / " + receipt.nativeReceipts)
+                            .collect(Collectors.joining("\n"));
                 run.step = event.step;
                 run.detail = FactionTestCatalog.readable(event.detail) + " (" + event.receipts.size()
                         + "/" + event.expectedReceipts + " native receipts)";
@@ -684,17 +811,43 @@ public final class FactionTests {
                     String firstFailure = event.previousSteps.stream()
                             .filter(step -> !"native_outcome_verified".equals(step.outcome))
                             .map(step -> step.step).findFirst().orElse(event.step);
-                    boolean passed = verifiedOutcome(event, run.scenario, run.stop);
+                    boolean passed = verifiedOutcome(event, run.scenario, run.stop)
+                            && (run.revision.isEmpty() || run.revision.equals(event.revision));
                     String detail = !run.scenario.equals(event.template) ? "The survival scheduler chose " + event.template
                             + " instead. " + run.detail : run.detail;
-                    run.finish(passed ? "PASS" : "FAIL", detail, passed ? "" : firstFailure);
+                    if (!run.revision.isEmpty() && !run.revision.equals(event.revision)) {
+                        detail = "The native execution used a different configuration revision. " + detail;
+                    }
+                    run.finish(event.phase == EventExecution.Phase.RECONCILE_NEEDED ? "RECONCILIATION_REQUIRED"
+                            : run.stop ? "CANCELLED" : passed ? "PASS" : "FAIL", detail, passed ? "" : firstFailure);
                 }
             }
             if (!run.terminal() && now >= run.deadline) {
-                run.finish("FAIL", run.stop ? "Stopped observing after the deadline. Native effects may have finished separately."
+                run.finish(run.stop || run.event != null || !run.survival ? "RECONCILIATION_REQUIRED" : "FAIL", run.stop ? "Stop deadline reached. Native effects may remain active."
                         : "Timed out. " + run.detail, run.step);
             }
-            history.markDirty();
+            if (run.observe(now)) history.markDirty();
+        }
+        try { history.flush(); }
+        catch (CommandException failure) { /* Stored in History and shown on Overview; new admissions fail closed. */ }
+        long finished = System.nanoTime();
+        telemetry.record(previousServerTick(), finished - observerStarted);
+    }
+
+    private long previousServerTick() {
+        return server.tickTimeArray[Math.floorMod(server.getTickCounter() - 1, server.tickTimeArray.length)];
+    }
+
+    public void close() {
+        if (loadedHistory == null) return;
+        for (Run run : loadedHistory.runs.values()) {
+            if (!run.terminal()) run.elapsed = Math.max(run.elapsed, tick() - run.started);
+            run.observe(tick());
+        }
+        loadedHistory.markDirty();
+        try { loadedHistory.flush(); }
+        catch (CommandException failure) {
+            org.apache.logging.log4j.LogManager.getLogger("rdp_faction_tests").error("Cannot flush test journal: {}", failure.getMessage());
         }
     }
 
@@ -723,6 +876,9 @@ public final class FactionTests {
         OperationRecord operation = runtime.data().aviationRelocationForRequest(run.id);
         if (operation != null) {
             run.event = operation.id;
+            run.nativeEvidence = "Operation " + operation.id + "\nRevision " + operation.revision
+                    + "\nPhase " + operation.phase + "\nReason " + operation.reason + "\nAircraft " + operation.aviation.aircraft
+                    + "\nPilot " + operation.aviation.pilot + "\nLeg " + operation.aviation.leg;
             if (run.stop && !operation.phase.isTerminal() && !runtime.isWritePending()) {
                 runtime.cancelAviationRelocation(operation.id);
             }
@@ -733,16 +889,19 @@ public final class FactionTests {
                 boolean passed = !run.stop && operation.phase == OperationRecord.Phase.COMPLETED
                         && operation.aviation.leg == AviationRelocation.Leg.PARKED
                         && "flight_arrival_verified".equals(operation.reason);
-                run.finish(passed ? "PASS" : "FAIL", run.detail, passed ? "" : run.step);
+                run.finish(run.stop ? "CANCELLED" : passed ? "PASS" : "FAIL", run.detail, passed ? "" : run.step);
                 return;
             }
         }
-        if (tick() >= run.deadline) run.finish("FAIL", "Flight rehearsal timed out. " + run.detail, run.step);
+        if (tick() >= run.deadline) run.finish("RECONCILIATION_REQUIRED", "Flight rehearsal timed out. " + run.detail, run.step);
     }
 
     private void observeCheckpoint(SimulationRuntime runtime, Run run) {
         CheckpointRecord record = runtime.data().getCheckpoint(run.site);
         if (record != null && record.encounterId().equals(run.event)) {
+            run.nativeEvidence = "Encounter " + record.encounterId() + "\nPhase " + record.phase
+                    + "\nReason " + record.reason + "\nCommissioned " + record.commissioned
+                    + "\nSupply handover " + record.handover;
             if (run.stop && !record.phase.terminal() && !runtime.isWritePending()) runtime.interruptTestCheckpoint(record);
             String last = run.step;
             run.step = FactionTestCatalog.readable(record.phase.name());
@@ -750,11 +909,11 @@ public final class FactionTests {
             if (record.phase.terminal()) {
                 boolean passed = !run.stop && record.phase == CheckpointRecord.Phase.COMPLETE
                         && record.handover != null && record.commissioned && "observed_supply_handover".equals(record.reason);
-                run.finish(passed ? "PASS" : "FAIL", run.detail, passed ? "" : last);
+                run.finish(run.stop ? "CANCELLED" : passed ? "PASS" : "FAIL", run.detail, passed ? "" : last);
                 return;
             }
         }
-        if (tick() >= run.deadline) run.finish("FAIL", "Frontline rehearsal timed out. " + run.detail, run.step);
+        if (tick() >= run.deadline) run.finish("RECONCILIATION_REQUIRED", "Frontline rehearsal timed out. " + run.detail, run.step);
     }
 
     public String stop(ICommandSender sender, String id) throws CommandException {
@@ -762,6 +921,10 @@ public final class FactionTests {
         Run run = find(id);
         if (run.terminal() || run.stop) return run.summary();
         run.stop = true;
+        run.status = "STOPPING";
+        run.observe(tick());
+        history().markDirty();
+        history().flush();
         SimulationRuntime runtime = core.getSimulation();
         if (FactionTestCheckpoint.SCENARIO.equals(run.scenario) && runtime != null) {
             run.detail = "Stop requested. Waiting for the director to release the squad assignments.";
@@ -771,38 +934,76 @@ public final class FactionTests {
             run.detail = "Stop requested. Watching for the native flight order to close.";
         } else if (run.event != null && (runtime == null || !runtime.isWritePending())
                 && core.getEventScheduler().withdrawTestContact(run.event)) {
-            run.finish("FAIL", "Stopped before scheduler admission.", "Contact admission");
+            run.finish("CANCELLED", "Stopped before scheduler admission.", "Contact admission");
         } else if (run.event != null && runtime != null) {
             EventExecution event = runtime.data().getEventExecution(run.event);
-            if (event != null && event.phase == EventExecution.Phase.QUEUED) {
-                runtime.submit(() -> runtime.data().reviseEvent(event,
-                        event.close(EventExecution.Phase.CANCELLED, "operator_stopped_test", tick())));
-            }
+            WorldServer world = event == null ? null : DimensionManager.getWorld(event.dimension);
+            if (event != null && world != null) requestNativeStop(run, event);
             run.detail = "Stop requested. Tracking any native work that may already have started.";
         } else {
             run.detail = "Stop requested. Watching for survival work already accepted by the scheduler.";
         }
         history().markDirty();
+        run.observe(tick());
+        history().flush();
         return run.summary();
+    }
+
+    private void requestNativeStop(Run run, EventExecution event) {
+        if (event.phase.terminal() || event.id.equals(run.cancellationFor)) return;
+        WorldServer world = DimensionManager.getWorld(event.dimension);
+        SimulationRuntime runtime = core.getSimulation();
+        if (world == null || runtime == null || runtime.isWritePending()) return;
+        run.cancellationFor = event.id;
+        core.getEventScheduler().cancelLinkedEvent(world, event.id).whenComplete((result, error) ->
+                server.addScheduledTask(() -> {
+                    if (run.terminal()) return;
+                    if (error == null && (result == JsonEventScheduler.Cancellation.BUSY
+                            || result == JsonEventScheduler.Cancellation.UNAVAILABLE)) {
+                        run.cancellationFor = null;
+                        return;
+                    }
+                    run.detail = error == null ? "Stop result: " + result + ". Completed campaign effects persist."
+                            : "Native cancellation failed; reconciliation required.";
+                    if (error != null) run.finish("RECONCILIATION_REQUIRED", run.detail, run.step);
+                    run.observe(tick());
+                    history().markDirty();
+                }));
     }
 
     public List<String> runIds(boolean activeOnly) {
         History history = history();
         if (history == null) return Collections.emptyList();
-        return history.runs.values().stream().filter(run -> !activeOnly || !run.terminal())
+        return history.runs.values().stream().filter(run -> !activeOnly || run.needsAttention())
                 .map(run -> run.id.toString()).collect(Collectors.toList());
     }
 
     public List<String> results(ICommandSender sender, String id, boolean activeOnly) throws CommandException {
         requirePermission(sender);
-        if (id != null) return Collections.singletonList(find(id).summary());
+        if (id != null) return Collections.singletonList(find(id).report());
         History history = history();
         if (history == null) return Collections.singletonList("The test result store is unavailable.");
-        List<String> rows = history.runs.values().stream().filter(run -> activeOnly != run.terminal())
+        List<String> rows = history.runs.values().stream().filter(run -> activeOnly ? run.needsAttention() : run.terminal())
                 .map(Run::summary).collect(Collectors.toList());
         Collections.reverse(rows);
         if (rows.isEmpty()) rows.add(activeOnly ? "No active test runs." : "No previous test results.");
         return rows;
+    }
+
+    public String export(ICommandSender sender, String id) throws CommandException {
+        requirePermission(sender);
+        Run run = find(id);
+        WorldServer world = DimensionManager.getWorld(0);
+        if (world == null) throw new CommandException("The save is unavailable.");
+        Path directory = world.getSaveHandler().getWorldDirectory().toPath().resolve("rdp-test-reports");
+        try {
+            Files.createDirectories(directory);
+            Path report = directory.resolve(run.id + ".txt");
+            Files.write(report, run.report().getBytes(StandardCharsets.UTF_8));
+            return "Report saved locally: rdp-test-reports/" + report.getFileName();
+        } catch (IOException failure) {
+            throw new CommandException("Cannot write the local report: " + failure.getClass().getSimpleName());
+        }
     }
 
     private Run find(String id) throws CommandException {
@@ -824,10 +1025,19 @@ public final class FactionTests {
     private History history() {
         WorldServer world = DimensionManager.getWorld(0);
         if (world == null || world.getMinecraftServer() != server) return null;
+        if (loadedHistory != null) return loadedHistory;
         History history = (History) world.getMapStorage().getOrLoadData(History.class, HISTORY);
         if (history == null) {
             history = new History(HISTORY);
             world.getMapStorage().setData(HISTORY, history);
+        }
+        loadedHistory = history;
+        history.journal = new TestJournal(world.getSaveHandler().getWorldDirectory().toPath());
+        try {
+            NBTTagCompound saved = history.journal.read();
+            if (saved != null) history.readFromNBT(saved);
+        } catch (IOException | RuntimeException failure) {
+            history.storageError = "Journal recovery failed: " + failure.getClass().getSimpleName();
         }
         return history;
     }
@@ -852,7 +1062,7 @@ public final class FactionTests {
         }
     }
 
-    private static final class Run {
+    static final class Run {
         final UUID id, site, subject;
         final String scenario, preset;
         final long started, deadline;
@@ -861,6 +1071,11 @@ public final class FactionTests {
         boolean stop;
         long elapsed;
         UUID event;
+        UUID cancellationFor;
+        UUID operator;
+        String revision = "";
+        String nativeEvidence = "";
+        final List<TestObservation> observations = new ArrayList<>();
         String status = "RUNNING", step = "Contact admission", detail = "Waiting for the scheduler.";
 
         Run(TestScenario scenario, Selection setup, String preset, long now) {
@@ -882,6 +1097,7 @@ public final class FactionTests {
         }
 
         Run(NBTTagCompound nbt) {
+            if (!nbt.hasUniqueId("Run")) throw new IllegalArgumentException("Test run is missing its identity");
             id = nbt.getUniqueId("Run");
             scenario = nbt.getString("Scenario");
             preset = nbt.getString("Preset");
@@ -897,6 +1113,18 @@ public final class FactionTests {
             status = nbt.getString("Status");
             step = nbt.getString("Step");
             detail = nbt.getString("Detail");
+            if (!Arrays.asList("RUNNING", "STOPPING", "PASS", "FAIL", "BLOCKED", "CANCELLED", "RECONCILIATION_REQUIRED").contains(status)
+                    || started < 0 || deadline <= started || scenario.isEmpty()) {
+                status = "RECONCILIATION_REQUIRED";
+                detail = "Recovered run has an unknown state or invalid execution bounds. Inspect native state.";
+            }
+            operator = nbt.hasUniqueId("Operator") ? nbt.getUniqueId("Operator") : null;
+            revision = nbt.getString("Revision");
+            nativeEvidence = nbt.getString("NativeEvidence");
+            NBTTagList timeline = nbt.getTagList("Timeline", 10);
+            for (int i = Math.max(0, timeline.tagCount() - 128); i < timeline.tagCount(); i++) {
+                observations.add(new TestObservation(timeline.getCompoundTagAt(i)));
+            }
         }
 
         NBTTagCompound write() {
@@ -916,10 +1144,32 @@ public final class FactionTests {
             nbt.setString("Status", status);
             nbt.setString("Step", step);
             nbt.setString("Detail", detail);
+            if (operator != null) nbt.setUniqueId("Operator", operator);
+            nbt.setString("Revision", revision);
+            nbt.setString("NativeEvidence", nativeEvidence);
+            NBTTagList timeline = new NBTTagList();
+            observations.forEach(entry -> timeline.appendTag(entry.write()));
+            nbt.setTag("Timeline", timeline);
             return nbt;
         }
 
-        boolean terminal() { return !"RUNNING".equals(status); }
+        boolean terminal() { return !"RUNNING".equals(status) && !"STOPPING".equals(status); }
+
+        boolean needsAttention() { return !terminal() || "RECONCILIATION_REQUIRED".equals(status); }
+
+        boolean observe(long now) {
+            if (!observations.isEmpty() && observations.get(observations.size() - 1).matches(status, step, detail)) return false;
+            if (observations.size() == 128) observations.remove(0);
+            observations.add(new TestObservation(now, status, step, detail));
+            return true;
+        }
+
+        String report() {
+            return summary() + "\nOperator: " + (operator == null ? "legacy/console" : operator)
+                    + "\nConfiguration revision: " + revision + "\nPersistent campaign effects remain."
+                    + "\nNative evidence:\n" + nativeEvidence + "\nObserved transitions:\n" + observations.stream().map(TestObservation::toString)
+                        .collect(Collectors.joining("\n"));
+        }
 
         void finish(String result, String outcome, String failed) {
             status = result;
@@ -939,29 +1189,76 @@ public final class FactionTests {
 
     public static final class History extends WorldSavedData {
         private final Map<UUID, Run> runs = new LinkedHashMap<>();
+        boolean campaign;
+        UUID boundBy;
+        final Map<UUID, BlockPos> areas = new LinkedHashMap<>();
+        TestJournal journal;
+        String storageError = "";
+        boolean changed;
 
         public History(String name) { super(name); }
 
-        void add(Run run) {
+        void add(Run run) throws CommandException {
+            if (!storageError.isEmpty()) throw new CommandException(storageError);
+            run.observe(run.started);
             runs.put(run.id, run);
-            if (runs.size() > 256) runs.values().stream().filter(Run::terminal).findFirst().ifPresent(old -> runs.remove(old.id));
+            if (runs.size() > 256) runs.values().stream().filter(old -> !old.needsAttention()).findFirst().ifPresent(old -> runs.remove(old.id));
             markDirty();
+            flush();
+        }
+
+        @Override public void markDirty() { super.markDirty(); changed = true; }
+
+        void flush() throws CommandException {
+            if (!storageError.isEmpty()) throw new CommandException(storageError);
+            if (journal == null || !changed) return;
+            try {
+                journal.replace(writeToNBT(new NBTTagCompound()));
+                changed = false;
+            } catch (IOException | RuntimeException error) {
+                storageError = "Test journal write failed: " + error.getClass().getSimpleName();
+                throw new CommandException(storageError);
+            }
         }
 
         @Override
         public void readFromNBT(NBTTagCompound nbt) {
+            if (nbt.getInteger("Schema") < 0 || nbt.getInteger("Schema") > 2) throw new IllegalArgumentException("Unsupported test journal schema");
+            runs.clear();
+            areas.clear();
+            campaign = nbt.getBoolean("Campaign");
+            boundBy = nbt.hasUniqueId("BoundBy") ? nbt.getUniqueId("BoundBy") : null;
+            NBTTagList sites = nbt.getTagList("Areas", 10);
+            for (int i = 0; i < sites.tagCount(); i++) {
+                NBTTagCompound site = sites.getCompoundTagAt(i);
+                if (site.hasUniqueId("Site")) areas.put(site.getUniqueId("Site"), BlockPos.fromLong(site.getLong("Position")));
+            }
             NBTTagList rows = nbt.getTagList("Runs", 10);
             for (int i = 0; i < rows.tagCount(); i++) {
                 Run run = new Run(rows.getCompoundTagAt(i));
                 if (!run.terminal() && (run.site == null || run.subject == null
                         && !FactionTestFlight.SCENARIO.equals(run.scenario)
-                        && !FactionTestCheckpoint.SCENARIO.equals(run.scenario))) continue;
+                        && !FactionTestCheckpoint.SCENARIO.equals(run.scenario))) {
+                    run.finish("RECONCILIATION_REQUIRED", "Recovered run has incomplete attribution; inspect native state before reuse.", run.step);
+                    run.observe(run.started + run.elapsed);
+                }
                 runs.put(run.id, run);
             }
         }
 
         @Override
         public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
+            nbt.setInteger("Schema", 2);
+            nbt.setBoolean("Campaign", campaign);
+            if (boundBy != null) nbt.setUniqueId("BoundBy", boundBy);
+            NBTTagList sites = new NBTTagList();
+            areas.forEach((id, position) -> {
+                NBTTagCompound site = new NBTTagCompound();
+                site.setUniqueId("Site", id);
+                site.setLong("Position", position.toLong());
+                sites.appendTag(site);
+            });
+            nbt.setTag("Areas", sites);
             NBTTagList rows = new NBTTagList();
             runs.values().forEach(run -> rows.appendTag(run.write()));
             nbt.setTag("Runs", rows);
