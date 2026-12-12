@@ -76,6 +76,8 @@ public final class JsonEventScheduler {
             "hbm-generic-missile.json",
             "wartech-iskander-faction-recon.json",
             "wartech-iskander-player-response.json",
+            "wartech-kh555-faction-recon.json",
+            "wartech-kh555-linked-recon.json",
             "wartech-grad-strike.json",
             "wartech-smerch-strike.json",
             "wartech-uragan-strike.json",
@@ -1141,8 +1143,9 @@ public final class JsonEventScheduler {
             }
         }
         if (spawnType == EventSpawnType.WARTECH_CRUISE_MISSILE
-                && variant != null && !("TOMAHAWK".equals(variant) || "KALIBR".equals(variant))) {
-            throw new IllegalArgumentException("Cruise missile variant must be TOMAHAWK or KALIBR.");
+                && variant != null && !("TOMAHAWK".equals(variant) || "KALIBR".equals(variant)
+                || "KH555".equals(variant))) {
+            throw new IllegalArgumentException("Cruise missile variant must be TOMAHAWK, KALIBR or KH555.");
         }
         if (spawnType == EventSpawnType.WARTECH_ISKANDER_MISSILE
                 && variant != null && !"ISKANDER".equals(variant)) {
@@ -1167,8 +1170,9 @@ public final class JsonEventScheduler {
             throw new IllegalArgumentException("WARTECH_UAV variant must be MQ9.");
         }
         if (spawnType == EventSpawnType.HBM_MISSILE
-                && variant != null && !"GENERIC".equals(variant)) {
-            throw new IllegalArgumentException("HBM_MISSILE variant must be GENERIC.");
+                && variant != null
+                && !com.rdp.militarycore.integration.HbmMissileDefense.supportsVariant(variant)) {
+            throw new IllegalArgumentException("Unsupported HBM_MISSILE variant " + variant + ".");
         }
         if (spawnType == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK && nodes.isEmpty()) {
             throw new IllegalArgumentException("Air-defense networks require networkNodes.");

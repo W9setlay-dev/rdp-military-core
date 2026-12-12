@@ -195,7 +195,25 @@ public class RcSiteConfigTest {
         assertTrue(config.sites.containsKey("militar"));
         assertTrue(config.sites.containsKey("Outpost"));
         assertTrue(config.sites.get("RDP_Snow_Airbase").optionalTemplate);
-        assertEquals(3, config.disabledNavalMappings.size());
+        assertEquals("rdp:rduc", config.sites.get("militar").faction);
+        assertEquals("rdp:rduc", config.sites.get("Outpost").faction);
+        assertEquals("rdp:chaos_insurgency", config.sites.get("factory").faction);
+        assertEquals("rdp:chaos_insurgency", config.sites.get("HostileOutpost").faction);
+        assertEquals("rdp:local_military_group", config.sites.get("puesto").faction);
+        assertEquals("rdp:civilian_settlements", config.sites.get("rdp_campaign_farmstead").faction);
+        assertEquals("rduc_forward_defense", config.sites.get("militar").defense.network);
+        assertEquals("rduc_forward_defense", config.sites.get("Outpost").defense.network);
+        assertEquals("rduc_air_defense", config.sites.get("basemilitar").defense.network);
+        assertEquals(256, config.sites.get("basemilitar").defense.territoryRadius);
+        assertEquals("chaos_forward_defense", config.sites.get("factory").defense.network);
+        assertEquals("chaos_forward_defense", config.sites.get("HostileOutpost").defense.network);
+        assertEquals("HostileOutpost", config.sites.get("rduc_strategic_silo_bunker").nuclear.targetTemplate);
+        assertEquals("HostileOutpost", config.sites.get("nuclearsilo").nuclear.targetTemplate);
+        assertTrue(config.sites.get("oil").nativeHbmOil);
+        assertEquals(1, config.sites.get("puesto").slots.size());
+        assertEquals(2, config.sites.get("oil").slots.size());
+        assertEquals(16, config.sites.size());
+        assertEquals(0, config.disabledNavalMappings.size());
     }
 
     @Test
@@ -439,50 +457,80 @@ public class RcSiteConfigTest {
         assertTrue(config.errors.toString(), config.errors.isEmpty());
         RcSiteConfig.Site site = config.sites.get("basemilitar");
         assertNotNull(site);
-        assertEquals(18, site.slots.size());
+        assertEquals(27, site.slots.size());
         assertEquals(RcSiteConfig.Autonomy.LOCAL, site.autonomy);
         assertEquals(1, site.strikes.size());
         assertEquals("WARTECH_ISKANDER", site.strikes.get("iskander").provider);
         assertEquals(1, site.strikes.get("iskander").initialStock);
-        assertEquals("rduc_airfield_guard", site.slots.get(0).id);
-        assertEquals("techguns:armysoldier", site.slots.get(0).type);
-        assertEquals("GRAD", site.slots.get(1).type);
-        assertEquals(4, site.slots.get(1).ammunition);
-        assertEquals("SMERCH", site.slots.get(2).type);
-        assertEquals("URAGAN", site.slots.get(3).type);
-        assertEquals("RADAR_9S18", site.slots.get(4).type);
-        assertEquals("BUK_M3", site.slots.get(5).type);
-        assertEquals("OSA", site.slots.get(6).type);
-        assertEquals(McHeliGround.Duty.PARKED, site.slots.get(7).duty);
-        assertEquals("m1a2_1", site.slots.get(7).texture);
-        assertEquals(McHeliGround.Duty.TURRET, site.slots.get(8).duty);
-        assertEquals(0, site.slots.get(8).gunnerSeat);
-        assertEquals(McHeliGround.Duty.FRONTLINE, site.slots.get(9).duty);
-        assertEquals(new BlockPos(11, 1, 36), site.slots.get(9).frontline);
-        assertTrue(site.offsets().contains(site.slots.get(9).frontline));
-        RcSiteConfig.Slot patrol = site.slots.get(10);
+        RcSiteConfig.Slot guard = site.slots.stream().filter(slot -> "rduc_airfield_guard".equals(slot.id)).findFirst().orElse(null);
+        RcSiteConfig.Slot grad = site.slots.stream().filter(slot -> "rpuc_grad".equals(slot.id)).findFirst().orElse(null);
+        RcSiteConfig.Slot smerch = site.slots.stream().filter(slot -> "rpuc_smerch".equals(slot.id)).findFirst().orElse(null);
+        RcSiteConfig.Slot uragan = site.slots.stream().filter(slot -> "rpuc_uragan".equals(slot.id)).findFirst().orElse(null);
+        RcSiteConfig.Slot parked = site.slots.stream().filter(slot -> "rduc_motor_pool".equals(slot.id)).findFirst().orElse(null);
+        RcSiteConfig.Slot turret = site.slots.stream().filter(slot -> "rduc_runway_watch".equals(slot.id)).findFirst().orElse(null);
+        RcSiteConfig.Slot frontline = site.slots.stream().filter(slot -> "rduc_ground_response".equals(slot.id)).findFirst().orElse(null);
+        RcSiteConfig.Slot patrol = site.slots.stream().filter(slot -> "rduc_air_response".equals(slot.id)).findFirst().orElse(null);
+        RcSiteConfig.Slot fpv = site.slots.stream().filter(slot -> "rduc_frontline_fpv".equals(slot.id)).findFirst().orElse(null);
+        assertNotNull(guard);
+        assertNotNull(grad);
+        assertNotNull(smerch);
+        assertNotNull(uragan);
+        assertNotNull(parked);
+        assertNotNull(turret);
+        assertNotNull(frontline);
+        assertNotNull(patrol);
+        assertNotNull(fpv);
+        assertEquals("techguns:armysoldier", guard.type);
+        assertEquals("GRAD", grad.type);
+        assertEquals(4, grad.ammunition);
+        assertEquals("SMERCH", smerch.type);
+        assertEquals("URAGAN", uragan.type);
+        assertEquals(McHeliGround.Duty.PARKED, parked.duty);
+        assertEquals("m1a2_1", parked.texture);
+        assertEquals(McHeliGround.Duty.TURRET, turret.duty);
+        assertEquals(0, turret.gunnerSeat);
+        assertEquals(McHeliGround.Duty.FRONTLINE, frontline.duty);
+        assertEquals(new BlockPos(11, 1, 36), frontline.frontline);
+        assertTrue(site.offsets().contains(frontline.frontline));
         assertEquals(McHeliGround.Duty.AIR_PATROL, patrol.duty);
         assertEquals("mcheli:ah-1z", patrol.type);
         assertEquals(1, patrol.gunnerSeat);
         assertEquals(new BlockPos(11, 15, 70), patrol.frontline);
         assertTrue(site.offsets().contains(patrol.frontline));
-        RcSiteConfig.Slot fpv = site.slots.get(11);
         assertEquals(McHeliGround.Duty.FPV, fpv.duty);
         assertEquals("mcheli:fpvof34", fpv.type);
         assertEquals(-1, fpv.gunnerSeat);
         assertEquals(1, fpv.ammunition);
         assertEquals(new BlockPos(16, 1, 56), fpv.offset);
         assertEquals(new BlockPos(16, 15, 70), fpv.frontline);
-        assertEquals("rduc_attack_apache", site.slots.get(12).id);
-        assertEquals("mcheli:ah-64", site.slots.get(12).type);
-        assertEquals("rduc_attack_mi28", site.slots.get(13).id);
-        assertEquals("rduc_attack_mi24", site.slots.get(14).id);
-        assertEquals("rduc_recon_drone", site.slots.get(15).id);
-        assertEquals("mcheli:mq-9", site.slots.get(15).type);
-        assertEquals("rduc_close_air_support", site.slots.get(16).id);
-        assertEquals("mcheli:a-10", site.slots.get(16).type);
-        assertEquals("rduc_air_superiority", site.slots.get(17).id);
-        assertEquals("mcheli:f-35b", site.slots.get(17).type);
+        assertTrue(site.slots.stream().anyMatch(slot ->
+                "rduc_attack_apache".equals(slot.id) && "mcheli:ah-64".equals(slot.type)));
+        assertTrue(site.slots.stream().anyMatch(slot -> "rduc_attack_mi28".equals(slot.id)));
+        assertTrue(site.slots.stream().anyMatch(slot -> "rduc_attack_mi24".equals(slot.id)));
+        assertTrue(site.slots.stream().anyMatch(slot ->
+                "rduc_recon_drone".equals(slot.id) && "mcheli:mq-9".equals(slot.type)));
+        assertTrue(site.slots.stream().anyMatch(slot ->
+                "rduc_close_air_support".equals(slot.id) && "mcheli:a-10".equals(slot.type)));
+        assertTrue(site.slots.stream().anyMatch(slot ->
+                "rduc_air_superiority".equals(slot.id) && "mcheli:f-35b".equals(slot.type)));
+        assertTrue(site.slots.stream().anyMatch(slot ->
+                "rduc_grad_launcher_crew".equals(slot.id)
+                        && "wartecmod:garrison_npc".equals(slot.type)
+                        && "ROCKET_TROOPER".equals(slot.garrisonRole)));
+        assertTrue(site.slots.stream().anyMatch(slot ->
+                "rduc_launch_control".equals(slot.id)
+                        && "SIGNALMAN".equals(slot.garrisonRole)));
+        assertTrue(site.slots.stream().filter(slot ->
+                "frontline_rifleman".equals(slot.role)).count() == 3);
+        assertTrue(site.squads.stream().anyMatch(squad ->
+                "rduc_missile_launcher_crew".equals(squad.id)
+                        && squad.members.size() == 4));
+        assertTrue(site.squads.stream().anyMatch(squad ->
+                "rduc_frontline_riflemen".equals(squad.id)
+                        && squad.members.size() == 3));
+        assertTrue(site.squads.stream().anyMatch(squad ->
+                "rduc_basemilitar_troops".equals(squad.id)
+                        && squad.members.size() == 3));
         assertEquals(3, site.defense.pads.size());
         assertTrue(site.defense.pads.contains("rpuc_air_radar"));
         assertTrue(site.defense.pads.contains("rpuc_air_buk"));
@@ -601,6 +649,35 @@ public class RcSiteConfigTest {
             assertEquals("guard", slot.role);
             assertNotNull(slot.routine);
         }
+    }
+
+    @Test
+    public void packagedFactionRostersKeepDistinctNativeNpcOwnership() throws Exception {
+        Path configPath = java.nio.file.Paths.get("config", "rdp-military-core", "v3", RcSiteConfig.FILE);
+        RcSiteConfig config = RcSiteConfig.load(configPath);
+
+        assertTrue(config.errors.toString(), config.errors.isEmpty());
+        RcSiteConfig.Site rduc = config.sites.get("militar");
+        RcSiteConfig.Site chaos = config.sites.get("factory");
+        RcSiteConfig.Site local = config.sites.get("puesto");
+        assertNotNull(rduc);
+        assertNotNull(chaos);
+        assertNotNull(local);
+        assertEquals("rdp:rduc", rduc.faction);
+        assertEquals("rdp:chaos_insurgency", chaos.faction);
+        assertEquals("rdp:local_military_group", local.faction);
+        assertTrue(rduc.slots.stream().anyMatch(slot ->
+                "techguns:armysoldier".equals(slot.type) && "guard".equals(slot.role)));
+        assertTrue(chaos.slots.stream().anyMatch(slot ->
+                "techguns:armysoldier".equals(slot.type) && "guard".equals(slot.role)));
+        assertTrue(local.slots.stream().anyMatch(slot ->
+                "techguns:armysoldier".equals(slot.type) && "guard".equals(slot.role)));
+        RcSiteConfig.Site relay = config.sites.get("rdp_campaign_rduc_relay");
+        assertNotNull(relay);
+        assertEquals("rdp:rduc", relay.faction);
+        assertTrue(relay.slots.stream().anyMatch(slot ->
+                "wartecmod:garrison_npc".equals(slot.type)
+                        && "RIFLEMAN".equals(slot.garrisonRole)));
     }
 
     @Test

@@ -535,8 +535,11 @@ public final class FactionTests {
             }
             if (runtime.data().eventLauncherReserved("entity/" + vehicle.getUniqueID())) return "The vehicle is already reserved.";
         } else if (step.ownedPad) {
-            BlockPos pad = HbmMissileDefense.findGenericPad(world, site);
-            if (pad == null || !HbmMissileDefense.genericPadReady(world.getTileEntity(pad))) return "The site needs a loaded, ready HBMCE pad.";
+            String variant = HbmMissileDefense.normalizeVariant(step.action.getVariant());
+            BlockPos pad = HbmMissileDefense.findPad(world, site, variant);
+            if (pad == null || !HbmMissileDefense.padReady(world.getTileEntity(pad), variant)) {
+                return "The site needs a loaded, ready HBMCE " + variant + " pad.";
+            }
         } else if (step.siteOrigin && runtime.registeredSites().eventReconOrigin(world, site) == null) {
             return "The site has no loaded native launch origin.";
         }

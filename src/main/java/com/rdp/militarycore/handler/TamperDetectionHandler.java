@@ -4,6 +4,7 @@ import com.rdp.militarycore.FactionCore;
 import com.rdp.militarycore.events.TamperDetonationEvent;
 import com.rdp.militarycore.player.FactionPlayerCapability;
 import com.rdp.militarycore.player.IFactionData;
+import com.rdp.militarycore.util.Vec3dCompat;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.DamageSource;
@@ -80,14 +81,17 @@ public final class TamperDetectionHandler {
         float radius = MIN_RADIUS + world.rand.nextInt(MAX_RADIUS - MIN_RADIUS + 1);
         float damage = MIN_DAMAGE + world.rand.nextInt(MAX_DAMAGE - MIN_DAMAGE + 1);
         DamageSource source = new DamageSource("rdp_tamper").setExplosion();
-        AxisAlignedBB bounds = new AxisAlignedBB(position.x - radius, position.y - radius,
-                position.z - radius, position.x + radius, position.y + radius,
-                position.z + radius);
+        double px = Vec3dCompat.x(position);
+        double py = Vec3dCompat.y(position);
+        double pz = Vec3dCompat.z(position);
+        AxisAlignedBB bounds = new AxisAlignedBB(px - radius, py - radius,
+                pz - radius, px + radius, py + radius,
+                pz + radius);
         List<Entity> affected = new ArrayList<Entity>(
                 world.getEntitiesWithinAABB(Entity.class, bounds));
         double radiusSquared = radius * radius;
         for (Entity entity : affected) {
-            if (!entity.isDead && entity.getDistanceSq(position.x, position.y, position.z)
+            if (!entity.isDead && entity.getDistanceSq(px, py, pz)
                     <= radiusSquared) {
                 entity.attackEntityFrom(source, damage);
             }

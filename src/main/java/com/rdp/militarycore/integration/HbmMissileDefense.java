@@ -21,7 +21,9 @@ import org.apache.logging.log4j.Logger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -34,18 +36,90 @@ public final class HbmMissileDefense {
     public static final String BALLISTIC = "com.hbm.entity.missile.EntityMissileBaseNT";
     public static final String SHA256 = "43b0a3f71e58cca548d3ff1aa01faf45ad2eaa5477adfcaa9d161300b589266d";
     private static final ResourceLocation ROUND = new ResourceLocation("hbm", "missile_anti_ballistic");
-    private static final ResourceLocation GENERIC_ROUND = new ResourceLocation("hbm", "missile_generic");
-    private static final String GENERIC_MISSILE = "com.hbm.entity.missile.EntityMissileTier1$EntityMissileGeneric";
     private static final String ENGAGEMENT = "RdpHbmDefense";
     private static final String RESERVATION = "RdpHbmDefenseReservation";
     private static final String ORIGIN = "RdpHbmMissileOrigin";
     private static final String LETHAL_INTERCEPT = "RdpHbmLethalIntercept";
     private static final String ENGAGEMENT_REPORTED = "RdpHbmEngagementReported";
     private static final String RADAR = "com.hbm.tileentity.machine.TileEntityMachineRadarNT";
+    private static final Map<String, MissileType> MISSILE_TYPES = new HashMap<>();
     private static final ThreadLocal<Entity> EXPLODING = new ThreadLocal<>();
     private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-hbm-defense");
 
+    static {
+        putMissile("GENERIC", "hbm:missile_generic", "com.hbm.entity.missile.EntityMissileTier1$EntityMissileGeneric");
+        putMissile("STRONG", "hbm:missile_strong", "com.hbm.entity.missile.EntityMissileTier2$EntityMissileStrong");
+        putMissile("BURST", "hbm:missile_burst", "com.hbm.entity.missile.EntityMissileTier3$EntityMissileBurst");
+        putMissile("INCENDIARY", "hbm:missile_incendiary", "com.hbm.entity.missile.EntityMissileTier1$EntityMissileIncendiary");
+        putMissile("INCENDIARY_STRONG", "hbm:missile_incendiary_strong", "com.hbm.entity.missile.EntityMissileTier2$EntityMissileIncendiaryStrong");
+        putMissile("INFERNO", "hbm:missile_inferno", "com.hbm.entity.missile.EntityMissileTier3$EntityMissileInferno");
+        putMissile("CLUSTER", "hbm:missile_cluster", "com.hbm.entity.missile.EntityMissileTier1$EntityMissileCluster");
+        putMissile("CLUSTER_STRONG", "hbm:missile_cluster_strong", "com.hbm.entity.missile.EntityMissileTier2$EntityMissileClusterStrong");
+        putMissile("RAIN", "hbm:missile_rain", "com.hbm.entity.missile.EntityMissileTier3$EntityMissileRain");
+        putMissile("BUSTER", "hbm:missile_buster", "com.hbm.entity.missile.EntityMissileTier1$EntityMissileBunkerBuster");
+        putMissile("BUSTER_STRONG", "hbm:missile_buster_strong", "com.hbm.entity.missile.EntityMissileTier2$EntityMissileBusterStrong");
+        putMissile("DRILL", "hbm:missile_drill", "com.hbm.entity.missile.EntityMissileTier3$EntityMissileDrill");
+        putMissile("N2", "hbm:missile_n2", "com.hbm.entity.missile.EntityMissileTier4$EntityMissileN2");
+        putMissile("NUCLEAR", "hbm:missile_nuclear", "com.hbm.entity.missile.EntityMissileTier4$EntityMissileNuclear");
+        putMissile("MIRV", "hbm:missile_nuclear_cluster", "com.hbm.entity.missile.EntityMissileTier4$EntityMissileMirv");
+        putMissile("NUCLEAR_CLUSTER", "hbm:missile_nuclear_cluster", "com.hbm.entity.missile.EntityMissileTier4$EntityMissileMirv");
+        putMissile("VOLCANO", "hbm:missile_volcano", "com.hbm.entity.missile.EntityMissileTier4$EntityMissileVolcano");
+        putMissile("DOOMSDAY", "hbm:missile_doomsday", "com.hbm.entity.missile.EntityMissileTier4$EntityMissileDoomsday");
+        putMissile("DOOMSDAY_RUSTED", "hbm:missile_doomsday_rusted", "com.hbm.entity.missile.EntityMissileTier4$EntityMissileDoomsdayRusted");
+        putMissile("TAINT", "hbm:missile_taint", "com.hbm.entity.missile.EntityMissileTier0$EntityMissileTaint");
+        putMissile("MICRO", "hbm:missile_micro", "com.hbm.entity.missile.EntityMissileTier0$EntityMissileMicro");
+        putMissile("BHOLE", "hbm:missile_bhole", "com.hbm.entity.missile.EntityMissileTier0$EntityMissileBHole");
+        putMissile("SCHRABIDIUM", "hbm:missile_schrabidium", "com.hbm.entity.missile.EntityMissileTier0$EntityMissileSchrabidium");
+        putMissile("EMP", "hbm:missile_emp", "com.hbm.entity.missile.EntityMissileTier0$EntityMissileEMP");
+        putMissile("EMP_STRONG", "hbm:missile_emp_strong", "com.hbm.entity.missile.EntityMissileTier2$EntityMissileEMPStrong");
+        putMissile("DECOY", "hbm:missile_decoy", "com.hbm.entity.missile.EntityMissileTier1$EntityMissileDecoy");
+        putMissile("SHUTTLE", "hbm:missile_shuttle", "com.hbm.entity.missile.EntityMissileShuttle");
+        putMissile("STEALTH", "hbm:missile_stealth", "com.hbm.entity.missile.EntityMissileStealth");
+    }
+
     private HbmMissileDefense() {
+    }
+
+    private static void putMissile(String variant, String itemName, String className) {
+        MISSILE_TYPES.put(variant, new MissileType(new ResourceLocation(itemName), className));
+    }
+
+    public static String normalizeVariant(String variant) {
+        return variant == null || variant.trim().isEmpty() ? "GENERIC" : variant.trim().toUpperCase();
+    }
+
+    public static boolean supportsVariant(String variant) {
+        return MISSILE_TYPES.containsKey(normalizeVariant(variant));
+    }
+
+    public static boolean supportsImpactVariant(String variant) {
+        switch (normalizeVariant(variant)) {
+            case "GENERIC":
+            case "STRONG":
+            case "BURST":
+            case "INCENDIARY":
+            case "INCENDIARY_STRONG":
+            case "INFERNO":
+            case "CLUSTER":
+            case "CLUSTER_STRONG":
+            case "RAIN":
+            case "BUSTER":
+            case "BUSTER_STRONG":
+            case "DRILL":
+            case "TAINT":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    public static String missileClassName(String variant) {
+        MissileType type = MISSILE_TYPES.get(normalizeVariant(variant));
+        return type == null ? null : type.className;
+    }
+
+    public static boolean isNativeBallistic(Entity missile) {
+        return isBallistic(missile);
     }
 
     public static boolean verified() {
@@ -360,9 +434,14 @@ public final class HbmMissileDefense {
     }
 
     public static boolean genericPadReady(TileEntity pad) {
+        return padReady(pad, "GENERIC");
+    }
+
+    public static boolean padReady(TileEntity pad, String variant) {
         if (pad == null || pad.isInvalid() || !verified() || !Archive.PAD.isInstance(pad)) return false;
         try {
-            return GENERIC_ROUND.equals(loadedRound(pad).getItem().getRegistryName())
+            MissileType type = MISSILE_TYPES.get(normalizeVariant(variant));
+            return type != null && type.itemName.equals(loadedRound(pad).getItem().getRegistryName())
                     && Boolean.TRUE.equals(Archive.PAD.getMethod("canLaunch").invoke(pad));
         } catch (ReflectiveOperationException unavailable) {
             return false;
@@ -370,18 +449,29 @@ public final class HbmMissileDefense {
     }
 
     public static BlockPos findGenericPad(WorldServer world, SimulationData.Site site) {
+        return findPad(world, site, "GENERIC");
+    }
+
+    public static BlockPos findPad(WorldServer world, SimulationData.Site site, String variant) {
         if (!verified()) return null;
         return world.loadedTileEntityList.stream()
-                .filter(pad -> site.bounds.contains(pad.getPos()) && genericPadReady(pad))
+                .filter(pad -> site.bounds.contains(pad.getPos()) && padReady(pad, variant))
                 .map(TileEntity::getPos).sorted().findFirst().orElse(null);
     }
 
     public static boolean launchGeneric(TileEntity pad, BlockPos destination,
                                         java.util.function.Consumer<Entity> prepare) throws ReflectiveOperationException {
-        if (!genericPadReady(pad) || !(pad.getWorld() instanceof WorldServer)) return false;
+        return launch(pad, destination, "GENERIC", prepare);
+    }
+
+    public static boolean launch(TileEntity pad, BlockPos destination, String variant,
+                                 java.util.function.Consumer<Entity> prepare) throws ReflectiveOperationException {
+        if (!padReady(pad, variant) || !(pad.getWorld() instanceof WorldServer)) return false;
         Entity missile = (Entity) Archive.PAD.getMethod("instantiateMissile", int.class, int.class)
                 .invoke(pad, destination.getX(), destination.getZ());
-        if (missile == null || !GENERIC_MISSILE.equals(missile.getClass().getName())) return false;
+        String expectedClass = missileClassName(variant);
+        if (missile == null || expectedClass == null
+                || !expectedClass.equals(missile.getClass().getName()) || !isNativeBallistic(missile)) return false;
         int before = loadedRound(pad).getCount();
         prepare.accept(missile);
         Archive.PAD.getMethod("finalizeLaunch", Entity.class).invoke(pad, missile);
@@ -415,6 +505,16 @@ public final class HbmMissileDefense {
             return (Entity) missile.getClass().getField("tracking").get(missile);
         } catch (ReflectiveOperationException unavailable) {
             return null;
+        }
+    }
+
+    private static final class MissileType {
+        final ResourceLocation itemName;
+        final String className;
+
+        MissileType(ResourceLocation itemName, String className) {
+            this.itemName = itemName;
+            this.className = className;
         }
     }
 

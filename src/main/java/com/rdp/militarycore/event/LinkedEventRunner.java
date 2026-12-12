@@ -585,18 +585,24 @@ final class LinkedEventRunner {
         }
         boolean hbm = action.getSpawnType() == EventSpawnType.HBM_MISSILE;
         boolean mlrs = action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT;
+        boolean wartechCruise = action.getSpawnType() == EventSpawnType.WARTECH_CRUISE_MISSILE;
+        if (wartechCruise && !("KH555".equals(action.getVariant())
+                || "KALIBR".equals(action.getVariant()) || "TOMAHAWK".equals(action.getVariant()))) {
+            advance(runtime, world, event, template, step, false, "unscoped_wartech_cruise_variant", now);
+            return;
+        }
         if (step.entityCount() > 16
                 || !(hbm ? HbmMissileDefense.verified() : WarTechProvider.verified())) {
             advance(runtime, world, event, template, step, false, "native_capability_unavailable", now);
             return;
         }
-        if (step.outcome() == EventTemplate.Outcome.IMPACT && !(mlrs
-                || hbm && "GENERIC".equals(action.getVariant()))) {
+        if (step.outcome() == EventTemplate.Outcome.IMPACT && !(mlrs || wartechCruise
+                || hbm && HbmMissileDefense.supportsImpactVariant(action.getVariant()))) {
             advance(runtime, world, event, template, step, false, "unscoped_native_payload", now);
             return;
         }
         if ((event.player != null || event.originSite != null) && step.outcome() == EventTemplate.Outcome.IMPACT
-                && !step.ownedHbmPad && !mlrs) {
+                && !step.ownedHbmPad && !mlrs && !wartechCruise) {
             advance(runtime, world, event, template, step, false, "owned_launch_reservation_unavailable", now);
             return;
         }
@@ -620,7 +626,8 @@ final class LinkedEventRunner {
                 advance(runtime, world, event, template, step, false, "site_unavailable", now);
                 return;
             }
-            BlockPos position = step.ownedHbmPad ? HbmMissileDefense.findGenericPad(world, home)
+            BlockPos position = step.ownedHbmPad
+                    ? HbmMissileDefense.findPad(world, home, action.getVariant())
                     : runtime.registeredSites().eventReconOrigin(world, home);
             if (position == null) {
                 advance(runtime, world, event, template, step, false, "native_origin_unavailable", now);
@@ -650,7 +657,8 @@ final class LinkedEventRunner {
             advance(runtime, world, event, template, step, false, "site_stock_unavailable", now);
             return;
         }
-        if (step.ownedHbmPad && !HbmMissileDefense.genericPadReady(world.getTileEntity(new BlockPos(origin)))) {
+        if (step.ownedHbmPad
+                && !HbmMissileDefense.padReady(world.getTileEntity(new BlockPos(origin)), action.getVariant())) {
             advance(runtime, world, event, template, step, false, "native_pad_unavailable", now);
             return;
         }
@@ -685,7 +693,8 @@ final class LinkedEventRunner {
                     || !stillAuthorized(runtime, world, fenced) || !hasRequiredPhase(runtime.data(), step)
                     || !runtime.war().allowsAirspace(fenced.source, step.airspace)
                     || !loaded(world, new BlockPos(launch)) || !loaded(world, destination)
-                    || step.ownedHbmPad && !HbmMissileDefense.genericPadReady(world.getTileEntity(new BlockPos(launch)))
+                    || step.ownedHbmPad
+                        && !HbmMissileDefense.padReady(world.getTileEntity(new BlockPos(launch)), action.getVariant())
                     || step.outcome() == EventTemplate.Outcome.IMPACT && (protectedImpact(runtime, world, fenced, destination)
                         || template.trigger == EventTemplate.Trigger.WAR_FRONT
                             && !com.rdp.militarycore.integration.StructureCombat
@@ -833,8 +842,8 @@ final class LinkedEventRunner {
         };
         try {
             if (step.ownedHbmPad) {
-                if (!HbmMissileDefense.launchGeneric(world.getTileEntity(new BlockPos(origin)),
-                        new BlockPos(target.getPosition()), prepare)) {
+                if (!HbmMissileDefense.launch(world.getTileEntity(new BlockPos(origin)),
+                        new BlockPos(target.getPosition()), step.action.getVariant(), prepare)) {
                     throw new EventSpawnException("Native pad launch or ammunition use was not verified");
                 }
             } else {

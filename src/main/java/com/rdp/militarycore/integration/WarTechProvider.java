@@ -249,4 +249,11 @@ public final class WarTechProvider {
         Class<?> loader = Class.forName("com.wartec.wartecmod.port.integration.MissileChunkLoader");
         return (Boolean) loader.getMethod("hasCapacity", World.class).invoke(null, world);
     }
+
+    public static boolean spawnFlight(Entity entity) throws ReflectiveOperationException {
+        if (!verified() || entity == null || entity.world == null || entity.world.isRemote
+                || !hasFlightCapacity(entity.world)) return false;
+        Class<?> loader = Class.forName("com.wartec.wartecmod.port.integration.MissileChunkLoader");
+        return (Boolean) loader.getMethod("spawnFlight", Entity.class).invoke(null, entity);
+    }
 }

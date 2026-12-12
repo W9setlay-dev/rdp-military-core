@@ -4,6 +4,7 @@ import com.norwood.mcheli.aircraft.MCH_EntityAircraft;
 import com.norwood.mcheli.weapon.MCH_WeaponInfo;
 import com.norwood.mcheli.weapon.MCH_WeaponSet;
 import net.minecraft.entity.Entity;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -59,17 +60,23 @@ public final class McHeliVehicleObservation {
                 output.add("Equipment set=" + index + " UNKNOWN native state unavailable");
                 continue;
             }
-            String status = "Equipment set=" + index + " name=" + weapon.getName()
-                    + " magazine=" + weapon.getAmmo() + "/" + weapon.getMagSize()
-                    + " reserve=" + weapon.getRestAllAmmoNum() + " maxAmmo=" + weapon.getMaxAmmo()
-                    + " cooldown=" + weapon.cooldown + " reloadCooldown=" + weapon.reloadCooldown;
-            if (McHeliVehicleProvider.canObserveInterceptionFlags()) {
-                MCH_WeaponInfo info = weapon.getInfo();
-                if (info != null) status += " canLockMissile=" + info.canLockMissile
-                        + " canBeIntercepted=" + info.canBeIntercepted;
-            }
+            String status = getStatus(index, weapon);
             output.add(status);
         }
         return output;
+    }
+
+    @NotNull
+    private static String getStatus(int index, MCH_WeaponSet weapon) {
+        String status = "Equipment set=" + index + " name=" + weapon.getName()
+                + " magazine=" + weapon.getAmmo() + "/" + weapon.getMagSize()
+                + " reserve=" + weapon.getRestAllAmmoNum() + " maxAmmo=" + weapon.getMaxAmmo()
+                + " cooldown=" + weapon.cooldown + " reloadCooldown=" + weapon.reloadCooldown;
+        if (McHeliVehicleProvider.canObserveInterceptionFlags()) {
+            MCH_WeaponInfo info = weapon.getInfo();
+            if (info != null) status += " canLockMissile=" + info.canLockMissile
+                    + " canBeIntercepted=" + info.canBeIntercepted;
+        }
+        return status;
     }
 }

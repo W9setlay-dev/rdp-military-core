@@ -176,6 +176,75 @@ bytecode are in wartech-ground-* and wartech-legacy-air-platforms.txt. This
 route is not yet managed by the modern-site hook. The native CAP fixture has a
 fixtureResume mode for a second real process run, not yet exercised.
 
+## HBM native ballistic strike architecture 2026-12-11
+
+Scope: `spawnHbmMissile`, linked HBM pad dispatch, HBM variant validation,
+native pad ammo readiness, and direct native ballistic entity lifecycle.
+
+Branch: `codex/rdp-military-core-release`
+Worktree before: 15 existing dirty files/config/sources; HBM target files had
+pre-existing edits. Existing unrelated changes were preserved.
+Source provider: exact NTM-CE 2.6.1.0 JAR SHA-256
+`43B0A3F71E58CCA548D3FF1AA01FAF45AD2EAA5477ADFCAA9D161300B589266D`.
+Packaged JAR SHA-256:
+`FD1873DF4A19623F91CEFD5E5BE4460BCBE4F5F906EA65C14BE3856EE37B4AA2`.
+
+Verified:
+- Java 8 fullPack `test build` passed 281 tests, 0 failures, 0 errors,
+  1 skipped.
+- `git diff --check` passed.
+- HBM variant registry covers standard Tier 0 through Tier 4 launchables,
+  MIRV/Nuclear Cluster, and HBM shuttle/stealth entity routes.
+- Linked launches now pass the selected launch origin and selected variant
+  through pad readiness and native `instantiateMissile/finalizeLaunch`.
+- Direct HBM events now require the pinned provider, a native
+  `EntityMissileBaseNT` instance, loaded origin/target chunks, and clear
+  launch bounds. Constructors are target-aware when available.
+- HBM direct launches no longer silently use the event's unoverridden origin
+  when the linked runner supplies a pad/site origin.
+
+Files changed: HBM defense/provider mapping, event scheduler validation,
+linked event runner, Minecraft event spawner, faction test preflight,
+scheduler test, and DESIGN.md.
+
+Runtime evidence: Static JAR bytecode plus source/build/test evidence only.
+No Minecraft process, live startup, disposable-world missile impact,
+dedicated-server launch, save/reload reconciliation, or active-Lab
+promotion was performed. Native flight/impact/stock-debit behavior remains
+NOT_RUN/BLOCKED pending disposable runtime acceptance.
+
+Rollback: Restore the named source files from git or session backups if
+needed. No active Lab JAR, config, or world save was changed.
+
+## Important faction structures defense-role regression - 2026-12-12
+
+Branch `codex/rdp-military-core-release`; worktree was broadly dirty before
+this task. The existing unrelated source/config/documentation edits were
+preserved. No JAR, active Lab config, JAR, or world save was replaced.
+
+Selected structures and distinct verified roles:
+- RDUC `militar`: linked forward base, RDUC radar/OSA defense, ground troops.
+- RDUC `Outpost`: linked forward base with radar/OSA defense.
+- RDUC `basemilitar`: local airfield defense, finite missile/air assets,
+  ground, frontline, and fixed-wing slots.
+- RDUC `rduc_strategic_silo_bunker` and `nuclearsilo`: HBM nuclear silo roles
+  with finite launch targeting against `HostileOutpost`.
+- Chaos `factory` and `HostileOutpost`: linked Chaos industrial/factory defense.
+- Local Military `puesto`: exact local guard roster.
+- RDUC `oil`: HBM oil extraction plus guard and parked vehicle assets.
+
+Added regression assertions to `RcSiteConfigTest` for each selected role,
+including faction ownership, defense networks/radius, nuclear target,
+native HBM oil, and exact native slot counts. Java 8/Gradle 4.10.3 focused
+`RcSiteConfigTest` passed 43 tests with 0 failures/errors and 1 skipped
+against the exact active-Lab RC site configuration. The pinned Java 8 rerun
+was required because Java 25 prevented Gradle 4.10.3 Windows environment setup.
+`git diff --check` passed.
+
+No Minecraft process was started and no disposable world, live world, server,
+or native targeting/fire behavior was exercised. The source/config gate is
+PASS; live defense startup and in-world action remain NOT_RUN.
+
 Air-defense verification 2026-12-10: Java8/Forge2847 server-cap-5 observes native CAP AA release, finite debit, target reservation and crew-loss acquisition/guidance HOLD. Production hash CD4EE70BE4E5F9043C9EE7183FE4616FF020F4EEAFFEF32DB120C6511ECF0B99. CoreOnly rerun passes 93 tests, no skips. FullPack with active Lab config fails 1/272 tests (no skips): invalid LINKED rows vijilancia/escola. Resume fixture mapping failure corrected and reobfuscated; actual restart result remains separate. See docs/V3_RUNTIME_AUDIT.md verification section. No active Lab promotion performed.
 Native CAP restart server-cap-7 PASSED: stable aircraft/sortie, one registry entry on repeat reconciliation, spent=1/ammo=5, removed target denied; full receipt .gradle/layered-air-defense/server-cap-7-resume.log. Overall acceptance still incomplete.
 
@@ -309,3 +378,28 @@ in each catalog and confirmed this event is enabled with the expected squad
 and passenger minimum. `git diff --check` passed in both repositories. No
 Minecraft process was running; no JAR was built or installed, no world was
 opened or modified, and startup/in-game transport behavior remains NOT RUN.
+
+## Recurrent Complex Volts placement bridge fix - 2026-12-12
+
+The active Lab reported `Structure placement disabled: committed placement
+receipt API unavailable`, while RC mappings were loaded. The installed
+RDP Chunk Rewriter JAR lacked `committedPlacements(World,int,int)`, although
+Military's placement bridge requires it.
+
+Added the bounded `committedPlacements` replay API to RDP Chunk Rewriter and
+added an RC/Volts fallback status in Military's placement bridge. Rebuilt and
+installed both JARs in the RDP-V3-Lab without changing config or world saves.
+
+JAR SHA-256 values:
+- Rewriter `F32DE1FAC6B4A383CFDCD0B46C21B6800B2AF203C281E018EA9C081EB1D8F13D`
+- Military Core `50171F401F930023DF5231D7776209174574DBFE4D894A76383C0A0E3DFF072B`
+- Previous Rewriter/Military JARs were backed up in the session files folder.
+
+Military Java 8 fullPack `test build` passed.
+Rewriter JDK 25/Gradle 9.6 `test build` passed and verified Java 8 runtime
+bytecode. `git diff --check` passed for both source trees.
+
+No Minecraft process was running and no startup, world placement, save/reload,
+or dedicated-server verification was performed. The bridge is source/build
+verified but runtime acceptance remains NOT_RUN. Previous Lab JARs are
+available for rollback.

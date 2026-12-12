@@ -1,5 +1,6 @@
 package com.rdp.militarycore.projectile;
 
+import com.rdp.militarycore.util.Vec3dCompat;
 import com.rdp.militarycore.integration.TechgunsAirCombat;
 import com.rdp.militarycore.faction.FactionIds;
 import net.minecraft.entity.Entity;
@@ -60,9 +61,9 @@ public final class CoreGuidedProjectile extends EntityThrowable {
         Vec3d displacement = targetPoint.subtract(posX, posY, posZ);
         Vec3d initialMotion = ProjectileGuidancePolicy.steer(new Vec3d(0.0D, 0.0D, 0.0D),
                 displacement, ProjectileGuidancePolicy.PROJECTILE_SPEED, 1.0D);
-        motionX = initialMotion.x;
-        motionY = initialMotion.y;
-        motionZ = initialMotion.z;
+        motionX = Vec3dCompat.x(initialMotion);
+        motionY = Vec3dCompat.y(initialMotion);
+        motionZ = Vec3dCompat.z(initialMotion);
     }
 
     @Override
@@ -87,9 +88,9 @@ public final class CoreGuidedProjectile extends EntityThrowable {
                 new Vec3d(motionX, motionY, motionZ), displacement,
                 ProjectileGuidancePolicy.PROJECTILE_SPEED,
                 ProjectileGuidancePolicy.STEERING_FACTOR);
-        motionX = guidedMotion.x;
-        motionY = guidedMotion.y;
-        motionZ = guidedMotion.z;
+        motionX = Vec3dCompat.x(guidedMotion);
+        motionY = Vec3dCompat.y(guidedMotion);
+        motionZ = Vec3dCompat.z(guidedMotion);
         super.onUpdate();
     }
 

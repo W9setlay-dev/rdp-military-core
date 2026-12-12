@@ -75,6 +75,8 @@ public class JsonEventSchedulerTest {
         assertTrue(ids.contains("rdp-rduc-local-military-aid"));
         assertTrue(ids.contains("rdp-chaos-rduc-interdiction"));
         assertTrue(ids.contains("rdp-rduc-evacuation-relocation"));
+        assertTrue(ids.contains("wartech-kh555-faction-recon"));
+        assertTrue(ids.contains("wartech-kh555-linked-recon"));
         assertEquals(ids, scheduler.getDefinitionIds());
         ScheduledEventDefinition network = scheduler.getDefinition("late-game-air-defense-network");
         assertEquals(3, network.getNetworkNodes().size());
@@ -155,6 +157,11 @@ public class JsonEventSchedulerTest {
                 scheduler.getDefinition("wartech-iskander-faction-recon").getSpawnType());
         assertEquals("ISKANDER",
                 scheduler.getDefinition("wartech-iskander-faction-recon").getVariant());
+        assertEquals(EventSpawnType.WARTECH_CRUISE_MISSILE,
+                scheduler.getDefinition("wartech-kh555-faction-recon").getSpawnType());
+        assertEquals("KH555",
+                scheduler.getDefinition("wartech-kh555-faction-recon").getVariant());
+        assertFalse(scheduler.getDefinition("wartech-kh555-faction-recon").isEnabled());
         assertEquals("rdp:chaos_insurgency",
                 scheduler.getDefinition("wartech-chaos-geran2-recon").getFactionId());
         assertEquals("GERAN2",
@@ -370,6 +377,44 @@ public class JsonEventSchedulerTest {
 
         assertTrue(JsonEventScheduler.hasCapacityFor(fullWorld,
                 definition("one-shot", 0, "rdp:one", 0)));
+    }
+
+    @Test
+    public void hbmVariantsLoadAndRejectUnknownVariants() throws IOException {
+        File directory = temporaryFolder.newFolder("hbm-strikes");
+        write(directory, "nuclear.json",
+                validEvent("nuclear", "phase_test",
+                        ",\"variant\":\"NUCLEAR\""));
+        write(directory, "mirv.json",
+                validEvent("mirv", "phase_test",
+                        ",\"variant\":\"MIRV\""));
+
+        JsonEventScheduler scheduler = new JsonEventScheduler(directory);
+        assertEquals(Arrays.asList("mirv", "nuclear"), scheduler.load());
+        assertEquals("NUCLEAR", scheduler.getDefinition("nuclear").getVariant());
+        assertEquals("MIRV", scheduler.getDefinition("mirv").getVariant());
+
+        write(directory, "bad.json",
+                validEvent("bad", "phase_test",
+                        ",\"variant\":\"NOT_A_MISSILE\""));
+        try {
+            scheduler.load();
+            fail("Expected unknown HBM variant to be rejected");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("HBM_MISSILE variant"));
+        }
+    }
+
+    @Test
+    public void exactWorkspaceEventDirectoryLoadsWithoutEventOrTemplateErrors() throws IOException {
+        String property = System.getProperty("rdp.workspaceEventDir");
+        if (property == null || property.trim().isEmpty()) {
+            property = "D:\\Forge Modding\\RDP-V3\\runtime\\RDP-V3-Lab\\minecraft\\config\\rdp-military-core\\events";
+        }
+        JsonEventScheduler scheduler = new JsonEventScheduler(new File(property));
+        List<String> ids = scheduler.load();
+        assertEquals(ids, scheduler.getDefinitionIds());
+        assertTrue(ids.size() > 0);
     }
 
     @Test

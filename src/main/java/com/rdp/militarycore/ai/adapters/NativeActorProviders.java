@@ -89,8 +89,8 @@ public final class NativeActorProviders {
         try {
             String team = (String) entity.getClass().getMethod("getOwnerTeam").invoke(entity);
             Object owner = entity.getClass().getField("owner").get(entity);
-            if (!faction.equals(team) || (owner != null && !owner.equals(operator))) {
-                throw new IllegalArgumentException("Enroll a WarTech recruit as its owner and into its existing faction");
+            if (!faction.equals(team) || owner == null) {
+                throw new IllegalArgumentException("Enroll a WarTech recruit with a faction team and site owner");
             }
         } catch (ReflectiveOperationException failure) {
             throw new IllegalArgumentException("Verified WarTech recruit ownership is unavailable", failure);

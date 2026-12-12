@@ -100,7 +100,9 @@ Top-level required properties are `schemaVersion`, `id`, `enabled`, `triggerPhas
 `dimension`, `delayTicks`, `durationTicks`, `spawnType`, `spawnOrigin`, `faction`, and
 `target`. The optional `module` property is required only for `WARTECH_ARTILLERY` and
 must be `GREG` or `HENRY`. Optional `variant` values are `TOMAHAWK` or `KALIBR` for
-`WARTECH_CRUISE_MISSILE`, `MQ9` for `WARTECH_UAV`, and `GENERIC` for `HBM_MISSILE`.
+`WARTECH_CRUISE_MISSILE`, `MQ9` for `WARTECH_UAV`, and a registered HBMCE
+launchable variant such as `GENERIC`, `NUCLEAR`, `MIRV`, `DOOMSDAY`, or `EMP_STRONG`
+for `HBM_MISSILE`.
 Artillery duration must be 1–72000 ticks; all other spawn types are one-shot and use a
 zero duration. `delayTicks` is 0–72000. The target dimension is the event's
 `dimension`.
@@ -200,7 +202,7 @@ the grant. A later login retries persisted unlocks.
 | `WARTECH_CRUISE_MISSILE` | Spawn a WarTech Tomahawk or Kalibr entity, assign faction owner-team and selected target. |
 | `WARTECH_UAV` | Spawn the WarTech MQ-9 entity, assign faction owner-team and selected guidance target. |
 | `WARTECH_AIR_DEFENSE_NETWORK` | Spawn declared WarTech command/radar/air-defense nodes as a same-faction group. |
-| `HBM_MISSILE` | Spawn the HBM-CE generic missile at the configured origin and provide the selected target X/Z through its verified constructor. |
+| `HBM_MISSILE` | Resolve a pinned HBMCE launchable variant, require native ballistic entity construction and a loaded/clear origin and target, and launch through the native HBM pad when `ownedHbmPad` is set. |
 
 ## JSON event escalation
 

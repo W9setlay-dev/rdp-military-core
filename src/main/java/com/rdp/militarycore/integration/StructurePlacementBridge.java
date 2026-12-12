@@ -38,7 +38,16 @@ public final class StructurePlacementBridge {
             replay = found;
             health = "degraded: receipt API detected, awaiting runtime acceptance";
         } catch (ReflectiveOperationException | LinkageError failure) {
-            health = "disabled: committed placement receipt API unavailable";
+            try {
+                Class<?> rcData = Class.forName(
+                        "ivorius.reccomplex.world.gen.feature.WorldStructureGenerationData",
+                        false, StructurePlacementBridge.class.getClassLoader());
+                rcData.getMethod("get", World.class);
+                rcData.getMethod("structureEntriesIn", net.minecraft.util.math.ChunkPos.class);
+                health = "degraded: Recurrent Complex Volts journal detected; Rewriter replay API unavailable";
+            } catch (ReflectiveOperationException | LinkageError rcFailure) {
+                health = "disabled: committed placement and Recurrent Complex receipt APIs unavailable";
+            }
         }
         LOGGER.info("Structure placement bridge {}", health);
     }

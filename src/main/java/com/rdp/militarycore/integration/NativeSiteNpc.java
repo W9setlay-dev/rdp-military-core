@@ -45,10 +45,10 @@ final class NativeSiteNpc {
         return false;
     }
 
-    static boolean matchesGarrison(Entity entity, String faction, String role) {
+    static boolean matchesGarrison(Entity entity, UUID siteIdentity, String faction, String role) {
         if (!WarTechProvider.garrisonVerified() || !(entity instanceof EntityGarrisonNpc)) return false;
         EntityGarrisonNpc recruit = (EntityGarrisonNpc) entity;
-        return recruit.owner == null && faction.equals(recruit.getOwnerTeam())
+        return siteIdentity.equals(recruit.owner) && faction.equals(recruit.getOwnerTeam())
                 && (role.isEmpty() || role.equals(recruit.role().name()));
     }
 

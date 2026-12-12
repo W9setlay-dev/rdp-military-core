@@ -365,6 +365,120 @@
             "duty": [4, 1, 4],
             "rest": [8, 1, 4]
           }
+        },
+        {
+          "id": "rduc_airfield_trooper_west",
+          "type": "techguns:armysoldier",
+          "role": "trooper",
+          "offset": [8, 1, 8],
+          "facing": "south",
+          "routine": {
+            "duty": [8, 1, 8],
+            "rest": [6, 1, 6]
+          }
+        },
+        {
+          "id": "rduc_airfield_trooper_east",
+          "type": "techguns:armysoldier",
+          "role": "trooper",
+          "offset": [16, 1, 8],
+          "facing": "south",
+          "routine": {
+            "duty": [16, 1, 8],
+            "rest": [18, 1, 6]
+          }
+        }
+      ],
+      "npcs": [
+        {
+          "id": "rduc_grad_launcher_crew",
+          "type": "wartecmod:garrison_npc",
+          "role": "missile_launcher_crew",
+          "garrisonRole": "ROCKET_TROOPER",
+          "offset": [20, 1, 8],
+          "facing": "north",
+          "routine": {"duty": [20, 1, 8], "rest": [20, 1, 6]}
+        },
+        {
+          "id": "rduc_smerch_launcher_crew",
+          "type": "wartecmod:garrison_npc",
+          "role": "missile_launcher_crew",
+          "garrisonRole": "ROCKET_TROOPER",
+          "offset": [28, 1, 8],
+          "facing": "north",
+          "routine": {"duty": [28, 1, 8], "rest": [28, 1, 6]}
+        },
+        {
+          "id": "rduc_uragan_launcher_crew",
+          "type": "wartecmod:garrison_npc",
+          "role": "missile_launcher_crew",
+          "garrisonRole": "ROCKET_TROOPER",
+          "offset": [36, 1, 8],
+          "facing": "north",
+          "routine": {"duty": [36, 1, 8], "rest": [36, 1, 6]}
+        },
+        {
+          "id": "rduc_launch_control",
+          "type": "wartecmod:garrison_npc",
+          "role": "missile_launch_control",
+          "garrisonRole": "SIGNALMAN",
+          "offset": [32, 1, 10],
+          "facing": "north",
+          "routine": {"duty": [32, 1, 10], "rest": [32, 1, 8]}
+        },
+        {
+          "id": "rduc_frontline_rifleman_alpha",
+          "type": "wartecmod:garrison_npc",
+          "role": "frontline_rifleman",
+          "garrisonRole": "RIFLEMAN",
+          "offset": [11, 1, 38],
+          "facing": "south",
+          "routine": {"duty": [11, 1, 38], "rest": [11, 1, 34]}
+        },
+        {
+          "id": "rduc_frontline_rifleman_bravo",
+          "type": "wartecmod:garrison_npc",
+          "role": "frontline_rifleman",
+          "garrisonRole": "RIFLEMAN",
+          "offset": [13, 1, 38],
+          "facing": "south",
+          "routine": {"duty": [13, 1, 38], "rest": [13, 1, 34]}
+        },
+        {
+          "id": "rduc_frontline_rifleman_charlie",
+          "type": "wartecmod:garrison_npc",
+          "role": "frontline_rifleman",
+          "garrisonRole": "RIFLEMAN",
+          "offset": [15, 1, 38],
+          "facing": "south",
+          "routine": {"duty": [15, 1, 38], "rest": [15, 1, 34]}
+        }
+      ],
+      "squads": [
+        {
+          "id": "rduc_basemilitar_troops",
+          "members": [
+            "rduc_airfield_guard",
+            "rduc_airfield_trooper_west",
+            "rduc_airfield_trooper_east"
+          ]
+        },
+        {
+          "id": "rduc_missile_launcher_crew",
+          "members": [
+            "rduc_grad_launcher_crew",
+            "rduc_smerch_launcher_crew",
+            "rduc_uragan_launcher_crew",
+            "rduc_launch_control"
+          ]
+        },
+        {
+          "id": "rduc_frontline_riflemen",
+          "members": [
+            "rduc_frontline_rifleman_alpha",
+            "rduc_frontline_rifleman_bravo",
+            "rduc_frontline_rifleman_charlie"
+          ]
         }
       ],
       "defense": {

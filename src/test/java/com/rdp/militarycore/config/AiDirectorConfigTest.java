@@ -25,6 +25,10 @@ public class AiDirectorConfigTest {
         assertEquals(1_500, config.budgetMicros);
         assertEquals(8, config.evaluationsPerTick);
         assertEquals(200, config.pathTimeoutTicks);
+        assertNotNull(config.roles.get("trooper"));
+        assertNotNull(config.roles.get("missile_launcher_crew"));
+        assertNotNull(config.roles.get("missile_launch_control"));
+        assertNotNull(config.roles.get("frontline_rifleman"));
     }
 
     @Test

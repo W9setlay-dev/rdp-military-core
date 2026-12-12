@@ -15,6 +15,26 @@ import static org.junit.Assert.assertTrue;
 
 public class HbmInterceptionReceiptTest {
     @Test
+    public void groupsSupportedHighExplosiveAndClusterImpactVariants() {
+        assertTrue(HbmMissileDefense.supportsImpactVariant("GENERIC"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("STRONG"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("BURST"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("INCENDIARY"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("INCENDIARY_STRONG"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("INFERNO"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("CLUSTER"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("CLUSTER_STRONG"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("RAIN"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("BUSTER"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("BUSTER_STRONG"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("DRILL"));
+        assertTrue(HbmMissileDefense.supportsImpactVariant("TAINT"));
+        assertFalse(HbmMissileDefense.supportsImpactVariant("NUCLEAR"));
+        assertFalse(HbmMissileDefense.supportsImpactVariant("DOOMSDAY"));
+        assertFalse(HbmMissileDefense.supportsImpactVariant("EMP"));
+    }
+
+    @Test
     public void consumesLethalAttributionOnceAndRetainsBothExecutionIds() {
         UUID interceptor = UUID.randomUUID();
         UUID target = UUID.randomUUID();

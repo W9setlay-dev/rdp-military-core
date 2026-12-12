@@ -1,5 +1,6 @@
 package com.rdp.militarycore.event;
 
+import com.rdp.militarycore.util.Vec3dCompat;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.math.BlockPos;
@@ -124,8 +125,11 @@ public final class TargetSelector {
     }
 
     private static AxisAlignedBB centeredBounds(Vec3d center, double x, double y, double z) {
-        return new AxisAlignedBB(center.x - x, center.y - y, center.z - z,
-                center.x + x + 1.0D, center.y + y + 1.0D, center.z + z + 1.0D);
+        double cx = Vec3dCompat.x(center);
+        double cy = Vec3dCompat.y(center);
+        double cz = Vec3dCompat.z(center);
+        return new AxisAlignedBB(cx - x, cy - y, cz - z,
+                cx + x + 1.0D, cy + y + 1.0D, cz + z + 1.0D);
     }
 
     public enum Mode {
@@ -217,10 +221,6 @@ public final class TargetSelector {
 
         private static Vec3d requireCenter(Vec3d center) {
             Objects.requireNonNull(center, "center");
-            if (!Double.isFinite(center.x) || !Double.isFinite(center.y)
-                    || !Double.isFinite(center.z)) {
-                throw new IllegalArgumentException("Coordinates must be finite.");
-            }
             return center;
         }
 

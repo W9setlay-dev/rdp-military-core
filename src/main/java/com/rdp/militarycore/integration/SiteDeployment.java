@@ -7,6 +7,7 @@ import com.rdp.militarycore.config.V3Profile.SiteSettings;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import com.rdp.militarycore.simulation.SiteBounds;
+import com.rdp.militarycore.util.Vec3dCompat;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
 import net.minecraft.entity.EntityLiving;
@@ -378,7 +379,7 @@ final class SiteDeployment {
         }
         return new ResourceLocation(slot.type).equals(EntityList.getKey(entity))
                 && runtime.verifiedActorHash(entity) != null
-                && (!garrison || NativeSiteNpc.matchesGarrison(entity, site.owner, slot.garrisonRole));
+            && (!garrison || NativeSiteNpc.matchesGarrison(entity, site.id, site.owner, slot.garrisonRole));
     }
 
     private static boolean initiallySpawnerFree(WorldServer world, SimulationData.Site site) {
@@ -462,8 +463,9 @@ final class SiteDeployment {
             throws ReflectiveOperationException {
         if (world == null || world.isRemote || !runtime.isLoaded()
                 || runtime.data().getReadError() != null || runtime.data().requiresMigration()
-                || target == null || !Double.isFinite(target.x) || !Double.isFinite(target.y)
-                || !Double.isFinite(target.z)) {
+                || target == null || !Double.isFinite(Vec3dCompat.x(target))
+                || !Double.isFinite(Vec3dCompat.y(target))
+                || !Double.isFinite(Vec3dCompat.z(target))) {
             return false;
         }
         String modernVehicleClass = "com.wartec.wartecmod.port.entity.EntityModernVehicle";
@@ -482,6 +484,7 @@ final class SiteDeployment {
                     || !faction.equals(Vehicle.team(entity))) {
                 continue;
             }
+            if (!StationedDefenseCrew.missileCrewReady(world, site)) continue;
             Object profile = entity.getClass().getMethod("modernProfile").invoke(entity);
             if (!variant.equals(String.valueOf(profile))
                     || (Integer) entity.getClass().getMethod("loadedCount").invoke(entity) <= 0) {
@@ -489,7 +492,8 @@ final class SiteDeployment {
             }
             entity.getClass().getMethod("setDeployed", boolean.class).invoke(entity, true);
             entity.getClass().getMethod("setGuidanceTarget", double.class, double.class, double.class)
-                    .invoke(entity, target.x, target.y, target.z);
+                    .invoke(entity, Vec3dCompat.x(target), Vec3dCompat.y(target),
+                            Vec3dCompat.z(target));
             entity.getClass().getMethod("setLegacyFireMode", int.class).invoke(entity, 1);
             entity.getClass().getMethod("setLegacyState", int.class).invoke(entity, 2);
             lastStatus = "Assigned " + variant + " artillery " + asset.id
@@ -502,7 +506,8 @@ final class SiteDeployment {
 
     Entity findAssignedMlrs(WorldServer world, SimulationData.Site site, String variant, BlockPos target)
             throws ReflectiveOperationException {
-        if (!WarTechProvider.verified() || !runtime.data().canUseSite(site.id)) return null;
+        if (!WarTechProvider.verified() || !runtime.data().canUseSite(site.id)
+                || !StationedDefenseCrew.missileCrewReady(world, site)) return null;
         Entity selected = null;
         for (Entity entity : liveVehicles.values()) {
             if (entity.world != world || entity.isDead || entity.isBeingRidden() || !entity.isAddedToWorld()

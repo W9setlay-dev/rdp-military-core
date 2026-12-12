@@ -158,8 +158,9 @@ final class EventTemplate {
             if (siteOrigin && !ownedHbmPad && step.outcome() != Outcome.RECON_ARRIVAL
                     && step.outcome() != Outcome.PATROL_RETURN && !transport
                     && !((trigger == Trigger.FACTION_RECON || trigger == Trigger.WAR_FRONT)
-                            && action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT)) {
-                throw new IllegalArgumentException("siteOrigin requires a site ground mission, owned HBM pad, WarTech UAV or recon-assigned MLRS");
+                            && (action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                            || action.getSpawnType() == EventSpawnType.WARTECH_CRUISE_MISSILE))) {
+                throw new IllegalArgumentException("siteOrigin requires a site ground mission, owned HBM pad, WarTech UAV, recon-assigned MLRS or recon-assigned cruise missile");
             }
             if (steps.put(stepId, step) != null) throw new IllegalArgumentException("Duplicate step " + stepId);
             revision.append('\n').append(actionRevisions.get(actionId));

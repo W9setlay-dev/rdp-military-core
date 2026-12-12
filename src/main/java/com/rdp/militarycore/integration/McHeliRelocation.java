@@ -13,6 +13,7 @@ import com.norwood.mcheli.wingman.registry.TaxiRouteRegistry;
 import com.norwood.mcheli.wingman.wingman.WingmanEntry;
 import com.norwood.mcheli.wingman.wingman.WingmanRegistry;
 import com.rdp.militarycore.simulation.AircraftProfile;
+import com.rdp.militarycore.util.Vec3dCompat;
 import com.rdp.militarycore.simulation.AviationRelocation;
 import com.rdp.militarycore.simulation.SimulationData;
 import net.minecraft.entity.Entity;
@@ -270,8 +271,8 @@ public final class McHeliRelocation extends WingmanEntry implements AviationExec
         Vec3d position = aircraft.getPositionVector();
         if (autoState == AutonomousState.CIRCUIT_FINAL) {
             // The first landing tick can run the native ground roll before its taxi handler refreshes these fields.
-            taxiPreX = position.x;
-            taxiPreZ = position.z;
+            taxiPreX = Vec3dCompat.x(position);
+            taxiPreZ = Vec3dCompat.z(position);
         }
         if (autoState != progressPhase || position.squareDistanceTo(progressPosition) >= 1) {
             progressPosition = position;

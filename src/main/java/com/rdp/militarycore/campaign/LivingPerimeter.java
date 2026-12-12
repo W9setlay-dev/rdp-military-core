@@ -1,5 +1,6 @@
 package com.rdp.militarycore.campaign;
 
+import com.rdp.militarycore.util.Vec3dCompat;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
@@ -83,7 +84,8 @@ public final class LivingPerimeter extends CommandBase {
         }
         Vec3d eyes = player.getPositionEyes(1);
         Vec3d end = eyes.add(player.getLookVec().scale(OBSERVATION_RANGE));
-        AxisAlignedBB search = new AxisAlignedBB(eyes.x, eyes.y, eyes.z, end.x, end.y, end.z).grow(2);
+        AxisAlignedBB search = new AxisAlignedBB(Vec3dCompat.x(eyes), Vec3dCompat.y(eyes), Vec3dCompat.z(eyes),
+                Vec3dCompat.x(end), Vec3dCompat.y(end), Vec3dCompat.z(end)).grow(2);
         EntityLivingBase source = null;
         double distance = OBSERVATION_RANGE * OBSERVATION_RANGE;
         for (EntityLivingBase candidate : world.getEntitiesWithinAABB(EntityLivingBase.class, search)) {

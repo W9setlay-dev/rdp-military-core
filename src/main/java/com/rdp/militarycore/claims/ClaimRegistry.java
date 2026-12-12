@@ -25,8 +25,8 @@ public final class ClaimRegistry extends WorldSavedData {
     private static final String BLOCKS_KEY = "BlockClaims";
     private static final String ENTITIES_KEY = "EntityClaims";
 
-    private final Map<BlockClaimKey, String> blockClaims = new HashMap<BlockClaimKey, String>();
-    private final Map<EntityClaimKey, String> entityClaims = new HashMap<EntityClaimKey, String>();
+    private final Map<BlockClaimKey, String> blockClaims = new HashMap<>();
+    private final Map<EntityClaimKey, String> entityClaims = new HashMap<>();
     private transient Integer boundDimension;
 
     public ClaimRegistry(String name) {

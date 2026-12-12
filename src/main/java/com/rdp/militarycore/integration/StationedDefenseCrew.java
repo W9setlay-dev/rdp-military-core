@@ -16,12 +16,16 @@ import java.util.UUID;
 /** Live authority for explicitly enrolled air-defense personnel. */
 public final class StationedDefenseCrew {
     public static final String ROLE = "air_defense_crew";
+    public static final String MISSILE_LAUNCHER_CREW = "missile_launcher_crew";
+    public static final String MISSILE_LAUNCH_CONTROL = "missile_launch_control";
+    public static final String FRONTLINE_RIFLEMAN = "frontline_rifleman";
     private static final String BINDING = "RdpAirDefenseCrew";
 
     private StationedDefenseCrew() {}
 
     public static void bind(Entity entity, UUID site, String owner, String role) {
-        if (!ROLE.equals(role)) return;
+        if (!ROLE.equals(role) && !MISSILE_LAUNCHER_CREW.equals(role)
+                && !MISSILE_LAUNCH_CONTROL.equals(role) && !FRONTLINE_RIFLEMAN.equals(role)) return;
         if (!(entity instanceof EntityGarrisonNpc) && !(entity instanceof EntityNPCInterface)) {
             throw new IllegalArgumentException("Air-defense crew requires a garrison NPC or CustomNPC");
         }
@@ -92,6 +96,40 @@ public final class StationedDefenseCrew {
         }
         return false;
     }
+
+    public static boolean missileCrewReady(WorldServer world, SimulationData.Site site) {
+        FactionCore core = FactionCore.INSTANCE;
+        SimulationRuntime runtime = core == null ? null : core.getSimulation();
+        if (site == null || runtime == null || !runtime.isLoaded() || !runtime.belongsToServer(world)
+                || !runtime.data().canUseSite(site.id)) return false;
+        int operators = 0;
+        int controllers = 0;
+        for (SimulationData.Asset asset : runtime.data().getAssets()) {
+            if (!site.id.equals(asset.siteId) || !site.owner.equals(asset.owner)
+                    || asset.dimension != world.provider.getDimension()) continue;
+            Entity actor = world.getEntityFromUuid(asset.id);
+            if (actor == null || !ready(runtime, actor, asset, site)) continue;
+            if (MISSILE_LAUNCHER_CREW.equals(asset.role)) operators++;
+            if (MISSILE_LAUNCH_CONTROL.equals(asset.role)) controllers++;
+        }
+        return operators >= 3 && controllers >= 1;
+    }
+
+    public static boolean frontlineRiflemenReady(WorldServer world, SimulationData.Site site) {
+        FactionCore core = FactionCore.INSTANCE;
+        SimulationRuntime runtime = core == null ? null : core.getSimulation();
+        if (site == null || runtime == null || !runtime.isLoaded() || !runtime.belongsToServer(world)
+                || !runtime.data().canUseSite(site.id)) return false;
+        int riflemen = 0;
+        for (SimulationData.Asset asset : runtime.data().getAssets()) {
+            if (!site.id.equals(asset.siteId) || !site.owner.equals(asset.owner)
+                    || asset.dimension != world.provider.getDimension()) continue;
+            Entity actor = world.getEntityFromUuid(asset.id);
+            if (FRONTLINE_RIFLEMAN.equals(asset.role) && ready(runtime, actor, asset, site)) riflemen++;
+        }
+        return riflemen >= 3;
+    }
+
     private static boolean ready(SimulationRuntime runtime, Entity actor, SimulationData.Asset asset,
                                  SimulationData.Site station) {
         if (!(actor instanceof EntityLivingBase) || !actor.isEntityAlive() || !actor.isAddedToWorld()

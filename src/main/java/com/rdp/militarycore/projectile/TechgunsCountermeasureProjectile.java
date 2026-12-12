@@ -1,5 +1,6 @@
 package com.rdp.militarycore.projectile;
 
+import com.rdp.militarycore.util.Vec3dCompat;
 import com.norwood.mcheli.flare.MCH_EntityFlare;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -22,8 +23,9 @@ public final class TechgunsCountermeasureProjectile {
         long now = aircraft.world.getTotalWorldTime();
         if (now < aircraft.getEntityData().getLong(NEXT_RELEASE)) return false;
         Vec3d look = aircraft.getLookVec();
-        Vec3d motion = new Vec3d(aircraft.motionX * 0.5D - look.x * 0.2D,
-                Math.max(0.25D, aircraft.motionY * 0.5D), aircraft.motionZ * 0.5D - look.z * 0.2D);
+        Vec3d motion = new Vec3d(aircraft.motionX * 0.5D - Vec3dCompat.x(look) * 0.2D,
+                Math.max(0.25D, aircraft.motionY * 0.5D),
+                aircraft.motionZ * 0.5D - Vec3dCompat.z(look) * 0.2D);
         if (spawnFromHelicopter(aircraft, motion) == null) return false;
         aircraft.getEntityData().setLong(NEXT_RELEASE, now + RELEASE_COOLDOWN_TICKS);
         return true;
@@ -47,9 +49,9 @@ public final class TechgunsCountermeasureProjectile {
                 aircraft.posX,
                 aircraft.posY + aircraft.height * 0.5D,
                 aircraft.posZ,
-                launchMotion.x,
-                launchMotion.y,
-                launchMotion.z,
+                Vec3dCompat.x(launchMotion),
+                Vec3dCompat.y(launchMotion),
+                Vec3dCompat.z(launchMotion),
                 SIZE,
                 LIFETIME_TICKS);
         flare.setOwnerUUID(aircraft.getUniqueID());

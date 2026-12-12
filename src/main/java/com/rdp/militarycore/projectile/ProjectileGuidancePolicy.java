@@ -1,5 +1,6 @@
 package com.rdp.militarycore.projectile;
 
+import com.rdp.militarycore.util.Vec3dCompat;
 import net.minecraft.util.math.Vec3d;
 
 public final class ProjectileGuidancePolicy {
@@ -31,8 +32,8 @@ public final class ProjectileGuidancePolicy {
         if (currentMotion == null || displacement == null
                 || !isFinite(speed) || speed <= 0.0D
                 || !isFinite(turnFactor) || turnFactor < 0.0D || turnFactor > 1.0D
-                || !isFinite(currentMotion.x) || !isFinite(currentMotion.y) || !isFinite(currentMotion.z)
-                || !isFinite(displacement.x) || !isFinite(displacement.y) || !isFinite(displacement.z)) {
+                || !isFinite(Vec3dCompat.x(currentMotion)) || !isFinite(Vec3dCompat.y(currentMotion)) || !isFinite(Vec3dCompat.z(currentMotion))
+                || !isFinite(Vec3dCompat.x(displacement)) || !isFinite(Vec3dCompat.y(displacement)) || !isFinite(Vec3dCompat.z(displacement))) {
             throw new IllegalArgumentException("Projectile guidance inputs must be finite and within bounds.");
         }
 
@@ -66,15 +67,21 @@ public final class ProjectileGuidancePolicy {
     }
 
     private static double lengthSquared(Vec3d vector) {
-        return vector.x * vector.x + vector.y * vector.y + vector.z * vector.z;
+        double x = Vec3dCompat.x(vector);
+        double y = Vec3dCompat.y(vector);
+        double z = Vec3dCompat.z(vector);
+        return x * x + y * y + z * z;
     }
 
     private static Vec3d scale(Vec3d vector, double factor) {
-        return new Vec3d(vector.x * factor, vector.y * factor, vector.z * factor);
+        return new Vec3d(Vec3dCompat.x(vector) * factor,
+                Vec3dCompat.y(vector) * factor, Vec3dCompat.z(vector) * factor);
     }
 
     private static Vec3d add(Vec3d first, Vec3d second) {
-        return new Vec3d(first.x + second.x, first.y + second.y, first.z + second.z);
+        return new Vec3d(Vec3dCompat.x(first) + Vec3dCompat.x(second),
+                Vec3dCompat.y(first) + Vec3dCompat.y(second),
+                Vec3dCompat.z(first) + Vec3dCompat.z(second));
     }
 
     private static boolean isFinite(double value) {

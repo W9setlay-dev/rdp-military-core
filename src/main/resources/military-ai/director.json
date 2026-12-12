@@ -14,6 +14,10 @@
     "logistics": {"dutyStart": 0, "dutyDuration": 10000},
     "civilian": {"dutyStart": 2000, "dutyDuration": 9000},
     "pilot": {"dutyStart": 1000, "dutyDuration": 11000},
-    "admin": {"dutyStart": 3000, "dutyDuration": 8000}
+    "admin": {"dutyStart": 3000, "dutyDuration": 8000},
+    "trooper": {"dutyStart": 12000, "dutyDuration": 12000},
+    "missile_launcher_crew": {"dutyStart": 6000, "dutyDuration": 12000},
+    "missile_launch_control": {"dutyStart": 6000, "dutyDuration": 12000},
+    "frontline_rifleman": {"dutyStart": 12000, "dutyDuration": 12000}
   }
 }

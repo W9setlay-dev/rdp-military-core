@@ -16,9 +16,8 @@ public abstract class MixinCustomNpcCheckpointTarget {
     private void rdp$guardTargetBeforeNativeCombat(EntityLivingBase target, CallbackInfo result) {
         FactionCore core = FactionCore.INSTANCE;
         SimulationRuntime runtime = core == null ? null : core.getSimulation();
-        if (target != null && runtime != null
-                && runtime.deniesCheckpointTarget((EntityLivingBase) (Object) this, target)) {
-            result.cancel();
+        if (target != null && runtime != null) {
+            runtime.deniesCheckpointTarget((EntityLivingBase) (Object) this, target);
         }
     }
 }

@@ -10,6 +10,7 @@ import com.rdp.militarycore.player.IFactionData;
 import com.rdp.militarycore.projectile.CoreGuidedProjectile;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
+import com.rdp.militarycore.util.Vec3dCompat;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
@@ -205,7 +206,8 @@ final class SiteOperations {
         if (definition == null) return "No configured manual strike named " + name + " at the source site.";
         Vec3d origin = siteCenter(source.site, source.site.bounds.max.getY() + 2.5D);
         Vec3d destination = siteCenter(target.site, target.site.bounds.max.getY() + 1.0D);
-        if (origin.y >= world.getActualHeight() - 3 || destination.y >= world.getActualHeight()
+        if (Vec3dCompat.y(origin) >= world.getActualHeight() - 3
+                || Vec3dCompat.y(destination) >= world.getActualHeight()
                 || horizontalDistanceSq(origin, destination) > (double) definition.maxRange * definition.maxRange) {
             return "Registered target is outside the configured strike envelope.";
         }
@@ -251,12 +253,12 @@ final class SiteOperations {
         operation.setInteger("Dimension", source.site.bounds.dimension);
         operation.setLong("ReservedAt", now);
         operation.setString("Config", definition.signature);
-        operation.setDouble("OriginX", origin.x);
-        operation.setDouble("OriginY", origin.y);
-        operation.setDouble("OriginZ", origin.z);
-        operation.setDouble("TargetX", destination.x);
-        operation.setDouble("TargetY", destination.y);
-        operation.setDouble("TargetZ", destination.z);
+        operation.setDouble("OriginX", Vec3dCompat.x(origin));
+        operation.setDouble("OriginY", Vec3dCompat.y(origin));
+        operation.setDouble("OriginZ", Vec3dCompat.z(origin));
+        operation.setDouble("TargetX", Vec3dCompat.x(destination));
+        operation.setDouble("TargetY", Vec3dCompat.y(destination));
+        operation.setDouble("TargetZ", Vec3dCompat.z(destination));
         if (player != null) operation.setUniqueId("Operator", player.getUniqueID());
         journal.markDirty();
         try {
@@ -366,8 +368,8 @@ final class SiteOperations {
     }
 
     private static double horizontalDistanceSq(Vec3d left, Vec3d right) {
-        double dx = left.x - right.x;
-        double dz = left.z - right.z;
+        double dx = Vec3dCompat.x(left) - Vec3dCompat.x(right);
+        double dz = Vec3dCompat.z(left) - Vec3dCompat.z(right);
         return dx * dx + dz * dz;
     }
 

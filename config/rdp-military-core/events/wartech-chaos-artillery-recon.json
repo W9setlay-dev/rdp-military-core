@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "wartech-chaos-artillery-recon",
-  "enabled": false,
+  "enabled": true,
   "triggerPhase": "military:escalation-only",
   "dimension": 0,
   "delayTicks": 300,

@@ -34,6 +34,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import java.util.Comparator;
+import java.util.Objects;
 import java.util.UUID;
 
 public final class McHeliGround {
@@ -209,7 +210,7 @@ public final class McHeliGround {
 
     static SimulationRuntime runtime(Entity vehicle) {
         if (!(vehicle.world instanceof WorldServer) || FactionCore.INSTANCE == null
-                || !vehicle.world.getMinecraftServer().isCallingFromMinecraftThread()) return null;
+                || !Objects.requireNonNull(vehicle.world.getMinecraftServer()).isCallingFromMinecraftThread()) return null;
         return FactionCore.INSTANCE.getSimulation();
     }
 
@@ -222,7 +223,7 @@ public final class McHeliGround {
         if (runtime == null || !runtime.isLoaded() || runtime.data().getReadError() != null
                 || runtime.data().requiresMigration()) return null;
         SimulationData.Asset asset = runtime.activeAsset(vehicle);
-        if (asset == null || !vehicle.getEntityData().getUniqueId(SiteDeployment.VEHICLE_SITE).equals(asset.siteId)) {
+        if (asset == null || !Objects.equals(vehicle.getEntityData().getUniqueId(SiteDeployment.VEHICLE_SITE), asset.siteId)) {
             return null;
         }
         SimulationData.Site site = runtime.data().getSite(asset.siteId);
@@ -339,7 +340,7 @@ public final class McHeliGround {
 
     private static void controlPatrol(MCH_EntityTank vehicle, NBTTagCompound assignment, SimulationData.Site home) {
         UUID id = assignment.getUniqueId("PatrolEvent");
-        EventExecution execution = runtime(vehicle).data().getEventExecution(id);
+        EventExecution execution = Objects.requireNonNull(runtime(vehicle)).data().getEventExecution(id);
         if (execution == null || execution.phase.terminal()
                 || !("entity/" + vehicle.getUniqueID()).equals(execution.assignedLauncher)
                 || !home.id.equals(execution.supplySite)) {
@@ -546,7 +547,7 @@ public final class McHeliGround {
                     gunner, target);
         }
         return site.bounds.contains(target.getPosition())
-                && SiteCombat.hostile(FactionCore.INSTANCE, runtime(vehicle).data(), site.owner, target)
+                && SiteCombat.hostile(FactionCore.INSTANCE, Objects.requireNonNull(runtime(vehicle)).data(), site.owner, target)
                 && (Duty.TURRET.name().equals(duty) || SiteCombat.frontlineTarget(
                         FactionCore.INSTANCE, (WorldServer) vehicle.world, site, target));
     }

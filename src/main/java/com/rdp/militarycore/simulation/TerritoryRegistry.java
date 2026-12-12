@@ -247,7 +247,7 @@ public final class TerritoryRegistry extends WorldSavedData {
     private void requireBoundWorld(WorldServer world) {
         Objects.requireNonNull(world, "world");
         int dimension = world.provider.getDimension();
-        if (boundDimension == null || boundDimension.intValue() != dimension) {
+        if (boundDimension == null || boundDimension != dimension) {
             throw new IllegalStateException("Load this registry with TerritoryRegistry.get(world) before use.");
         }
     }
