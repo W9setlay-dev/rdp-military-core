@@ -18,8 +18,15 @@ public final class TechgunsStructurePlacement {
                                  int sizeX, int sizeY, int sizeZ, int rotation) {
         if (world == null || world.isRemote || world.provider.getDimension() != 0) return;
         try {
-            MinecraftForge.EVENT_BUS.post(new TechgunsStructurePlacedEvent(world, structure,
-                    bounds(world.provider.getDimension(), minX, minY, minZ, sizeX, sizeY, sizeZ, rotation)));
+            SiteBounds bounds = bounds(world.provider.getDimension(), minX, minY, minZ, sizeX, sizeY, sizeZ, rotation);
+            net.minecraft.server.MinecraftServer server = world.getMinecraftServer();
+            if (server == null) return;
+            Runnable record = () -> {
+                TechgunsPlacementJournal.get(world).record(structure, bounds);
+                MinecraftForge.EVENT_BUS.post(new TechgunsStructurePlacedEvent(world, structure, bounds));
+            };
+            if (server.isCallingFromMinecraftThread()) record.run();
+            else server.addScheduledTask(record);
         } catch (ArithmeticException | IllegalArgumentException invalidBounds) {
             LOGGER.warn("Ignoring out-of-range Techguns placement bounds for {}", structure, invalidBounds);
         }

@@ -27,6 +27,7 @@ hs_err_pid*.log
 !/MODLOG.md
 !/docs/LEGACY_AIR_DEFENSE.md
 !/docs/FACTION_TESTS.md
+!/docs/SITE_ASSIGNMENT.md
 !/docs/TEST_HARNESS_DESIGN.md
 !/docs/HARNESS_ACCEPTANCE.md
 README.md/

@@ -84,6 +84,7 @@ public final class RegisteredSites {
     private Map<String, RcSiteConfig.Site> nativeOilSites = java.util.Collections.emptyMap();
     private RecurrentComplexProvider provider;
     private String status = "No Recurrent Complex mappings";
+    private final Map<Integer, Integer> techgunsReplayOffsets = new HashMap<>();
 
     public RegisteredSites(SimulationRuntime runtime, Path directory) {
         this.runtime = runtime;
@@ -624,7 +625,7 @@ public final class RegisteredSites {
 
     @SubscribeEvent
     public void onTechgunsStructurePlaced(TechgunsStructurePlacedEvent event) {
-        if (!(event.world instanceof WorldServer) || event.bounds.dimension != 0) return;
+        if (!runtime.ownsWorld(event.world) || event.bounds.dimension != 0) return;
         net.minecraft.server.MinecraftServer server = event.world.getMinecraftServer();
         if (server == null) return;
         if (!server.isCallingFromMinecraftThread()) {
@@ -1234,6 +1235,7 @@ public final class RegisteredSites {
 
     public void tick(WorldServer world) {
         if (runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
+        if (world.getTotalWorldTime() % 20 == 0) replayTechguns(world);
         processPendingTechguns(world);
         updateLocalMobDefense(world);
         if (world.getTotalWorldTime() % 20 == 0) updateLocalPlayerDefense(world);
@@ -1297,18 +1299,12 @@ public final class RegisteredSites {
                     for (RcSiteConfig.Site mapping : config.sites.values()) {
                         if (!mapping.dimensions.contains(world.provider.getDimension())
                                 || !(mapping.natural && provider.matchesNatural(row, mapping.id)
-                                || (mapping.manual || mapping.anchors.containsKey("nuclear_target")
+                                || (mapping.natural || mapping.manual || mapping.anchors.containsKey("nuclear_target")
                                     || mapping.nuclear != null && mapping.nuclear.doomsday)
                                     && provider.matchesManual(row, mapping.id))) continue;
                         Placement placement = provider.read(world, row);
                         if (!placement.complete || journal.uses(placement.id)) break;
                         UUID id = uuid("rc:" + placement.bounds.dimension + ":" + placement.id);
-                        if (mapping.manual) {
-                            if (runtime.data().getSite(id) == null) {
-                                admit(world, placement, mapping.faction, mapping.archetype, id);
-                            }
-                            break;
-                        }
                         if (runtime.data().getSite(id) == null && loaded(world, placement.bounds)) {
                             admit(world, placement, mapping.faction, mapping.archetype, id);
                         }
@@ -1331,6 +1327,7 @@ public final class RegisteredSites {
         int dimension = world.provider.getDimension();
         for (SimulationData.Site site : runtime.data().getSites()) {
             if (site.bounds.dimension != dimension || !runtime.data().canUseSite(site.id)) continue;
+            if (com.rdp.militarycore.testing.QuickCombatTest.TEMPLATE.equals(site.authoredTemplate)) continue;
             for (RcSiteConfig.Site roster : config.registeredRosters.values()) {
                 if (!roster.dimensions.contains(dimension) || !roster.faction.equals(site.owner)
                         || !roster.archetype.equals(site.archetype) || !loaded(world, site.bounds)) continue;
@@ -1340,6 +1337,95 @@ public final class RegisteredSites {
                 if (roster.defense != null) operations.tick(world, null, placement, roster, null, site);
             }
         }
+    }
+
+    private void replayTechguns(WorldServer world) {
+        List<TechgunsPlacementJournal.Receipt> rows = TechgunsPlacementJournal.get(world).receipts();
+        int dimension = world.provider.getDimension();
+        int start = techgunsReplayOffsets.getOrDefault(dimension, 0);
+        if (start >= rows.size()) start = 0;
+        int end = Math.min(rows.size(), start + 16);
+        for (int i = start; i < end && pendingTechguns.size() < 512; i++) {
+            TechgunsPlacementJournal.Receipt row = rows.get(i);
+            if (row.bounds.dimension == dimension && loaded(world, row.bounds)) {
+                onTechgunsStructurePlaced(new TechgunsStructurePlacedEvent(world, row.structure, row.bounds));
+            }
+        }
+        techgunsReplayOffsets.put(dimension, end >= rows.size() ? 0 : end);
+    }
+
+    /** Read the owning journals directly so a missing assignment has an actionable reason. */
+    public List<String> inspectAssignments(WorldServer world, BlockPos at) {
+        List<String> rows = new java.util.ArrayList<>();
+        rows.add("Assignment configuration " + path + "\n" + status());
+        rows.add("HBM native worldgen UNAVAILABLE\nNo verified placement callback is implemented. "
+                + "The disabled hbm_facility_example binding cannot assign native HBM structures. "
+                + "HBM oil and silo templates placed through RC use the RC mappings below.");
+        for (TechgunsPlacementJournal.Receipt receipt : TechgunsPlacementJournal.get(world).receipts()) {
+            if (receipt.bounds.dimension != world.provider.getDimension()
+                    || receipt.bounds.min.distanceSq(at) > 262144 || rows.size() >= 40) continue;
+            ConfigSnapshot.StructureBinding mapping = structureBindings.get(receipt.structure);
+            SimulationData.Site site = runtime.data().getSite(receipt.id);
+            rows.add("Techguns " + receipt.structure + " at " + receipt.bounds.min + "\n"
+                    + (site != null ? "ASSIGNED " + site.owner + " / " + site.id
+                    : mapping == null ? "UNMAPPED in v2/structures.json"
+                    : conflict(world, expand(receipt.bounds, mapping.claimPaddingBlocks)) ? "BLOCKED by an overlapping site or player claim"
+                    : "PENDING for rdp:" + mapping.ownerFaction + " / loaded=" + loaded(world, receipt.bounds)));
+        }
+        if (provider == null) {
+            rows.add("RC journal UNAVAILABLE. Check mapping configuration and provider errors above.");
+            return rows;
+        }
+        Set<UUID> seen = new HashSet<>();
+        try {
+            for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+                ChunkPos chunk = new ChunkPos((at.getX() >> 4) + x, (at.getZ() >> 4) + z);
+                if (world.getChunkProvider().getLoadedChunk(chunk.x, chunk.z) == null) continue;
+                try (Stream<Object> entries = provider.entries(world, chunk)) {
+                    for (Object entry : entries.limit(64).toArray()) {
+                        Placement placement = provider.read(world, entry);
+                        if (!seen.add(placement.id) || rows.size() >= 64) continue;
+                        UUID id = uuid("rc:" + placement.bounds.dimension + ":" + placement.id);
+                        SimulationData.Site site = runtime.data().getSite(id);
+                        // Campaign bindings may use their own facility identity.
+                        if (site == null) {
+                            for (NBTTagCompound binding : Journal.get(world).in(world)) {
+                                if (placement.id.equals(binding.getUniqueId("Placement"))) {
+                                    site = runtime.data().getSite(binding.getUniqueId("Facility"));
+                                    break;
+                                }
+                            }
+                        }
+                        RcSiteConfig.Site mapping = config.sites.get(placement.template);
+                        rows.add("RC " + placement.template + " at " + placement.bounds.min + "\n"
+                                + (site != null ? "ASSIGNED " + site.owner + " / " + site.id
+                                : mapping == null ? "UNMAPPED in v3/recurrent-complex-sites.json"
+                                : !mapping.dimensions.contains(world.provider.getDimension()) ? "BLOCKED in this dimension"
+                                : !placement.complete ? "PENDING incomplete RC placement"
+                                : conflict(world, placement.bounds) ? "BLOCKED by an overlapping site or player claim"
+                                : "PENDING for " + mapping.faction + " / loaded=" + loaded(world, placement.bounds)));
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            rows.add("RC journal read failed " + failure);
+        }
+        if (seen.isEmpty()) rows.add("No RC placement receipts in the loaded chunks around you.");
+        rows.add("Techguns buildings generated before receipt tracking was installed have no replay receipt. "
+                + "Their ownership cannot be inferred from nearby blocks.");
+        return rows;
+    }
+
+    public void rescanAssignments(WorldServer world, BlockPos at) {
+        if (!runtime.belongsToServer(world)) throw new IllegalStateException("Use the owning server thread");
+        LinkedHashSet<ChunkPos> queue = discovery.computeIfAbsent(world, ignored -> new LinkedHashSet<>());
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            ChunkPos chunk = new ChunkPos((at.getX() >> 4) + x, (at.getZ() >> 4) + z);
+            if (world.getChunkProvider().getLoadedChunk(chunk.x, chunk.z) != null
+                    && queue.size() < settings.discoveryQueueLimit) queue.add(chunk);
+        }
+        techgunsReplayOffsets.put(world.provider.getDimension(), 0);
+        replayTechguns(world);
     }
 
     private void processPendingTechguns(WorldServer world) {

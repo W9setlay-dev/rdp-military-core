@@ -12,6 +12,19 @@ import java.util.UUID;
 import static org.junit.Assert.*;
 
 public class TestHarnessRecoveryTest {
+    @org.junit.Test public void quickCombatRetainsItsExactActorsForCleanupAfterRestart() {
+        FactionTests.Run run = new FactionTests.Run(QuickCombatTest.ID, "quick", 10, 1200, null, null, false, 0);
+        run.fixtureActors = new java.util.UUID[]{java.util.UUID.randomUUID(), java.util.UUID.randomUUID()};
+        run.fixtureDimension = 7;
+        run.fixtureVictim = run.fixtureActors[1];
+        run.fixtureHealth = 18;
+        run.stop = true;
+        FactionTests.Run recovered = new FactionTests.Run(run.write());
+        org.junit.Assert.assertArrayEquals(run.fixtureActors, recovered.fixtureActors);
+        org.junit.Assert.assertEquals(run.fixtureVictim, recovered.fixtureVictim);
+        org.junit.Assert.assertEquals(7, recovered.fixtureDimension);
+        org.junit.Assert.assertTrue(recovered.stop);
+    }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void stoppingAndAttributionSurviveAtomicReopen() throws Exception {

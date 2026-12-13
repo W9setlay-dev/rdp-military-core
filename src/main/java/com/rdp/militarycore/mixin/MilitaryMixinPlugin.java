@@ -15,6 +15,9 @@ import java.util.Set;
 public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".MixinTechgunsFactionFriendship")) {
+            return hasNativeMethod(targetClassName, "isFriendlyEntity", "(Lnet/minecraft/entity/Entity;)Z");
+        }
         if (mixinClassName.endsWith(".MixinCustomNpcMissionDialogue")
                 || mixinClassName.endsWith(".MixinCustomNpcNativeQuest")
                 || mixinClassName.endsWith(".MixinCustomNpcNativePayout")) {

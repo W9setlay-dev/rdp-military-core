@@ -46,7 +46,9 @@ public class FactionCommandRoutesTest {
                 FactionCommandRoutes.usage("config", route -> route.permission <= 2));
         assertTrue(FactionCommandRoutes.usage("campaign", route -> route.permission <= 4)
                 .contains("/faction campaign field-station place <x> <y> <z>"));
-        assertTrue(FactionCommandRoutes.hasRoot("doctor"));
+        assertTrue(FactionCommandRoutes.hasRoot("check"));
+        assertFalse(choices(4, "").contains("doctor"));
+        assertFalse(choices(4, "").contains("diagnostics"));
         assertFalse(FactionCommandRoutes.hasRoot("missing"));
     }
 
@@ -56,7 +58,7 @@ public class FactionCommandRoutesTest {
         assertFalse(choices(3, "").contains("capabilities"));
         assertFalse(choices(3, "").contains("test"));
         assertTrue(choices(4, "").containsAll(Arrays.asList("menu", "capabilities", "test")));
-        assertEquals(Arrays.asList("list", "preview", "run", "status", "stop", "results", "overview", "performance",
+        assertEquals(Arrays.asList("quick", "rescan", "list", "preview", "run", "status", "stop", "results", "overview", "performance",
                 "inspect", "bind", "designate", "export"), choices(4, "test", ""));
         assertEquals(Collections.singletonList("confirm"), choices(4, "test", "bind", ""));
         assertEquals(Collections.singletonList("confirm"), choices(4, "test", "designate", ""));

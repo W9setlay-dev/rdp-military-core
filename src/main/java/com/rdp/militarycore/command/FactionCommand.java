@@ -122,10 +122,12 @@ public final class FactionCommand extends CommandBase {
             tool.execute(server, sender, Arrays.copyOfRange(args, 2, args.length));
             return;
         }
+        if ("diagnostic".equalsIgnoreCase(args[0]) || "diagnostics".equalsIgnoreCase(args[0])
+                || "doctor".equalsIgnoreCase(args[0])) args[0] = "check";
         if (!FactionCommandRoutes.hasRoot(args[0].toLowerCase(java.util.Locale.ROOT))) {
             throw new WrongUsageException(getUsage(sender));
         }
-        if ("menu".equals(args[0]) || "capabilities".equals(args[0]) || "test".equals(args[0])) {
+        if ("menu".equals(args[0]) || "check".equals(args[0]) || "capabilities".equals(args[0]) || "test".equals(args[0])) {
             FactionTests.requirePermission(sender);
             executeTests(sender, args);
             return;
@@ -404,19 +406,6 @@ public final class FactionCommand extends CommandBase {
             showStatus(server, sender);
         } else if ("events".equalsIgnoreCase(args[0])) {
             showEvents(sender);
-        } else if ("diagnostics".equals(args[0]) || "doctor".equals(args[0])) {
-            requirePermission(sender, 2);
-            SimulationRuntime runtime = simulation();
-            SimulationData data = runtime.data();
-            send(sender, data.getReadError() == null
-                    ? "Military store readable. Migration pending " + data.requiresMigration()
-                    : data.getReadError());
-            send(sender, "Structure placement " + runtime.placementHealth());
-            send(sender, "Core civilization " + runtime.civilizationHealth());
-            send(sender, "Legacy coordinate strikes, autonomous Wingman orders and native machine operations remain disabled. "
-                    + "Site-bound WarTech events require configured assets and verified evidence; live firing is unverified.");
-            send(sender, "Harvest " + data.civilizationPhase("harvest") + ", Flood "
-                    + data.civilizationPhase("flood") + ", terminal survivor status UNDETERMINED");
         } else {
             throw new WrongUsageException(getUsage(sender));
         }
@@ -425,7 +414,12 @@ public final class FactionCommand extends CommandBase {
     private void executeTests(ICommandSender sender, String[] args) throws CommandException {
         FactionTests tests = core.getFactionTests();
         if (tests == null) throw new CommandException("Faction testing is unavailable while the server is starting or stopping.");
-        if ("menu".equals(args[0])) {
+        if ("check".equals(args[0])) {
+            if (args.length != 1) throw new WrongUsageException("/faction check");
+            tests.check(sender).forEach(row -> send(sender, row));
+            return;
+        }
+        if ("menu".equals(args[0]) || "test".equals(args[0]) && args.length == 1) {
             if (args.length != 1) throw new WrongUsageException("/faction menu");
             if (!net.minecraftforge.fml.common.Loader.isModLoaded("modularui")) {
                 throw new CommandException("The faction menu requires ModularUI. Use /faction help test for command access.");
@@ -440,6 +434,14 @@ public final class FactionCommand extends CommandBase {
         }
         if (args.length > 1) {
             switch (args[1]) {
+                case "quick":
+                    if (args.length != 3) break;
+                    send(sender, tests.quick(getCommandSenderAsPlayer(sender), args[2]));
+                    return;
+                case "rescan":
+                    if (args.length != 2) break;
+                    send(sender, tests.rescan(getCommandSenderAsPlayer(sender)));
+                    return;
                 case "overview":
                     if (args.length != 2) break;
                     tests.overview(sender).forEach(row -> send(sender, row));
@@ -674,6 +676,8 @@ public final class FactionCommand extends CommandBase {
                 ? runtime.data() : null;
         ConfigSnapshot config = core.getV2Config() == null ? null : core.getV2Config().current();
         switch (token) {
+            case "<quick-scenario>":
+                return core.getFactionTests() == null ? Collections.emptyList() : core.getFactionTests().quickScenarioIds();
             case "<test-scenario>":
                 return core.getFactionTests() == null ? Collections.emptyList() : core.getFactionTests().scenarioIds();
             case "<test-preset>":

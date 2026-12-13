@@ -13,7 +13,8 @@ final class FactionCommandRoutes {
     private static final Route[] ROUTES = {
             route(0, "help [<branch>]"),
             route(4, "turret deploy <local-entity> <x> <y> <z> <new-uuid>"),
-            route(4, "menu"), route(4, "capabilities [<faction>]"),
+            route(4, "menu"), route(4, "check"), route(4, "capabilities [<faction>]"),
+            route(4, "test"), route(4, "test quick <quick-scenario>"), route(4, "test rescan"),
             route(4, "test list"), route(4, "test preview <test-scenario> <test-preset>"),
             route(4, "test run <test-scenario> <test-preset> confirm"),
             route(4, "test status <run-uuid>"), route(4, "test stop <run-uuid>"),
@@ -37,7 +38,7 @@ final class FactionCommandRoutes {
             route(4, "config migrate-save|migrate-resources dry-run|apply"),
             route(4, "config stage-legacy <legacy-file>"),
             route(2, "lifecycle status"), route(4, "lifecycle set <faction> <faction-status> <faction-status>"),
-            route(2, "diagnostics"), route(2, "doctor"), route(2, "adapter status"),
+            route(2, "adapter status"),
             route(2, "entities"), route(2, "operations"), route(2, "incidents"),
             route(2, "native capabilities"),
             route(2, "native vehicles [helicopter|plane|ship|tank|vehicle] [<page-or-definition>]"),

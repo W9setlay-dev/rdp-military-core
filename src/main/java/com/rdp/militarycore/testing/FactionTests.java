@@ -48,7 +48,7 @@ import java.util.stream.Collectors;
 public final class FactionTests {
     private static final String HISTORY = "rdp_faction_test_runs";
     private static final List<String> PRESETS = Collections.unmodifiableList(Arrays.asList(
-            "frontline", "aviation", "manual", "survival", "survival-advance-cooldown"));
+            "frontline", "aviation", "manual", "quick", "survival", "survival-advance-cooldown"));
     private final FactionCore core;
     private final MinecraftServer server;
     private final Map<UUID, Selection> drafts = new LinkedHashMap<>();
@@ -102,7 +102,7 @@ public final class FactionTests {
         History history = history();
         SimulationRuntime runtime = core.getSimulation();
         if (history == null || !history.campaign || runtime == null || !runtime.isLoaded()) {
-            throw new CommandException("Enable this creative campaign on Overview first.");
+            throw new CommandException("Start a Quick mission, or use /faction test bind confirm in creative mode.");
         }
         SimulationData.Site site = runtime.data().findSite(player.dimension, player.getPosition());
         if (site == null) throw new CommandException("Stand inside a registered faction site first.");
@@ -125,7 +125,7 @@ public final class FactionTests {
                         + "\nSimulation: " + (runtime != null && runtime.isLoaded() ? "loaded" : "unavailable")
                         + "\nTest journal: " + (history == null ? "unavailable" : history.storageError.isEmpty() ? "ready" : history.storageError),
                 "Persistent effects\nCompleted captures, spending, damage and diplomacy remain after Stop."
-                        + "\nEnable this world, then stand inside each registered test site and choose Designate here."
+                        + "\nUse Quick for automatic setup. Advanced fixtures can use test bind and test designate."
                         + "\nA listed capability is not proof of native operation.");
     }
 
@@ -157,6 +157,77 @@ public final class FactionTests {
         return result;
     }
 
+    public List<String> check(ICommandSender sender) throws CommandException {
+        requirePermission(sender);
+        List<String> rows = new ArrayList<>();
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime == null || !runtime.isLoaded()) return Collections.singletonList("BLOCKED simulation is not loaded.");
+        rows.add(runtime.data().getReadError() == null ? "Military store ready / migration=" + runtime.data().requiresMigration()
+                : "BLOCKED " + runtime.data().getReadError());
+        rows.add(runtime.placementHealth());
+        if (sender instanceof EntityPlayerMP) {
+            EntityPlayerMP player = (EntityPlayerMP) sender;
+            rows.addAll(runtime.registeredSites().inspectAssignments(player.getServerWorld(), player.getPosition()));
+            rows.addAll(inspectHere(player));
+        } else rows.add("Run /faction check as a player at the structure to inspect its assignment receipt.");
+        return rows;
+    }
+
+    public String rescan(EntityPlayerMP player) throws CommandException {
+        requirePermission(player);
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime == null || !runtime.isLoaded()) throw new CommandException("Simulation is not loaded.");
+        runtime.registeredSites().rescanAssignments(player.getServerWorld(), player.getPosition());
+        return "Queued nearby loaded chunks and saved Techguns receipts. Refresh Sites to see assignment results.";
+    }
+
+    /** Explicit Run is the only action that enables persistent tests in this creative save. */
+    public String quick(EntityPlayerMP player, String id) throws CommandException {
+        requirePermission(player);
+        if (!player.isCreative()) throw new CommandException("Use creative mode for quick tests.");
+        SimulationRuntime runtime = core.getSimulation();
+        if (runtime == null || !runtime.isLoaded() || runtime.data().requiresMigration()
+                || runtime.data().getReadError() != null) throw new CommandException("Simulation store is not ready. Open Sites or use /faction check.");
+        if (QuickCombatTest.ID.equals(id)) {
+            if (!telemetry.permitsAdmission() || runIds(true).size() >= 8) throw new CommandException("Test admission is busy. Stop or finish an active run.");
+            History history = history();
+            if (history == null) throw new CommandException("Test history is unavailable.");
+            history.flush();
+            Run run = new Run(id, "quick", tick(), 1200, null, null, false, 0);
+            run.operator = player.getUniqueID();
+            history.add(run);
+            try {
+                QuickCombatTest.start(core, player, run).whenComplete((ignored, failure) -> {
+                    if (failure != null) {
+                        run.finish("BLOCKED", "Native setup failed " + failure.getMessage(), run.step);
+                        QuickCombatTest.cleanup(run);
+                    }
+                    history.markDirty();
+                });
+            } catch (RuntimeException failure) {
+                run.finish("BLOCKED", failure.getMessage(), "Quick setup");
+                QuickCombatTest.cleanup(run);
+            }
+            history.markDirty();
+            history.flush();
+            return run.summary();
+        }
+        TestScenario scenario = scenario(id);
+        if (scenario.dimension != player.dimension) throw new CommandException("This scenario requires dimension " + scenario.dimension);
+        bindCampaign(player);
+        History history = history();
+        // Automatically discover loaded local sites. Never load distant chunks or edit fixture files.
+        runtime.data().getSites().stream().filter(site -> site.bounds.dimension == player.dimension
+                && runtime.data().canUseSite(site.id) && site.bounds.min.distanceSq(player.getPosition()) <= 262144
+                && player.world.isBlockLoaded(site.bounds.min, false)).forEach(site -> {
+                    BlockPos entry = site.bounds.contains(player.getPosition()) ? player.getPosition() : site.bounds.min;
+                    history.areas.putIfAbsent(site.id, entry);
+                });
+        history.markDirty();
+        history.flush();
+        return run(player, id, scenario.observesCampaign() ? "survival" : "quick");
+    }
+
     Map<String, String> campaignActivity(ICommandSender sender) throws CommandException {
         requirePermission(sender);
         Map<String, String> result = new LinkedHashMap<>();
@@ -184,9 +255,15 @@ public final class FactionTests {
     }
 
     public List<String> scenarioIds() {
-        List<String> ids = new ArrayList<>(scenarios().keySet());
+        List<String> ids = quickScenarioIds();
         ids.add(FactionTestFlight.SCENARIO);
         ids.add(FactionTestCheckpoint.SCENARIO);
+        return ids;
+    }
+
+    public List<String> quickScenarioIds() {
+        List<String> ids = new ArrayList<>(scenarios().keySet());
+        ids.add(QuickCombatTest.ID);
         return ids;
     }
 
@@ -200,7 +277,7 @@ public final class FactionTests {
     public List<String> list(ICommandSender sender) throws CommandException {
         requirePermission(sender);
         List<String> result = new ArrayList<>();
-        result.add("Preview checks the setup. Enable the creative campaign and designate sites on /faction menu Overview.");
+        result.add("Use /faction test for Quick tests, or /faction test quick quick-native-combat for a self-contained native smoke test.");
         result.add("Presets: frontline (survival), aviation (manual), manual, survival, survival-advance-cooldown.");
         result.add("mcheli-relocation — manual aviation preset with native takeoff, transit and recovery observations.");
         result.add("frontline-checkpoint — normal faction director with opposed squads, capture and supply handover.");
@@ -254,7 +331,15 @@ public final class FactionTests {
         WorldServer world = DimensionManager.getWorld(scenario.dimension);
         Map<UUID, BlockPos> designatedAreas = areas();
         UUID firstSite = null;
-        for (SimulationData.Site site : sites(selection)) {
+        List<SimulationData.Site> candidates = sites(selection);
+        if ("quick".equals(preset) && sender instanceof EntityPlayerMP) {
+            EntityPlayerMP player = (EntityPlayerMP) sender;
+            candidates = candidates.stream().filter(site -> site.bounds.dimension == player.dimension
+                    && site.bounds.min.distanceSq(player.getPosition()) <= 262144)
+                    .sorted(Comparator.comparingDouble(site -> site.bounds.min.distanceSq(player.getPosition())))
+                    .collect(Collectors.toList());
+        }
+        for (SimulationData.Site site : candidates) {
             if (world == null || !designatedAreas.containsKey(site.id)) continue;
             if (firstSite == null) firstSite = site.id;
             selection.site = site.id;
@@ -307,6 +392,13 @@ public final class FactionTests {
 
     public List<String> preview(ICommandSender sender, String id, String preset) throws CommandException {
         requirePermission(sender);
+        if (QuickCombatTest.ID.equals(id)) {
+            if (!"quick".equals(preset)) throw new CommandException("Use the quick preset for native combat.");
+            return Arrays.asList("Automatic native gunfire smoke test. Creative operator and clear loaded ground required.",
+                    "Creates two 5-by-5 faction sites and two enrolled soldiers, stages a contact, and drives a native gun burst. "
+                            + "Verifies attributed damage. Actors are removed, sites and combat effects persist. AI selection is not asserted.",
+                    "/faction test quick " + id);
+        }
         if (FactionTestFlight.SCENARIO.equals(id)) {
             checkAviationPreset(preset);
             String status;
@@ -346,6 +438,11 @@ public final class FactionTests {
 
     public String run(ICommandSender sender, String id, String preset) throws CommandException {
         requirePermission(sender);
+        if (QuickCombatTest.ID.equals(id)) {
+            if (!"quick".equals(preset) || !(sender instanceof EntityPlayerMP))
+                throw new CommandException("Run native combat as a creative player with the quick preset.");
+            return quick((EntityPlayerMP)sender,id);
+        }
         if (!telemetry.permitsAdmission()) throw new CommandException("New tests paused: server tick p95 exceeds 50 ms.");
         if (runIds(true).size() >= 8) throw new CommandException("Eight tests are already active. Stop or finish a run first.");
         if (FactionTestFlight.SCENARIO.equals(id)) return runFlight(sender, preset);
@@ -445,10 +542,10 @@ public final class FactionTests {
     }
 
     private Path fixtureWorld() {
-        if (!designatedSave()) throw new IllegalArgumentException("Enable this creative campaign on the menu Overview first.");
+        if (!designatedSave()) throw new IllegalArgumentException("Start a Quick mission or use /faction test bind confirm first.");
         SimulationRuntime runtime = core.getSimulation();
         if (runtime == null || runtime.data().getReadError() != null || runtime.data().requiresMigration()) {
-            throw new IllegalArgumentException("Faction simulation data is not ready. See /faction doctor.");
+            throw new IllegalArgumentException("Faction simulation data is not ready. See /faction check.");
         }
         return DimensionManager.getWorld(0).getSaveHandler().getWorldDirectory().toPath();
     }
@@ -515,13 +612,13 @@ public final class FactionTests {
         if ("FACTION_CONTACT".equals(scenario.trigger) && !scenario.value.equals(selection.opponent)) {
             return "This scenario requires opposing faction " + scenario.value + ".";
         }
-        if (!designatedSave()) return "Enable this creative campaign on Overview, or select a legacy disposable test save.";
+        if (!designatedSave()) return "Use a Quick mission for automatic setup, or /faction test bind confirm for an advanced fixture.";
         SimulationRuntime runtime = core.getSimulation();
         if (runtime == null || runtime.data().getReadError() != null || runtime.data().requiresMigration()) {
-            return "Faction simulation data is not ready. See /faction doctor.";
+            return "Faction simulation data is not ready. See /faction check.";
         }
         if (selection.site == null || !areas().containsKey(selection.site)) {
-            return "Stand inside a registered test site and designate it on Overview first.";
+            return "Use Quick to discover nearby sites, or stand in the site and use /faction test designate confirm.";
         }
         SimulationData.Site site = runtime.data().getSite(selection.site);
         WorldServer world = DimensionManager.getWorld(scenario.dimension);
@@ -582,7 +679,7 @@ public final class FactionTests {
 
     private String campaignHold(TestScenario scenario, Selection selection) {
         if (!selection.survival || selection.advanceCooldown) return "Use the survival observation preset.";
-        if (!designatedSave()) return "Enable this creative campaign on the menu Overview first.";
+        if (!designatedSave()) return "Start from Quick or use /faction test bind confirm first.";
         SimulationRuntime runtime = core.getSimulation();
         if (runtime == null || !runtime.isLoaded() || runtime.data().getReadError() != null
                 || runtime.data().requiresMigration()) return "Faction simulation data is unavailable.";
@@ -779,8 +876,27 @@ public final class FactionTests {
         if (runtime == null || history == null || !server.isServerRunning()) return;
         long now = tick();
         for (Run run : history.runs.values()) {
-            if (run.terminal()) continue;
+            if (run.terminal()) {
+                if (QuickCombatTest.ID.equals(run.scenario)) QuickCombatTest.cleanup(run);
+                continue;
+            }
             run.elapsed = Math.max(0, now - run.started);
+            if (QuickCombatTest.ID.equals(run.scenario)) {
+                QuickCombatTest.stageContact(runtime, run);
+                if (run.stop) run.finish("CANCELLED", "Stopped. Test actors removed. Test sites persist.", "");
+                else if (run.fixtureVictim != null) {
+                    WorldServer world = DimensionManager.getWorld(run.fixtureDimension);
+                    Entity entity = world == null ? null : world.getEntityFromUuid(run.fixtureVictim);
+                    if (entity instanceof net.minecraft.entity.EntityLivingBase
+                            && ((net.minecraft.entity.EntityLivingBase) entity).getHealth() < run.fixtureHealth) {
+                        run.finish("PASS", "Observed attributed native combat damage between the enrolled test soldiers.", "");
+                    }
+                }
+                if (!run.terminal() && now >= run.deadline) run.finish("FAIL", "No verified native damage within 60 seconds.", run.step);
+                if (run.terminal()) QuickCombatTest.cleanup(run);
+                if (run.observe(now)) history.markDirty();
+                continue;
+            }
             if (FactionTestFlight.SCENARIO.equals(run.scenario)) {
                 observeFlight(runtime, run);
                 if (run.observe(now)) history.markDirty();
@@ -834,6 +950,50 @@ public final class FactionTests {
         telemetry.record(previousServerTick(), finished - observerStarted);
     }
 
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
+    public void quickCombatDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
+        if (loadedHistory == null || event.getAmount() <= 0 || event.getEntityLiving().world.isRemote) return;
+        Entity source = event.getSource().getTrueSource();
+        if (source == null || core.getSimulation() == null || !core.getSimulation().belongsToServer(source.world)) return;
+        for (Run run : loadedHistory.runs.values()) {
+            UUID victim = event.getEntityLiving().getUniqueID(), attacker = source.getUniqueID();
+            if (run.acceptsFixtureDamage(attacker, victim)) {
+                run.fixtureVictim = victim;
+                run.fixtureHealth = event.getEntityLiving().getHealth();
+                run.nativeEvidence = "Damage source " + attacker + " -> " + victim + " / amount " + event.getAmount();
+                loadedHistory.markDirty();
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
+    public void quickCombatDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
+        if (loadedHistory == null || core.getSimulation() == null
+                || !core.getSimulation().belongsToServer(event.getEntityLiving().world)) return;
+        Entity source = event.getSource().getTrueSource();
+        if (source == null) return;
+        for (Run run : loadedHistory.runs.values()) {
+            if (run.acceptsFixtureDamage(source.getUniqueID(),event.getEntityLiving().getUniqueID())) {
+                run.nativeEvidence = "Native lethal damage " + source.getUniqueID() + " -> " + event.getEntityLiving().getUniqueID();
+                run.finish("PASS", "Observed attributed native combat damage, including a lethal hit.", "");
+                loadedHistory.markDirty();
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void quickActorLoaded(net.minecraftforge.event.entity.EntityJoinWorldEvent event) {
+        if (event.getWorld().isRemote || loadedHistory == null
+                || !event.getEntity().getEntityData().getBoolean("RdpQuickTestActor")) return;
+        for (Run run : loadedHistory.runs.values()) {
+            if (run.terminal() && Arrays.asList(run.fixtureActors).contains(event.getEntity().getUniqueID())) {
+                event.setCanceled(true);
+                event.getEntity().setDead();
+                return;
+            }
+        }
+    }
+
     private long previousServerTick() {
         return server.tickTimeArray[Math.floorMod(server.getTickCounter() - 1, server.tickTimeArray.length)];
     }
@@ -842,6 +1002,10 @@ public final class FactionTests {
         if (loadedHistory == null) return;
         for (Run run : loadedHistory.runs.values()) {
             if (!run.terminal()) run.elapsed = Math.max(run.elapsed, tick() - run.started);
+            if (QuickCombatTest.ID.equals(run.scenario)) {
+                if (!run.terminal()) run.finish("CANCELLED", "Server stopped during the quick test.", run.step);
+                QuickCombatTest.cleanup(run);
+            }
             run.observe(tick());
         }
         loadedHistory.markDirty();
@@ -1075,6 +1239,10 @@ public final class FactionTests {
         UUID operator;
         String revision = "";
         String nativeEvidence = "";
+        UUID[] fixtureActors = new UUID[0];
+        UUID fixtureVictim;
+        int fixtureDimension;
+        float fixtureHealth;
         final List<TestObservation> observations = new ArrayList<>();
         String status = "RUNNING", step = "Contact admission", detail = "Waiting for the scheduler.";
 
@@ -1121,6 +1289,11 @@ public final class FactionTests {
             operator = nbt.hasUniqueId("Operator") ? nbt.getUniqueId("Operator") : null;
             revision = nbt.getString("Revision");
             nativeEvidence = nbt.getString("NativeEvidence");
+            if (nbt.hasUniqueId("FixtureFirst") && nbt.hasUniqueId("FixtureSecond"))
+                fixtureActors = new UUID[]{nbt.getUniqueId("FixtureFirst"), nbt.getUniqueId("FixtureSecond")};
+            fixtureDimension = nbt.getInteger("FixtureDimension");
+            fixtureVictim = nbt.hasUniqueId("FixtureVictim") ? nbt.getUniqueId("FixtureVictim") : null;
+            fixtureHealth = nbt.getFloat("FixtureHealth");
             NBTTagList timeline = nbt.getTagList("Timeline", 10);
             for (int i = Math.max(0, timeline.tagCount() - 128); i < timeline.tagCount(); i++) {
                 observations.add(new TestObservation(timeline.getCompoundTagAt(i)));
@@ -1147,6 +1320,13 @@ public final class FactionTests {
             if (operator != null) nbt.setUniqueId("Operator", operator);
             nbt.setString("Revision", revision);
             nbt.setString("NativeEvidence", nativeEvidence);
+            if (fixtureActors.length == 2) {
+                nbt.setUniqueId("FixtureFirst", fixtureActors[0]);
+                nbt.setUniqueId("FixtureSecond", fixtureActors[1]);
+                nbt.setInteger("FixtureDimension", fixtureDimension);
+                if (fixtureVictim != null) nbt.setUniqueId("FixtureVictim", fixtureVictim);
+                nbt.setFloat("FixtureHealth", fixtureHealth);
+            }
             NBTTagList timeline = new NBTTagList();
             observations.forEach(entry -> timeline.appendTag(entry.write()));
             nbt.setTag("Timeline", timeline);
@@ -1154,6 +1334,13 @@ public final class FactionTests {
         }
 
         boolean terminal() { return !"RUNNING".equals(status) && !"STOPPING".equals(status); }
+
+        boolean acceptsFixtureDamage(UUID attacker, UUID victim) {
+            return !terminal() && !stop && QuickCombatTest.ID.equals(scenario)
+                    && "Native combat damage".equals(step) && fixtureActors.length == 2
+                    && attacker != null && victim != null && !attacker.equals(victim)
+                    && Arrays.asList(fixtureActors).contains(attacker) && Arrays.asList(fixtureActors).contains(victim);
+        }
 
         boolean needsAttention() { return !terminal() || "RECONCILIATION_REQUIRED".equals(status); }
 

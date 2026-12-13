@@ -53,8 +53,8 @@ public final class FactionTestMenu {
         sync.syncValue("screen", 0, screen);
         sync.syncValue("query", 0, query);
         ModularPanel panel = ModularPanel.defaultPanel("rdp_faction_tests", 316, 232);
-        panel.child(IKey.str("Faction campaign laboratory").asWidget().pos(8, 6).size(300, 12));
-        String[] tabs = {"Overview", "Systems", "Setup", "Live", "Results", "Performance"};
+        panel.child(IKey.str("Military simulation tests").asWidget().pos(8, 6).size(300, 12));
+        String[] tabs = {"Quick", "Sites", "Advanced", "Live", "Results", "Tools"};
         for (Tab tab : Tab.values()) {
             action(panel, sync, session, "tab_" + tab.name(), tabs[tab.ordinal()], 7 + tab.ordinal() * 51, 21, 50,
                     () -> session.select(tab));
@@ -90,27 +90,22 @@ public final class FactionTestMenu {
         action(panel, sync, session, "prev", "<", 8, 157, 32, () -> session.page(-1));
         action(panel, sync, session, "next", ">", 42, 157, 32, () -> session.page(1));
         action(panel, sync, session, "back", "Back", 76, 157, 36, () -> { session.picker = Picker.NONE; session.refresh(); });
-        String[] fields = {"Faction", "Mission", "Opponent", "Site", "Defender", "Subject", "Vehicle"};
-        Picker[] pickers = {Picker.FACTION, Picker.SCENARIO, Picker.OPPONENT, Picker.SITE,
-                Picker.DEFENDER, Picker.SUBJECT, Picker.VEHICLE};
-        for (int i = 0; i < fields.length; i++) {
-            final Picker picker = pickers[i];
-            action(panel, sync, session, "pick_" + picker.name(), fields[i], 8 + (i % 4) * 76,
-                    174 + (i / 4) * 17, 74, () -> {
-                        session.tab = Tab.SETUP;
-                        session.picker = picker;
-                        session.query = "";
-                        session.page = 0;
-                        session.confirmation = "";
-                        session.refresh();
-                    });
-        }
-        action(panel, sync, session, "mode", "Mode", 236, 191, 74, () -> session.mode());
+        action(panel, sync, session, "check", "Check here", 8, 177, 94, () -> {
+            try { session.text = String.join("\n\n", session.tests.check(session.player)); }
+            catch (CommandException failure) { session.text = failure.getMessage(); }
+        });
+        action(panel, sync, session, "rescan", "Rescan sites", 106, 177, 98, () -> {
+            try { session.text = session.tests.rescan(session.player); }
+            catch (CommandException failure) { session.text = failure.getMessage(); }
+        });
+        action(panel, sync, session, "mode", "Advanced mode", 208, 177, 100, () -> session.mode());
+        panel.child(IKey.str("Quick tests prepare themselves. Results show native evidence.")
+                .asWidget().pos(8, 197).size(300, 12));
         action(panel, sync, session, "preview", "Preview", 8, 213, 58, () -> session.preview());
-        action(panel, sync, session, "run", "Run / confirm", 68, 213, 84, () -> session.run());
+        action(panel, sync, session, "run", "Run selected", 68, 213, 84, () -> session.run());
         action(panel, sync, session, "stop", "Stop", 154, 213, 46, () -> session.stop());
         action(panel, sync, session, "export", "Export", 202, 213, 50, () -> session.export());
-        action(panel, sync, session, "context", "World", 254, 213, 54, () -> session.context());
+        action(panel, sync, session, "context", "Details", 254, 213, 54, () -> session.context());
         if (session != null) sync.onServerTick(session::tick);
         return panel;
     }
@@ -147,7 +142,7 @@ public final class FactionTestMenu {
         final FactionTests.Selection setup;
         Tab tab = Tab.OVERVIEW;
         Picker picker = Picker.NONE;
-        String text = "", query = "", selected = "", confirmation = "";
+        String text = "", query = "", selected = QuickCombatTest.ID, confirmation = "";
         List<Choice> choices = Collections.emptyList();
         int page, ticks;
 
@@ -190,6 +185,9 @@ public final class FactionTestMenu {
             Choice choice = choices.stream().filter(item -> item.id.equals(id)).findFirst().orElse(null);
             if (choice == null) { text = "Selection changed. Refresh and select again."; return; }
             confirmation = "";
+            if (id.startsWith("pick:")) {
+                picker = Picker.valueOf(id.substring(5)); query = ""; page = 0; refresh(); return;
+            }
             if (picker != Picker.NONE) {
                 switch (picker) {
                     case FACTION: setup.faction = id; setup.scenario = ""; setup.site = null; clearUnits(); break;
@@ -226,6 +224,7 @@ public final class FactionTestMenu {
         }
 
         void mode() {
+            if (tab != Tab.SETUP) { select(Tab.SETUP); return; }
             confirmation = "";
             if (!setup.survival) setup.survival = true;
             else if (!setup.advanceCooldown) setup.advanceCooldown = true;
@@ -234,17 +233,35 @@ public final class FactionTestMenu {
         }
 
         void preview() {
+            if (tab == Tab.OVERVIEW) {
+                choices.stream().filter(choice -> choice.id.equals(selected)).findFirst()
+                        .ifPresent(choice -> text = choice.detail);
+                return;
+            }
             try { text = previewText(); }
             catch (CommandException failure) { text = failure.getMessage(); }
         }
 
         void run() {
-            if (tab != Tab.SETUP) { text = "Choose a mission in Setup first."; return; }
+            if (tab == Tab.OVERVIEW) {
+                if (selected.isEmpty() || choices.stream().noneMatch(choice -> choice.id.equals(selected))) {
+                    text = "Select a quick test first."; return;
+                }
+                try {
+                    text = tests.quick(player, selected);
+                    if (text.startsWith("RUNNING ")) {
+                        selected = text.split(" ",3)[1]; tab = Tab.LIVE; page = 0; query = ""; refresh();
+                    }
+                }
+                catch (CommandException failure) { text = failure.getMessage(); }
+                return;
+            }
+            if (tab != Tab.SETUP) { text = "Choose a test on Quick, or customize a mission on Advanced."; return; }
             try {
                 String preview = previewText();
                 String reviewed = setupKey() + "\n" + preview;
                 if (!confirmation.equals(reviewed)) {
-                    text = preview + "\nPersistent world changes. Press Run / confirm again after reviewing.";
+                    text = preview + "\nPersistent world changes. Press Run selected again after reviewing.";
                     confirmation = reviewed;
                     return;
                 }
@@ -277,16 +294,7 @@ public final class FactionTestMenu {
 
         void context() {
             try {
-                if (tab != Tab.OVERVIEW) { text = "World controls are on Overview."; return; }
-                if (!"bind-world".equals(selected) && !"designate-site".equals(selected)) {
-                    text = String.join("\n", tests.inspectHere(player)); return;
-                }
-                if (!confirmation.equals(selected)) {
-                    confirmation = selected;
-                    text = "Confirm " + selected + " in this creative save. Campaign changes persist. Press World again."; return;
-                }
-                confirmation = "";
-                text = "bind-world".equals(selected) ? tests.bindCampaign(player) : tests.designateHere(player);
+                text = String.join("\n\n", tests.inspectHere(player));
             } catch (CommandException failure) { text = failure.getMessage(); }
         }
 
@@ -310,23 +318,33 @@ public final class FactionTestMenu {
                     }
                     text = "Choose " + picker.name().toLowerCase(Locale.ROOT) + ". Filter the list above.";
                 } else if (tab == Tab.SYSTEMS) {
-                    FactionTestCatalog.entries(FactionCore.INSTANCE).forEach(entry -> all.add(new Choice(entry.id,
-                            entry.title, entry.describe())));
                     int i = 0;
-                    for (String detail : tests.capabilities(player, "")) all.add(new Choice("capability:" + i++, first(detail), detail));
-                    text = "System coverage and configured capabilities. Select a row to inspect evidence and blockers.";
+                    for (String detail : tests.check(player)) all.add(new Choice("assignment:" + i++, first(detail), detail));
+                    text = "Structure ownership and native readiness near you. Select a row for its exact result. Rescan retries saved receipts.";
                 } else if (tab == Tab.OVERVIEW) {
-                    all.add(new Choice("bind-world", "Enable this world", "Enable persistent testing in this creative save. Press World to review."));
-                    all.add(new Choice("designate-site", "Designate here", "Stand inside a registered operational site. Press World to review."));
-                    all.add(new Choice("inspect", "Inspect here", "Press World to inspect the site at your position."));
-                    text = String.join("\n\n", tests.overview(player));
+                    all.add(new Choice(QuickCombatTest.ID, "Native combat", "Quick native combat\nCreative operator required. "
+                            + "Stand in clear ground outside existing sites. Run selected creates two small faction sites and "
+                            + "two enrolled Techguns soldiers nearby, stages a contact and drives a native gun burst, then observes attributed damage for up to 60 seconds. "
+                            + "This checks enrollment, faction permission and native damage. Autonomous AI selection is not asserted. "
+                            + "Actors are removed on completion or Stop. Test sites and combat effects persist. No files or UUIDs required."));
+                    tests.scenarios().values().stream().filter(scenario -> scenario.enabled).forEach(scenario ->
+                            all.add(new Choice(scenario.id, scenario.id, "Quick mission " + scenario.id + "\n"
+                                    + scenario.faction + " / " + scenario.trigger + "\nRun selected enables this creative test save, "
+                                    + "finds nearby loaded sites and eligible units, and starts the existing native outcome tracker. "
+                                    + "Missing mission-specific equipment is reported as BLOCKED. Campaign effects persist. "
+                                    + "No area properties file, enable-world step, or UUID selection is required.")));
+                    text = "Select Native combat and press Run selected. No world binding or external setup files needed. "
+                            + "Configured missions automatically use nearby loaded sites and assets. Inspect assignments on Sites.";
                 } else if (tab == Tab.SETUP) {
+                    for (Picker field : Picker.values()) if (field != Picker.NONE)
+                        all.add(new Choice("pick:" + field.name(), "Choose " + field.name().toLowerCase(Locale.ROOT), "Choose an advanced field."));
                     text = "Mission: " + setup.scenario + "\nFaction: " + setup.faction + "\nOpponent: " + setup.opponent
                             + "\nSite: " + setup.site + "\nDefender: " + setup.defender + "\nSubject: " + setup.subject
                             + "\nVehicle: " + setup.vehicle + "\nMode: " + (!setup.survival ? "manual trigger"
                                 : setup.advanceCooldown ? "normal trigger + recorded cooldown assistance" : "strict normal trigger")
-                            + "\nChoose fields below, Preview, then Run / confirm.";
+                            + "\nChoose fields from the list. Preview, then Run selected to confirm.";
                 } else if (tab == Tab.PERFORMANCE) {
+                    FactionTestCatalog.entries(FactionCore.INSTANCE).forEach(entry -> all.add(new Choice(entry.id, entry.title, entry.describe())));
                     text = String.join("\n\n", tests.performance(player));
                 } else {
                     for (String id : tests.runIds(tab == Tab.LIVE)) {

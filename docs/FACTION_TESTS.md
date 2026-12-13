@@ -1,15 +1,20 @@
 # Faction simulation and testing
 
-Open `/faction menu` in Minecraft 1.12.2 with ModularUI 3.1.6 installed. The menu and test commands require server operator level 4. The current dashboard has Overview, Systems, Setup, Live, Results and Performance views with searchable selection lists and scrolling details. See [the testing design and acceptance matrix](TEST_HARNESS_DESIGN.md) for current coverage and remaining gates.
+Open `/faction test` or `/faction menu` with ModularUI installed and operator level 4. Start on **Quick**, select **Native combat**, and press **Run selected** in creative mode on clear ground outside existing claims. The test creates two 5-by-5 registered faction sites, spawns and enrolls two native Techguns soldiers, stages a hostile contact, drives a native gun burst, and waits up to 60 seconds for attributed damage. It checks enrollment, faction permission and native damage, without asserting autonomous AI selection. No JVM flags, properties files, UUIDs, world binding, or staged units are required. Actors are removed after completion or Stop. Test sites and combat effects persist. An admitted run opens **Live** automatically.
 
-For persistent creative testing, select **Enable this world** on Overview, press **World**, review and press **World** again. Stand inside each registered operational test site and use **Designate here** the same way. World changes remain after Stop. **Inspect here** reads native site readiness and enrolled assets. Select a run on Live or Results and press **Export** for a local report. The disposable-save workflow below remains supported for legacy fixtures.
+Other Quick rows use the loaded mission definitions and automatically select nearby loaded sites and eligible units. Starting one enables this creative test save and records nearby test areas automatically. Mission-specific launchers, pilots, supplies, and native facilities still have to exist. Missing equipment is recorded as BLOCKED. Native combat is the self-contained smoke test. A PASS proves only the stated observed outcome.
 
-- **Systems** shows configured factions, missions, installed vehicles, provider health, event triggers, expected outcomes and explicit coverage gaps. Registry availability and native mission support are reported separately.
-- **Setup** provides searchable choices for missions, factions, sites, units and vehicles. Use **Preview**, then press **Run / confirm** twice against the reviewed selection.
+- **Sites** reads nearby RC and saved Techguns placement receipts, configured owners, assignments, and blockers. **Rescan sites** queues loaded nearby chunks and replays saved Techguns callbacks. **Check here** also includes live site and asset readiness.
+- **Advanced** retains explicit selection of missions, factions, sites, units and vehicles. Select fields in the list, use **Preview**, then confirm **Run selected**. **Tools** retains capability coverage and performance information.
 - **Live** shows test progress and production activity. Select a test run and press **Stop** to save withdrawal intent. **Results** retains up to 256 historical runs; unresolved native work remains visible on Live.
 
 ```text
 /faction menu
+/faction test
+/faction check
+/faction test quick quick-native-combat
+/faction test quick <loaded-scenario>
+/faction test rescan
 /faction capabilities [faction]
 /faction test list
 /faction test preview <scenario> <preset>
@@ -19,7 +24,11 @@ For persistent creative testing, select **Enable this world** on Overview, press
 /faction test results [runId]
 ```
 
-## Designate a test save
+`/faction check` replaces the old generic diagnostic output. `diagnostic`, `diagnostics`, and `doctor` remain compatibility aliases and return the same live checks. They are omitted from completion and help. Read-only checks never enable testing or change a world.
+
+## Advanced fixtures
+
+The file-based workflows below remain available for specialist tests. The Quick native combat test does not require them. For manual advanced setup, `/faction test bind confirm` enables the current creative save and `/faction test designate confirm` records the registered site you are standing in.
 
 Use a disposable copy of the Minecraft save with the desired modpack configuration. Start Minecraft with `-Drdp.factionTests.save=<absolute path to the copied world folder>`. In that world folder, create `rdp-faction-test-areas.properties` with one line per authorized test site in the format `registered-site-uuid=x,y,z`. An entry for a survival contact test must be inside its site, loaded, clear, and on solid ground. Stage the opposing unit just outside the site. Use `/faction site list` to find the registered site UUIDs.
 

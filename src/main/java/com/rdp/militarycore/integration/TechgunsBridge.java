@@ -24,6 +24,19 @@ public final class TechgunsBridge {
         this.core = core;
     }
 
+    /** Null leaves unassigned Techguns teams entirely under native control. */
+    public static Boolean managedFriendship(EntityLivingBase victim, Entity source) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (core == null || core.getSimulation() == null || source == null || victim.world != source.world
+                || !core.getSimulation().belongsToServer(victim.world)) return null;
+        com.rdp.militarycore.simulation.SimulationRuntime runtime = core.getSimulation();
+        SimulationData.Asset defender = runtime.activeAsset(victim), attacker = runtime.activeAsset(source);
+        if (defender == null || attacker == null || runtime.data().getActor(defender.id) == null
+                || runtime.data().getActor(attacker.id) == null) return null;
+        return !core.areHostile(attacker.owner, defender.owner)
+                || !runtime.registeredSites().permitsTroopTarget(source, victim);
+    }
+
     public static String helicopterFaction(AttackHelicopter helicopter) {
         FactionCore core = FactionCore.INSTANCE;
         if (core == null || !(helicopter.world instanceof WorldServer)) return null;
