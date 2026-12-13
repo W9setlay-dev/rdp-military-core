@@ -95,6 +95,7 @@ public final class AirDefenseFixture {
     }
     private void step(SimulationRuntime runtime) throws Exception {
         if (Boolean.getBoolean("rdp.airDefense.fixtureLegacy")) {
+            keepTicking(new BlockPos(world.getSpawnPoint().getX()+44,65,world.getSpawnPoint().getZ()+48));
             complete = legacy.step(runtime, world, ticks);
             return;
         }

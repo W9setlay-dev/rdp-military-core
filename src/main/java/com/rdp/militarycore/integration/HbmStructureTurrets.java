@@ -43,10 +43,14 @@ public final class HbmStructureTurrets {
     /** Managed turrets fail closed when their ownership or player membership cannot be resolved. */
     public static boolean permitsControl(TileEntity turret, net.minecraft.entity.player.EntityPlayer player) {
         if (turret == null || !turret.getTileData().hasUniqueId(SITE)) return true;
-        if (!(turret.getWorld() instanceof WorldServer) || player == null
-                || player.world != turret.getWorld() || player.isDead) return false;
+        if (!(turret.getWorld() instanceof WorldServer)
+                || !(player instanceof net.minecraft.entity.player.EntityPlayerMP)
+                || player instanceof net.minecraftforge.common.util.FakePlayer
+                || player.world != turret.getWorld() || !player.isEntityAlive() || player.isSpectator()) return false;
         WorldServer world = (WorldServer) turret.getWorld();
-        if (!world.getMinecraftServer().isCallingFromMinecraftThread()) return false;
+        if (!world.getMinecraftServer().isCallingFromMinecraftThread()
+                || ((net.minecraft.entity.player.EntityPlayerMP) player).connection == null
+                || world.getMinecraftServer().getPlayerList().getPlayerByUUID(player.getUniqueID()) != player) return false;
         FactionCore core = FactionCore.INSTANCE;
         SimulationRuntime runtime = core == null ? null : core.getSimulation();
         if (runtime == null || !runtime.belongsToServer(world) || !runtime.isLoaded()

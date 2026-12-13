@@ -432,11 +432,16 @@ final class SiteOperations {
         if (world == null || !current(point, world)) return "site unavailable in loaded world";
         if (point.mapping.defense == null) return "defense pads not configured";
         if (!currentForDefense(point, world)) return "native defense held by site autonomy";
+        if (!site.defenseArmed) return "HOLD: site defense disarmed";
+        boolean crewAvailable = StationedDefenseCrew.authorizes(world, site, null);
         for (RcSiteConfig.Slot pad : point.mapping.slots) {
             if (!point.mapping.defense.pads.contains(pad.id) || WarTechProvider.isRadarType(pad.type)) continue;
             Entity launcher = world.getEntityFromUuid(padId(point, pad));
             if (launcher == null || !livePad(point, launcher) || !site.owner.equals(SiteDeployment.Vehicle.team(launcher))
-                    || !operational(launcher)) continue;
+                    || WarTechProvider.mobileDefenseReadiness(launcher, site.owner, Integer.MAX_VALUE, false).coverage <= 0) continue;
+            boolean staffed = StationedDefenseCrew.authorizes(world, site, launcher);
+            crewAvailable |= staffed;
+            if (!staffed) continue;
             for (ActiveSite peer : active.values()) {
                 if (currentForDefense(peer, world) && networkPeers(point, peer, world)
                         && hasRadar(peer, launcher, point.mapping.defense.linkRange)) return null;
@@ -446,7 +451,7 @@ final class SiteOperations {
             if (site.bounds.contains(tile.getPos()) && WarTechProvider.blockDefenseReady(tile, site.owner)
                     && StationedDefenseCrew.authorizes(world, site, null)) return null;
         }
-        return "operational launcher or linked radar unavailable";
+        return crewAvailable ? "operational launcher or linked radar unavailable" : "HOLD: live stationed crew required";
     }
 
     boolean permitsBlock(SimulationData.Site site, WorldServer world, String team, Entity target) {

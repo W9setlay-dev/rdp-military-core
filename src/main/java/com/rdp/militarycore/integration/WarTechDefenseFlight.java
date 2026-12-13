@@ -14,6 +14,7 @@ import net.minecraft.world.WorldServer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.Objects;
 import java.util.UUID;
 
 /** Persists the site and target authorized by a faction defense launch. */
@@ -21,6 +22,7 @@ public final class WarTechDefenseFlight {
     private static final String ENGAGEMENT = "RdpWarTechDefense";
     private static final String ENGAGEMENT_REPORTED = "EngagementReported";
     private static final String DESTRUCTION_REPORTED = "DestructionReported";
+    private static final String BLOCK_IDENTITY = "RdpWarTechDefenseIdentity";
     private static final Logger LOGGER = LogManager.getLogger("rdp-military-core-wartec-defense");
 
     private WarTechDefenseFlight() {}
@@ -37,6 +39,11 @@ public final class WarTechDefenseFlight {
         bind(sites, sites.nativeMissileSite((WorldServer) launcher.getWorld(), launcher.getPos()), missile, target);
         NBTTagCompound engagement = missile.getEntityData().getCompoundTag(ENGAGEMENT);
         if (engagement.hasUniqueId("Site")) {
+            if (!launcher.getTileData().hasUniqueId(BLOCK_IDENTITY)) {
+                launcher.getTileData().setUniqueId(BLOCK_IDENTITY, UUID.randomUUID());
+                launcher.markDirty();
+            }
+            engagement.setUniqueId("BlockIdentity", launcher.getTileData().getUniqueId(BLOCK_IDENTITY));
             engagement.setLong("BlockLauncher", launcher.getPos().toLong());
             engagement.setString("BlockLauncherType", launcher.getClass().getName());
         }
@@ -76,17 +83,24 @@ public final class WarTechDefenseFlight {
         if (sites == null || !faction.equals(missile.getOwnerTeam())) return false;
         UUID site = engagement.getUniqueId("Site");
         Entity launcher = engagement.hasUniqueId("Launcher")
-                ? world.getEntityFromUuid(engagement.getUniqueId("Launcher")) : null;
+                ? world.getEntityFromUuid(Objects.requireNonNull(engagement.getUniqueId("Launcher"))) : null;
         com.rdp.militarycore.simulation.SimulationRuntime runtime = FactionCore.INSTANCE == null
                 ? null : FactionCore.INSTANCE.getSimulation();
         if (runtime == null || !runtime.isLoaded() || !runtime.belongsToServer(world)) return false;
         SimulationData.Site station = runtime.data().getSite(site);
+        if (engagement.hasUniqueId("Launcher")) {
+            SimulationData.Asset asset = launcher == null ? null : runtime.activeAsset(launcher);
+            if (asset == null || !site.equals(asset.siteId) || !faction.equals(asset.owner)
+                    || launcher.isBeingRidden() || !faction.equals(SiteDeployment.Vehicle.team(launcher))) return false;
+        }
         if (engagement.hasKey("BlockLauncher", 4)) {
             net.minecraft.util.math.BlockPos position = net.minecraft.util.math.BlockPos.fromLong(engagement.getLong("BlockLauncher"));
             if (!world.isBlockLoaded(position)) return false;
             TileEntity tile = world.getTileEntity(position);
             if (tile == null || tile.isInvalid() || !tile.getClass().getName().equals(engagement.getString("BlockLauncherType"))
                     || station == null || !station.bounds.contains(position)) return false;
+            if (engagement.hasUniqueId("BlockIdentity") && (!tile.getTileData().hasUniqueId(BLOCK_IDENTITY)
+                    || !engagement.getUniqueId("BlockIdentity").equals(tile.getTileData().getUniqueId(BLOCK_IDENTITY)))) return false;
             try {
                 if (!faction.equals(tile.getClass().getMethod("getOwnerTeam").invoke(tile))) return false;
             } catch (ReflectiveOperationException | LinkageError incompatible) {

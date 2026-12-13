@@ -578,8 +578,7 @@ public final class RegisteredSites {
         if (event.isCanceled() || source == null || source == victim || source.isDead
                 || !(source instanceof EntityLivingBase) || !(damage.getClass() == EntityDamageSource.class)
                 || damage.getImmediateSource() != source || victim.world.isRemote
-                || !(victim.world instanceof WorldServer)
-                || !(victim.world.getMinecraftServer() != null && ((WorldServer) victim.world).getMinecraftServer().isCallingFromMinecraftThread())) return;
+                || !runtime.belongsToServer(victim.world)) return;
 
         SimulationData.Asset asset = runtime.activeAsset(victim);
         if (asset == null || !"customnpcs:customnpc".equals(asset.registryId) || !isCivilian(asset)
@@ -1020,7 +1019,8 @@ public final class RegisteredSites {
     @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.HIGHEST)
     public void troopAttack(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
         net.minecraft.entity.Entity source = event.getSource().getTrueSource();
-        if (source == null || source.world.isRemote) return;
+        if (source == null || !runtime.ownsWorld(source.world)
+                || !runtime.ownsWorld(event.getEntityLiving().world)) return;
         if (source.getEntityData().hasUniqueId("RdpMcHeliCrewVehicle")) {
             if (!McHeliGround.permitsCrewDamage(source, event.getEntityLiving())) event.setCanceled(true);
         } else if (!permitsTroopTarget(source, event.getEntityLiving())) {
@@ -1032,7 +1032,7 @@ public final class RegisteredSites {
     public void terrainDamage(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
         if (provider == null || !runtime.isLoaded() || event.isCanceled()
                 || !(event.getEntityLiving() instanceof net.minecraft.entity.EntityLiving)
-                || !(event.getEntity().world instanceof WorldServer)) return;
+                || !runtime.belongsToServer(event.getEntity().world)) return;
         Entity attacker = event.getSource().getTrueSource();
         deployment.report((WorldServer) event.getEntity().world,
                 (net.minecraft.entity.EntityLiving) event.getEntityLiving(), attacker);

@@ -18,13 +18,7 @@ import net.minecraftforge.event.world.ExplosionEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
 /**
  * Authorizes HBMCE engagements while leaving launcher and projectile effects
@@ -227,6 +221,11 @@ public final class HbmMissileDefense {
             Entity target = tracking(missile);
             NBTTagCompound engagement = new NBTTagCompound();
             engagement.setLong("Pad", pad.getPos().toLong());
+            if (!pad.getTileData().hasUniqueId("RdpHbmDefenseIdentity")) {
+                pad.getTileData().setUniqueId("RdpHbmDefenseIdentity", UUID.randomUUID());
+                pad.markDirty();
+            }
+            engagement.setUniqueId("PadIdentity", Objects.requireNonNull(pad.getTileData().getUniqueId("RdpHbmDefenseIdentity")));
             engagement.setUniqueId("Site", site.id);
             engagement.setString("Faction", site.owner);
             if (target != null) {
@@ -392,6 +391,11 @@ public final class HbmMissileDefense {
         if (!launch.hasUniqueId("Target") || !launch.hasUniqueId("Site"))
             return null;
         BlockPos pad = BlockPos.fromLong(launch.getLong("Pad"));
+        if (!world.isBlockLoaded(pad)) return null;
+        TileEntity launcher = world.getTileEntity(pad);
+        if (launcher == null || launcher.isInvalid() || Archive.PAD == null || !Archive.PAD.isInstance(launcher)) return null;
+        if (launch.hasUniqueId("PadIdentity") && (!launcher.getTileData().hasUniqueId("RdpHbmDefenseIdentity")
+                || !launch.getUniqueId("PadIdentity").equals(launcher.getTileData().getUniqueId("RdpHbmDefenseIdentity")))) return null;
         SimulationData.Site site = sites.nativeMissileSite(world, pad);
         if (site == null || !site.id.equals(launch.getUniqueId("Site"))
                 || !site.owner.equals(launch.getString("Faction")))
@@ -402,7 +406,8 @@ public final class HbmMissileDefense {
 
     private static boolean targetAllowed(WorldServer world, RegisteredSites sites, SimulationData.Site site,
             Entity target) {
-        if (!sites.permitsNativeMissileDefense(world, site) || !isBallistic(target) || target.isDead
+        if (!sites.permitsNativeMissileDefense(world, site) || !StationedDefenseCrew.authorizes(world, site, null)
+                || !isBallistic(target) || target.isDead
                 || target.world != world || !target.isAddedToWorld())
             return false;
         String faction = originFaction(target);

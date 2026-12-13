@@ -21,6 +21,7 @@ hs_err_pid*.log
 !/scripts/Test-FactionHarness.ps1
 !/scripts/Prepare-FactionLabConfig.ps1
 !/scripts/verify-faction-harness.cjs
+!/scripts/verify-air-defense.cjs
 /integration/
 *.md
 !/MODLOG.md
