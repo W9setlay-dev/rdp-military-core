@@ -343,7 +343,7 @@ public final class SiteAuthorization {
         return true;
     }
 
-    private boolean authorizedToEnter(EntityPlayer player, SimulationData data,
+    public boolean authorizedToEnter(EntityPlayer player, SimulationData data,
                                       SimulationData.Site site, BlockPos position) {
         if (player.canUseCommand(4, "faction")) return true;
         if (hasLowReputation(player, data, site.owner)) return false;

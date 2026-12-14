@@ -60,6 +60,13 @@ public final class WarfareRuntime {
         try {
             if (admission == null || admissionTick != now) {
                 MissionBudget candidate = new MissionBudget();
+                for (NBTTagCompound operation : com.rdp.militarycore.warfare.uid.UidLedger.get(world).operations()) {
+                    if (com.rdp.militarycore.warfare.uid.UidLedger.holds(operation)) {
+                        String idOwner = "uid/" + operation.getUniqueId("Id");
+                        candidate.add(idOwner, operation.getString("Owner"), operation.getInteger("Dimension"), MissionBudget.Category.OTHER);
+                        candidate.occupy(idOwner, operation.getInteger("Dimension"), BlockPos.fromLong(operation.getLong("Goal")), true, operation.getLong("Created"));
+                    }
+                }
                 for (OperationRecord operation : runtime.data().getOperations()) if ("convoy".equals(operation.sourceOwner) && operation.phase != OperationRecord.Phase.PROPOSED && !operation.phase.isTerminal()) {
                     candidate.add("convoy/" + operation.sourceId, operation.faction, operation.dimension, MissionBudget.Category.OTHER);
                 }
@@ -266,7 +273,7 @@ public final class WarfareRuntime {
                 if (!underground && engine && distance <= 32 * 32 && moving(target)) {
                     observe(world, asset.owner, observer, target, ThreatBoard.Sensor.ACOUSTIC, ThreatBoard.Iff.HOSTILE, .55);
                 }
-                if ((underground || target.onGround && engine) && moving(target) && distance <= 48 * 48
+                if (!underground && target.onGround && engine && moving(target) && distance <= 48 * 48
                         && PostureRegistry.get(world).defense(site.id, site.defenseArmed) == PostureRegistry.Defense.BLACK) {
                     observe(world, asset.owner, observer, target, ThreatBoard.Sensor.SEISMIC, ThreatBoard.Iff.HOSTILE, underground ? .8 : .6, kind);
                 }

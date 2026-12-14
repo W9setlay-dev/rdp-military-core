@@ -43,7 +43,7 @@ public class ClaimAccessPolicyTest {
     }
 
     @Test
-    public void productionSourcesDoNotReferenceBlockBreakEvents() throws IOException {
+    public void onlyUidMayObserveBreakEventsAndNeverCancelPlayerMining() throws IOException {
         Path[] sourceFiles;
         try (Stream<Path> paths = Files.walk(Paths.get("src", "main", "java"))) {
             sourceFiles = paths.filter(path -> path.toString().endsWith(".java"))
@@ -51,7 +51,9 @@ public class ClaimAccessPolicyTest {
         }
         for (Path path : sourceFiles) {
             String source = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
-            Assert.assertFalse(path.toString(), source.contains("BreakEvent"));
+            if (path.endsWith("UidRuntime.java") || path.endsWith("UidTerrain.java")) {
+                Assert.assertFalse(path.toString(), source.contains("setCanceled("));
+            } else Assert.assertFalse(path.toString(), source.contains("BreakEvent"));
         }
     }
 

@@ -66,3 +66,21 @@ slice zero. Feet therefore use +1, with actual block checks. No upward deck sear
 Native WarTech planning APIs were inspected; their scope/role authority remains
 required. PlanningCommand and MCH_WarTechWeaponRelease are not public constructors/
 release APIs, respectively; avoid reflective bypass of their native admission.
+
+## 2026-12-14 — Underground Interception Drill
+
+Checkpointed prior faction-war work as fef6dd1. Added mapped physical, redstone-
+powered faction seismic sensors, finite drill/charge allocations and inventory-
+backed restocking, loaded-only excavation/movement evidence, site/player IFF,
+shared admission and a core drill entity with a persisted fuse. HBM CE 2.6.1.0
+BlockChargeMiner.explode(World,BlockPos,Entity) uses ExplosionNT(4), NOHURT and
+ALLDROP and skips the ordinary Forge detonation event; the pinned, UID-scoped
+ExplosionNT block-phase hook filters protected cells before native destruction.
+Hostile UID damage is separately attributed. Unrelated HBM explosions retain
+their native behavior. UID recipes/models, operator commands and a dedicated
+initial/cold-reopen fixture are included.
+
+PASS: 383 tests, zero failures/errors/skips with the corrected configuration
+candidate, release bytecode verification and the reduced-server UID pair.
+See docs/UNDERGROUND_INTERCEPTION_DRILL.md for hashes, evidence and NOT_RUN
+client/full-pack/water/movement/provider-failure boundaries. Lab remains untouched.

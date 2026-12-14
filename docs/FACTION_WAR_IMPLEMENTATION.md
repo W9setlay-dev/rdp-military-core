@@ -355,3 +355,18 @@ Prior scheduler evidence remains under
 `build/release-evidence/war-foundation-20261213-final/`. A later installation must
 back up its save: older binaries cannot safely consume the new persistent data.
 No power-loss durability guarantee or live-save acceptance is claimed.
+
+## Underground Interception Drill — 2026-12-14
+
+The previous faction-war work is checkpointed as `fef6dd1`. UID is a separate
+change: physical faction sensors/launchers, permission-aware seismic contacts,
+finite stock and a persisted core drill with a scoped native HBM mining charge.
+The site/command/config contract and verification limits are in
+`UNDERGROUND_INTERCEPTION_DRILL.md`; baseline/config drift is in `UID_BASELINE.md`.
+
+Java 8 fullPack build and release checks PASS, 383 tests, zero failures/errors/
+skips using the corrected configuration candidate. Reduced-server initial/cold
+JVM pair PASS at `build/release-evidence/uid-2026-12-14T14-26-30-776Z/evidence.json`.
+Candidate SHA-256: `46BA1E09C06DD440DEC620F54B0ABD9DEFC5A93A87D7498EC5C8356AD70CA510`.
+No live Lab promotion, client/two-player or complete water/movement/provider-
+failure runtime acceptance is claimed. The full faction-war design remains PARTIAL.

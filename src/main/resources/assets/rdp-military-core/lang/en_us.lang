@@ -1,0 +1,4 @@
+tile.rdp.uid_sensor.name=Seismic Sensor / UID Launcher
+item.rdp.uid_cartridge.name=UID Drill Cartridge
+entity.rdp-military-core.underground_interception_drill.name=Underground Interception Drill
+death.attack.uid=%1$s was intercepted by an underground drill

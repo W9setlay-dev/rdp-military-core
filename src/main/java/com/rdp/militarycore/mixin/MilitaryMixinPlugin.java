@@ -15,6 +15,10 @@ import java.util.Set;
 public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".MixinHbmUidCharge")) {
+            return ProviderArchive.matches(ProviderArchive.sourceOf("hbm"), com.rdp.militarycore.warfare.uid.HbmUidCharge.SHA256)
+                    && hasNativeMethod(targetClassName, "func_77279_a", "(Z)V");
+        }
         if (mixinClassName.endsWith(".MixinTechgunsHelicopterVolley")) {
             boolean supported = hasNativeMethod(targetClassName, "func_75250_a", "()Z");
             if (!supported) org.apache.logging.log4j.LogManager.getLogger("rdp_military_adapters").warn("Techguns native volley task unavailable; retaining native helicopter AI");
@@ -242,5 +246,7 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
     @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
     @Override public List<String> getMixins() { return null; }
     @Override public void preApply(String targetName, ClassNode target, String mixinName, IMixinInfo info) {}
-    @Override public void postApply(String targetName, ClassNode target, String mixinName, IMixinInfo info) {}
+    @Override public void postApply(String targetName, ClassNode target, String mixinName, IMixinInfo info) {
+        if (mixinName.endsWith(".MixinHbmUidCharge")) com.rdp.militarycore.warfare.uid.HbmUidCharge.transformed();
+    }
 }

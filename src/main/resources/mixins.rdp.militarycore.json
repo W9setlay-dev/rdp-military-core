@@ -8,6 +8,7 @@
   "plugin": "com.rdp.militarycore.mixin.MilitaryMixinPlugin",
   "mixins": [
     "MixinFactionBlockWrites",
+    "MixinHbmUidCharge",
     "MixinHbmRadarContacts",
     "MixinCoreRadarDetectable",
     "MixinMCHAirTargeting",

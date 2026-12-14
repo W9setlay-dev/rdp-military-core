@@ -17,12 +17,36 @@ public final class WarfareCommand extends CommandBase {
     public WarfareCommand(FactionCore core) { this.core = core; }
     @Override public String getName() { return "factionwar"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
-    @Override public String getUsage(ICommandSender sender) { return "/factionwar status|contacts|posture|trench|crew|crew-board|crew-leave|task-air|convoy|highway|strikes|cancel|reconcile|faction|reload"; }
+    @Override public String getUsage(ICommandSender sender) { return "/factionwar status|contacts|posture|trench|uid|crew|crew-board|crew-leave|task-air|convoy|highway|strikes|cancel|reconcile|faction|reload"; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         if (!(sender.getEntityWorld() instanceof WorldServer) || core.warfare() == null || !core.getSimulation().isLoaded()) throw new CommandException("Warfare service unavailable");
         WorldServer world = (WorldServer) sender.getEntityWorld(); SimulationRuntime runtime = core.getSimulation();
         if (!sender.canUseCommand(2, getName())) throw new CommandException("commands.generic.permission");
         try {
+            if ("uid".equals(args.length == 0 ? "" : args[0])) {
+                if (core.uid() == null) throw new IllegalStateException("UID service unavailable");
+                if (args.length == 1 || args.length == 2 && "status".equals(args[1])) {
+                    for (NBTTagCompound sensor : com.rdp.militarycore.warfare.uid.UidLedger.get(world).sensors())
+                        if (sensor.getInteger("Dimension") == world.provider.getDimension()) send(sender, core.uid().describe(world, sensor.getUniqueId("Id"), null));
+                    for (NBTTagCompound op : com.rdp.militarycore.warfare.uid.UidLedger.get(world).operations())
+                        if (op.getInteger("Dimension") == world.provider.getDimension()) send(sender, op.getUniqueId("Id") + " " + op.getString("State")
+                                + " contactAge=" + (com.rdp.militarycore.warfare.uid.UidRuntime.now(world) - op.getLong("ContactAt"))
+                                + " fuse=" + op.getInteger("Fuse") + " travel=" + op.getInteger("Travel") + " " + op.getString("Reason"));
+                    return;
+                }
+                admin(sender);
+                if (args.length == 3 && "cancel".equals(args[1])) { core.uid().cancel(world, UUID.fromString(args[2])); send(sender, "UID cancelled; stock consumed"); return; }
+                if (args.length == 3 && "commission".equals(args[1])) {
+                    SimulationData.Site site = site(runtime, args[2], world);
+                    for (com.rdp.militarycore.warfare.uid.UidAnchor anchor : runtime.registeredSites().uidAnchors(site))
+                        send(sender, "UID sensor " + core.uid().commission(world, site, anchor));
+                    return;
+                }
+                if (args.length == 4 && "restock".equals(args[1])) {
+                    core.uid().restock(world, UUID.fromString(args[2]), getCommandSenderAsPlayer(sender), parseInt(args[3], 1, 64)); send(sender, "UID restocked from inventory"); return;
+                }
+                throw new WrongUsageException("/factionwar uid status|commission <site>|restock <sensor> <units>|cancel <operation>");
+            }
             if (args.length == 0 || args.length == 1 && "status".equals(args[0])) {
                 send(sender, "Warfare: server fusion, persistent crew, native sortie ledger and terrain journal; policy fusionTicks=" + core.warfare().policy().fusionTicks);
                 send(sender, "posture <site-uuid> [GREEN|YELLOW|RED|BLACK]; trench dig <site-uuid> <request-uuid> <x> <y> <z> <x> <y> <z> confirm");
@@ -129,7 +153,8 @@ public final class WarfareCommand extends CommandBase {
     private static void addMember(Map<UUID, ConvoyActor.Role> members, UUID id, ConvoyActor.Role role) { if (members.putIfAbsent(id, role) != null) throw new IllegalArgumentException("A vehicle cannot fill two convoy roles"); }
     private static void report(ICommandSender sender, String result, Throwable failure) { send(sender, failure == null ? result : "Construction held: " + failure.getMessage()); }
     @Override public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender, String[] args, BlockPos position) {
-        if (args.length == 1) return getListOfStringsMatchingLastWord(args, "status", "contacts", "posture", "trench", "crew", "crew-board", "crew-leave", "task-air", "convoy", "highway", "strikes", "cancel", "reconcile", "faction", "reload");
+        if (args.length == 1) return getListOfStringsMatchingLastWord(args, "status", "contacts", "posture", "trench", "uid", "crew", "crew-board", "crew-leave", "task-air", "convoy", "highway", "strikes", "cancel", "reconcile", "faction", "reload");
+        if (args.length == 2 && "uid".equals(args[0])) return getListOfStringsMatchingLastWord(args, "status", "commission", "restock", "cancel");
         if (args.length == 2 && "convoy".equals(args[0])) return getListOfStringsMatchingLastWord(args, "start", "status", "halt", "resume", "restore");
         if (args.length == 3 && "reconcile".equals(args[0])) return getListOfStringsMatchingLastWord(args, "parked", "retire");
         if (args.length == 4 && "task-air".equals(args[0])) return getListOfStringsMatchingLastWord(args, "CAS", "BAI");

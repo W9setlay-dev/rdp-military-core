@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shaped","pattern":["III","RQR","IPI"],"key":{"I":{"item":"minecraft:iron_ingot"},"R":{"item":"minecraft:redstone"},"Q":{"item":"minecraft:quartz"},"P":{"item":"minecraft:piston"}},"result":{"item":"rdp-military-core:uid_sensor"}}

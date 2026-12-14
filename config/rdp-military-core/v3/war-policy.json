@@ -15,5 +15,18 @@
   "interdictionLimit": 1,
   "convoySpinupTicks": 100,
   "movingRadarPercent": 25,
-  "trenchCost": 4
+  "trenchCost": 4,
+  "uid": {
+    "range": 48,
+    "perimeter": 8,
+    "movementReadings": 3,
+    "movementTicks": 40,
+    "cooldown": 600,
+    "fuse": 40,
+    "lifetime": 1200,
+    "contactLifetime": 200,
+    "sensorBudget": 16,
+    "entityBudget": 128,
+    "maxOperations": 4096
+  }
 }

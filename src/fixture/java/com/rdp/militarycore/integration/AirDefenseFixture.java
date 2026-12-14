@@ -49,6 +49,7 @@ public final class AirDefenseFixture {
     private final NativeConvoyFixture convoy = new NativeConvoyFixture();
     private final NativeScheduledStrikeFixture scheduledStrike = new NativeScheduledStrikeFixture();
     private final NativeMobileRadarFixture mobileRadar = new NativeMobileRadarFixture();
+    private final NativeUidFixture uid = new NativeUidFixture();
     @SubscribeEvent public void crewDamage(net.minecraftforge.event.entity.living.LivingHurtEvent event) { cas.observeCrewDamage(event); convoy.observeCrewDamage(event); }
 
     @Mod.EventHandler public void init(FMLInitializationEvent event) {
@@ -99,6 +100,11 @@ public final class AirDefenseFixture {
         }
     }
     private void step(SimulationRuntime runtime) throws Exception {
+        if (Boolean.getBoolean("rdp.airDefense.fixtureUid")) {
+            keepTicking(new BlockPos(world.getSpawnPoint().getX()+34, 64, world.getSpawnPoint().getZ()+34));
+            keepTicking(new BlockPos(world.getSpawnPoint().getX()+48, 50, world.getSpawnPoint().getZ()+36));
+            complete = uid.step(runtime, world, ticks); return;
+        }
         if (Boolean.getBoolean("rdp.airDefense.fixtureRadar")) {
             keepTicking(new BlockPos(world.getSpawnPoint().getX()+40, 65, world.getSpawnPoint().getZ()+40));
             complete = mobileRadar.step(runtime, world, ticks); return;

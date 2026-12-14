@@ -93,6 +93,8 @@ public final class FactionCore {
     private com.rdp.militarycore.warfare.WarfareRuntime warfare;
 
     public com.rdp.militarycore.warfare.WarfareRuntime warfare() { return warfare; }
+    private com.rdp.militarycore.warfare.uid.UidRuntime uid;
+    public com.rdp.militarycore.warfare.uid.UidRuntime uid() { return uid; }
     private FactionTests factionTests;
     private V2ConfigLoader v2Config;
     private java.nio.file.Path v3ProfilePath;
@@ -110,6 +112,8 @@ public final class FactionCore {
         FactionPlayerCapability.register();
         EntityRegistry.registerModEntity(new ResourceLocation(MOD_ID, "core_guided_projectile"),
                 CoreGuidedProjectile.class, "core_guided_projectile", 1, this, 192, 3, true);
+        EntityRegistry.registerModEntity(new ResourceLocation(MOD_ID, "underground_interception_drill"),
+                com.rdp.militarycore.warfare.uid.EntityUidDrill.class, "underground_interception_drill", 2, this, 96, 1, true);
         PROXY.registerRenderers();
         File eventDirectory = JsonEventScheduler.getEventsDirectory(
                 event.getModConfigurationDirectory());
@@ -139,6 +143,8 @@ public final class FactionCore {
             warfare = new com.rdp.militarycore.warfare.WarfareRuntime(this, simulation,
                     v3ProfilePath.getParent().resolve("war-policy.json"));
             MinecraftForge.EVENT_BUS.register(warfare);
+            uid = new com.rdp.militarycore.warfare.uid.UidRuntime(this, simulation);
+            MinecraftForge.EVENT_BUS.register(uid);
         } catch (IOException | IllegalArgumentException failure) {
             LOGGER.error("Warfare policy rejected; fusion and terrain services disabled", failure);
         }
@@ -221,6 +227,7 @@ public final class FactionCore {
     }
 
     private void stopSimulation() {
+        if (uid != null) { MinecraftForge.EVENT_BUS.unregister(uid); uid = null; }
         if (warfare != null) { MinecraftForge.EVENT_BUS.unregister(warfare); warfare = null; }
         if (simulation != null) {
             MinecraftForge.EVENT_BUS.unregister(simulation.registeredSites());

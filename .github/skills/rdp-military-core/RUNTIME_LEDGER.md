@@ -598,3 +598,40 @@ Full strategic/SEAD/escort/tanker/MEDEVAC packages, long/crossing highway routes
 native escort/mobile defense combat, passive RWR, progression, engineering,
 multiplayer/client, scale/soak and complete provider-failure acceptance remain
 open. Full design remains PARTIAL; no client/full-modpack acceptance claim.
+
+## UID implementation — 2026-12-14
+
+Target RDP-Military-Core-Release / codex/rdp-military-core-release. Prior dirty
+faction-war work checkpointed in fef6dd1 before UID changes; original checkout
+and its untracked v2 documentation remain untouched. No Lab installation,
+existing-save modification, push or publication.
+
+HBM CE pinned archive SHA-256:
+43B0A3F71E58CCA548D3FF1AA01FAF45AD2EAA5477ADFCAA9D161300B589266D.
+Verified BlockChargeMiner.explode signature and ExplosionNT NOHURT/ALLDROP
+behavior; NOHURT skips Forge's ordinary detonation event. A UID-scoped block-
+phase hook preserves claims/structures; native positive and negative controls
+passed. Stock lives in a separate validated global UID ledger. Every drill has
+a stable operation/entity UUID and explicit faction claim. Missing entities or
+interrupted side effects hold for reconciliation without replacement or replay.
+
+PASS build/uid-final-accepted-build.log: Java 8 fullPack test/build, 383 tests,
+zero failures/errors/skips, release bytecode and fixture remapping. Explicit
+active Lab config validation originally failed a launch-limit/stock mismatch;
+only build/uid-config-candidate/recurrent-complex-sites.json was corrected.
+Optional historical farmstead/count assumptions in its test were updated.
+
+PASS initial + cold JVMs, exit zero:
+build/release-evidence/uid-2026-12-14T14-26-30-776Z/evidence.json.
+Candidate 46BA1E09C06DD440DEC620F54B0ABD9DEFC5A93A87D7498EC5C8356AD70CA510;
+fixture 5BCEF37482182A23CEF68F2D760689814F389A342E73CDBBA790481219D98F70.
+Observed physical powered-sensor/allied controls, real burrowing, finite stock,
+same drill/faction/fuse after reopen, native HBM terrain removal, protected
+blocks and hostile-only damage. Earlier failed fixture attempts remain in
+build/uid-native-run*.log; the inherited spawn-animals=false removed the pig
+control and was corrected only in the disposable runner.
+
+Guide: docs/UNDERGROUND_INTERCEPTION_DRILL.md. NOT_RUN: client rendering and
+gameplay, two-player/full-pack, dedicated water/unrelated-cavity and movement-
+only scenarios, complete provider/save-failure runtime matrix. Full faction-war
+acceptance remains PARTIAL.

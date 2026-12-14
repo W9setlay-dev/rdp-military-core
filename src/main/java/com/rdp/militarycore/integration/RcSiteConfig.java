@@ -163,6 +163,7 @@ final class RcSiteConfig {
         final boolean nativeHbmOil;
         final Map<String, BlockPos> anchors = new LinkedHashMap<>();
         final List<Slot> slots = new ArrayList<>();
+        final List<com.rdp.militarycore.warfare.uid.UidAnchor> uid;
         final List<Squad> squads = new ArrayList<>();
         final List<ResourceField> abstractResources = new ArrayList<>();
         final Map<String, Launch> launches = new LinkedHashMap<>();
@@ -180,13 +181,14 @@ final class RcSiteConfig {
 
         private Site(JsonObject row, boolean registeredRoster) {
             if (registeredRoster) checkFields(row, "id", "faction", "facility", "dimensions", "npcs", "techguns",
-                    "wartech", "squads", "autonomy", "defense");
+                    "wartech", "squads", "autonomy", "defense", "uid");
             else checkFields(row, "id", "faction", "facility", "campaign", "natural", "manual", "dimensions", "anchors",
                     "npcs", "techguns", "wartech", "squads", "launches", "defense", "reports", "nuclear",
-                    "abstractResources", "mcheli", "nativeHbmOil", "optionalTemplate", "autonomy", "strikes");
+                    "abstractResources", "mcheli", "nativeHbmOil", "optionalTemplate", "autonomy", "strikes", "uid");
             id = string(row, "id", "[A-Za-z0-9_./:-]{1,192}");
             faction = FactionIds.requireValid(string(row, "faction", "rdp:[a-z][a-z0-9_]{0,47}"));
             archetype = string(row, "facility", "[a-z][a-z0-9_]{0,47}");
+            uid = com.rdp.militarycore.warfare.uid.UidAnchor.parse(row.has("uid") ? row.getAsJsonArray("uid") : null);
             campaign = row.has("campaign") ? string(row, "campaign", "rdp\\.site\\.[a-z_]+") : "";
             natural = bool(row, "natural");
             manual = bool(row, "manual");
@@ -210,7 +212,7 @@ final class RcSiteConfig {
             if (optionalTemplate && (!optionalSilo && row.has("anchors") || row.has("techguns")
                     || row.has("wartech") || row.has("mcheli") || row.has("squads") || row.has("launches")
                     || row.has("defense") || row.has("reports") || row.has("nativeHbmOil")
-                    || row.has("abstractResources") || row.has("strikes") || row.has("autonomy"))) {
+                    || row.has("abstractResources") || row.has("strikes") || row.has("autonomy") || row.has("uid"))) {
                 throw new IllegalArgumentException(
                         "Optional templates cannot enable site capabilities other than their nuclear silo");
             }
@@ -329,6 +331,7 @@ final class RcSiteConfig {
 
         List<BlockPos> offsets() {
             List<BlockPos> result = new ArrayList<>(anchors.values());
+            uid.forEach(anchor -> result.add(anchor.offset));
             slots.forEach(slot -> slot.addOffsets(result));
             launches.values().forEach(launch -> launch.slots.forEach(slot -> slot.addOffsets(result)));
             return Collections.unmodifiableList(result);

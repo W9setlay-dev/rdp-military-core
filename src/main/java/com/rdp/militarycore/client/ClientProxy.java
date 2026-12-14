@@ -20,6 +20,8 @@ public final class ClientProxy extends CommonProxy {
     }
     @Override
     public void registerRenderers() {
+        RenderingRegistry.registerEntityRenderingHandler(com.rdp.militarycore.warfare.uid.EntityUidDrill.class,
+                RenderUidDrill::new);
         RenderingRegistry.registerEntityRenderingHandler(CoreGuidedProjectile.class,
                 manager -> new RenderSnowball<>(manager, Items.ARROW,
                         Minecraft.getMinecraft().getRenderItem()));

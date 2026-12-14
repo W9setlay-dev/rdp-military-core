@@ -98,6 +98,21 @@ public final class RegisteredSites {
         return deployment.status().isEmpty() ? status : status + "; " + deployment.status();
     }
 
+    public List<com.rdp.militarycore.warfare.uid.UidAnchor> uidAnchors(SimulationData.Site site) {
+        // RC template mappings apply only to their exact placement. Facility rosters explicitly opt in all matching sites.
+        for (Map.Entry<WorldServer, LinkedHashMap<UUID, Placement>> world : naturalSites.entrySet()) {
+            if (world.getKey().provider.getDimension() != site.bounds.dimension) continue;
+            Placement placement = world.getValue().get(site.id);
+            RcSiteConfig.Site exact = placement == null ? null : config.sites.get(placement.template);
+            if (exact != null && !exact.uid.isEmpty() && exact.faction.equals(site.owner) && exact.dimensions.contains(site.bounds.dimension)) return exact.uid;
+        }
+        for (RcSiteConfig.Site mapping : config.registeredRosters.values()) {
+            if (mapping.archetype.equals(site.archetype) && mapping.faction.equals(site.owner)
+                    && mapping.dimensions.contains(site.bounds.dimension) && !mapping.uid.isEmpty()) return mapping.uid;
+        }
+        return java.util.Collections.emptyList();
+    }
+
     public boolean canRelayContact(WorldServer world, String faction, BlockPos source, BlockPos recipient) {
         return runtime.isLoaded() && runtime.belongsToServer(world) && world.getMinecraftServer().isCallingFromMinecraftThread()
                 && deployment.canRelayContact(world, faction, source, recipient);

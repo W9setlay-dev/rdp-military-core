@@ -28,6 +28,7 @@ hs_err_pid*.log
 !/scripts/verify-faction-harness.cjs
 !/scripts/verify-air-defense.cjs
 !/scripts/verify-scheduler-recovery.cjs
+!/scripts/verify-uid.cjs
 /integration/
 *.md
 !/MODLOG.md
@@ -38,6 +39,8 @@ hs_err_pid*.log
 !/docs/HARNESS_ACCEPTANCE.md
 !/docs/FACTION_WAR_IMPLEMENTATION.md
 !/docs/FACTION_WAR_REQUIREMENTS.md
+!/docs/UNDERGROUND_INTERCEPTION_DRILL.md
+!/docs/UID_BASELINE.md
 README.md/
 /opencomputers/
 /resources/

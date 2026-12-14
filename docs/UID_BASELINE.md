@@ -16,3 +16,10 @@ Existing faction-war changes are checkpointed before UID implementation.
   the invalid launch limit to its existing stock; live configuration is untouched.
 - `git diff --check`: PASS before UID changes. Dependencies and build products
   are excluded from the checkpoint. No push or live deployment is authorized.
+
+The existing-work checkpoint is `fef6dd1`. Subsequent UID verification passes
+the corrected configuration candidate, not the unchanged active Lab file.
+The optional configuration test now tolerates an absent optional farmstead
+and variable optional-site counts while preserving parser, faction, defense,
+oil and silo assertions. Mining-policy tests permit UID's non-cancelling
+observations while retaining unrestricted player mining.

@@ -134,7 +134,7 @@ public final class StructureCombat {
                 && Math.abs(position.getZ() - spawn.getZ()) <= radius;
     }
 
-    private static boolean protectedByRewriter(WorldServer world, BlockPos position) {
+    public static boolean protectedByRewriter(WorldServer world, BlockPos position) {
         if (!Loader.isModLoaded("rdpchunkrewriter")) return false;
         Method method = RewriterProtection.METHOD;
         if (method == null) return true;
