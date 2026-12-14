@@ -147,6 +147,15 @@ final class LinkedEventRunner {
     private EventTemplate template(EventExecution event) {
         return (event.containment == null ? templates : deployments).get(event.template);
     }
+    com.rdp.militarycore.warfare.MissionBudget.Category category(EventExecution event) {
+        EventTemplate template = template(event);
+        EventTemplate.Step step = template == null ? null : template.steps.get(event.step);
+        return step == null ? null : com.rdp.militarycore.warfare.MissionBudget.event(step.action.getSpawnType());
+    }
+    boolean attacks(EventExecution event) {
+        EventTemplate template = template(event);
+        return template == null || template.steps.values().stream().anyMatch(step -> com.rdp.militarycore.warfare.MissionBudget.attack(step.action.getSpawnType()));
+    }
 
     void observeContained(Entity entity) {
         if (ContainedArtillery.stationary(entity)) recoverable.put(entity.getUniqueID(), entity);
@@ -223,8 +232,8 @@ final class LinkedEventRunner {
                             > template.maximumReputation)) continue;
             claimsSource = true;
             if (trigger == EventTemplate.Trigger.PLAYER_INCIDENT || trigger == EventTemplate.Trigger.FACTION_RECON) {
-                if (selected == null || runtime.data().eventExperienceWeight(template.faction, template.id, now)
-                        > runtime.data().eventExperienceWeight(selected.faction, selected.id, now)) selected = template;
+                if (selected == null || responsePriority(runtime, world, template, source, now)
+                        > responsePriority(runtime, world, selected, source, now)) selected = template;
                 continue;
             }
             enqueue(runtime, template, source, contact, player, observedAt, now);
@@ -374,7 +383,7 @@ final class LinkedEventRunner {
         long now = now(world);
         boolean overworld = world.provider.getDimension() == 0;
         if (overworld && now % 100 == 0) recoverTriggers(data, now);
-        if (overworld && admitOne(runtime, now)) return;
+        if (overworld && admitOne(runtime, world, now)) return;
 
         List<EventExecution> active = new ArrayList<>(data.activeEventExecutions());
         active.sort(Comparator.comparingLong((EventExecution event) -> event.dueAt).thenComparing(event -> event.id));
@@ -442,7 +451,10 @@ final class LinkedEventRunner {
                 return;
             }
             if (event.phase == EventExecution.Phase.QUEUED && now >= event.dueAt
-                    && data.hasEventDispatchCapacity(event) && hasStageCapacity(active, event, step)) {
+                    && data.hasEventDispatchCapacity(event) && hasStageCapacity(active, event, step)
+                    && (FactionCore.INSTANCE == null || FactionCore.INSTANCE.warfare() == null
+                    || FactionCore.INSTANCE.warfare().admit(world, "linked/" + event.id, event.faction, event.dimension,
+                    com.rdp.militarycore.warfare.MissionBudget.event(step.action.getSpawnType()), event.contact, attacks(event)))) {
                 dispatch(runtime, world, event, template, step, now);
                 if (runtime.isWritePending()) return;
             } else if ((step.outcome() == EventTemplate.Outcome.PATROL_RETURN
@@ -505,7 +517,7 @@ final class LinkedEventRunner {
         return true;
     }
 
-    private boolean admitOne(SimulationRuntime runtime, long now) {
+    private boolean admitOne(SimulationRuntime runtime, WorldServer world, long now) {
         incoming.values().removeIf(event -> {
             if (runtime.data().getEventExecution(event.id) != null) return true;
             if (now < event.deadline) return false;
@@ -514,8 +526,10 @@ final class LinkedEventRunner {
         });
         if (runtime.data().activeEventExecutions().size() >= MAX_PENDING || incoming.isEmpty()) return false;
         EventExecution event = incoming.values().stream()
-                .max(Comparator.comparingInt(candidate -> runtime.data()
-                        .eventExperienceWeight(candidate.faction, candidate.template, now))).get();
+                .max(Comparator.comparingDouble(candidate -> {
+                    EventTemplate action = template(candidate);
+                    return action == null ? Double.NEGATIVE_INFINITY : responsePriority(runtime, world, action, candidate.source, now);
+                })).get();
         EventTemplate template = template(event);
         if (template == null || !template.enabled || !template.revision.equals(event.revision)) {
             incoming.remove(event.id);
@@ -529,6 +543,16 @@ final class LinkedEventRunner {
             logFailure(event.id, failure);
         });
         return true;
+    }
+
+    private static double responsePriority(SimulationRuntime runtime, WorldServer world, EventTemplate template, UUID source, long now) {
+        double observed = 1;
+        try {
+            observed = com.rdp.militarycore.warfare.AdaptiveResponses.weight(template.first().action.getSpawnType(),
+                    com.rdp.militarycore.world.EscalationTracker.get(world).responseWeights(template.faction, now));
+        } catch (com.rdp.militarycore.persistence.ValidatedSavedData.Unavailable unreadable) { /* Existing authorization still holds dispatch; no invented observations. */ }
+        return com.rdp.militarycore.warfare.AdaptiveResponses.priority(source, template.id,
+                runtime.data().eventExperienceWeight(template.faction, template.id, now), observed);
     }
 
     private static int effectiveCooldown(EventExecution event, int configured) {

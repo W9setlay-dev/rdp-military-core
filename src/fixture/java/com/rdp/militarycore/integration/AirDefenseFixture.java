@@ -45,6 +45,11 @@ public final class AirDefenseFixture {
     private MCH_EntityAircraft aircraft, target;
     private boolean nativeMissileSeen;
     private final LegacyAirDefenseFixture legacy = new LegacyAirDefenseFixture();
+    private final NativeCasFixture cas = new NativeCasFixture();
+    private final NativeConvoyFixture convoy = new NativeConvoyFixture();
+    private final NativeScheduledStrikeFixture scheduledStrike = new NativeScheduledStrikeFixture();
+    private final NativeMobileRadarFixture mobileRadar = new NativeMobileRadarFixture();
+    @SubscribeEvent public void crewDamage(net.minecraftforge.event.entity.living.LivingHurtEvent event) { cas.observeCrewDamage(event); convoy.observeCrewDamage(event); }
 
     @Mod.EventHandler public void init(FMLInitializationEvent event) {
         if (Boolean.getBoolean("rdp.airDefense.fixture")) {
@@ -94,6 +99,24 @@ public final class AirDefenseFixture {
         }
     }
     private void step(SimulationRuntime runtime) throws Exception {
+        if (Boolean.getBoolean("rdp.airDefense.fixtureRadar")) {
+            keepTicking(new BlockPos(world.getSpawnPoint().getX()+40, 65, world.getSpawnPoint().getZ()+40));
+            complete = mobileRadar.step(runtime, world, ticks); return;
+        }
+        if (Boolean.getBoolean("rdp.airDefense.fixtureStrike")) {
+            keepTicking(new BlockPos(world.getSpawnPoint().getX()+64, 65, world.getSpawnPoint().getZ()+16));
+            complete = scheduledStrike.step(runtime, world, ticks); return;
+        }
+        if (Boolean.getBoolean("rdp.airDefense.fixtureConvoy")) {
+            keepTicking(new BlockPos(world.getSpawnPoint().getX()+52, 65, world.getSpawnPoint().getZ()+28));
+            complete = convoy.step(runtime, world, ticks);
+            if (Boolean.getBoolean("rdp.airDefense.fixtureHighway")) for (BlockPos point : convoy.tickingPositions()) keepTicking(point);
+            return;
+        }
+        if (Boolean.getBoolean("rdp.airDefense.fixtureCas")) {
+            keepTicking(new BlockPos(world.getSpawnPoint().getX()+52, 65, world.getSpawnPoint().getZ()+52));
+            complete = cas.step(runtime, world, ticks); return;
+        }
         if (Boolean.getBoolean("rdp.airDefense.fixtureLegacy")) {
             keepTicking(new BlockPos(world.getSpawnPoint().getX()+44,65,world.getSpawnPoint().getZ()+48));
             complete = legacy.step(runtime, world, ticks);
@@ -224,10 +247,11 @@ public final class AirDefenseFixture {
         complete=true;
     }
     private void keepTicking(BlockPos position) {
-        if(tickingTicket!=null) return;
-        tickingTicket=net.minecraftforge.common.ForgeChunkManager.requestTicket(this,world,
-                net.minecraftforge.common.ForgeChunkManager.Type.NORMAL);
-        assertThat(tickingTicket!=null,"fixture chunk ticket available");
+        if(tickingTicket==null) {
+            tickingTicket=net.minecraftforge.common.ForgeChunkManager.requestTicket(this,world,
+                    net.minecraftforge.common.ForgeChunkManager.Type.NORMAL);
+            assertThat(tickingTicket!=null,"fixture chunk ticket available");
+        }
         net.minecraftforge.common.ForgeChunkManager.forceChunk(tickingTicket,new net.minecraft.util.math.ChunkPos(position));
     }
     private static void assertThat(boolean condition,String detail) {

@@ -23,7 +23,11 @@ public abstract class MixinWarTechSiteDefense implements ParkedVehicleAccess.Def
     private boolean rdp$bindMobileInterception(EntityWarTechMissile missile, Entity target, int tier,
                                                 boolean vertical, Operation<Boolean> original) {
         WarTechDefenseFlight.bindVehicle((Entity) (Object) this, missile, target);
-        return original.call(missile, target, tier, vertical);
+        boolean accepted = original.call(missile, target, tier, vertical);
+        if (accepted && FactionCore.INSTANCE != null && FactionCore.INSTANCE.warfare() != null) {
+            FactionCore.INSTANCE.warfare().trackDefenseFlight(missile);
+        }
+        return accepted;
     }
 
     @WrapOperation(method = "eligible", at = @At(value = "INVOKE", target =
@@ -31,7 +35,16 @@ public abstract class MixinWarTechSiteDefense implements ParkedVehicleAccess.Def
     private boolean rdp$authorizeStealthContact(net.minecraft.world.World world, Entity target,
             net.minecraft.util.math.Vec3d origin, String team, boolean local, Operation<Boolean> original) {
         if (!com.rdp.militarycore.integration.McHeliVehicleProvider.radarInvisible(target)) {
-            return original.call(world, target, origin, team, local);
+            boolean contact = original.call(world, target, origin, team, local);
+            if (contact && world instanceof net.minecraft.world.WorldServer && FactionCore.INSTANCE != null
+                    && FactionCore.INSTANCE.warfare() != null && FactionCore.INSTANCE.getSimulation() != null) {
+                com.rdp.militarycore.simulation.SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
+                Entity launcher = (Entity)(Object)this;
+                com.rdp.militarycore.simulation.SimulationData.Asset asset = runtime.activeAsset(launcher);
+                if (asset != null) FactionCore.INSTANCE.warfare().nativeContact((net.minecraft.world.WorldServer)world,
+                        runtime.data().getSite(asset.siteId), launcher, target, com.rdp.militarycore.warfare.ThreatBoard.Sensor.RADAR);
+            }
+            return contact;
         }
         com.wartec.wartecmod.port.entity.EntityModernVehicle launcher =
                 (com.wartec.wartecmod.port.entity.EntityModernVehicle) (Object) this;
@@ -49,6 +62,12 @@ public abstract class MixinWarTechSiteDefense implements ParkedVehicleAccess.Def
         if (launcher.world.isRemote || !result.getReturnValue() || !ParkedVehicleAccess.managed(launcher)) return;
         RegisteredSites sites = FactionCore.INSTANCE == null || FactionCore.INSTANCE.getSimulation() == null
                 ? null : RegisteredSites.current();
-        if (sites == null || !sites.permitsInterception(launcher, target)) result.setReturnValue(false);
+        if (sites == null || !sites.permitsInterception(launcher, target)) { result.setReturnValue(false); return; }
+        com.rdp.militarycore.simulation.SimulationData.Asset asset = FactionCore.INSTANCE.getSimulation().activeAsset(launcher);
+        com.rdp.militarycore.integration.WarTechProvider.MobileDefenseReadiness readiness = asset == null ? null
+                : com.rdp.militarycore.integration.WarTechProvider.mobileDefenseReadiness(launcher, asset.owner, 0, false);
+        if (readiness == null
+                || !com.rdp.militarycore.warfare.AirDefenseNode.canFire(launcher.getEntityData().getCompoundTag(
+                        com.rdp.militarycore.warfare.AirDefenseNode.TAG), target.getUniqueID(), readiness.loadedRounds)) result.setReturnValue(false);
     }
 }

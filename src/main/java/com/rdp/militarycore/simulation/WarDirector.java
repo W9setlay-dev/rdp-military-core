@@ -245,6 +245,10 @@ public final class WarDirector {
                 waiting = "waiting_for_loaded_escort_in_range";
                 continue;
             }
+            if (!safeSupplyCorridor(world, front.attacker, pickup, drop, escort != null)) {
+                waiting = "hostile_corridor_requires_escort";
+                continue;
+            }
             WarSupplyRun run = new WarSupplyRun(link.id, front.attacker, front.defender, depot.id, destination.id,
                     asset.id, escort == null ? null : escort.getUniqueID(), escort == null ? null : escort.getPosition(),
                     pickup, drop, link.units, war.changedAt, now, now + link.timeoutTicks,
@@ -652,6 +656,11 @@ public final class WarDirector {
             boolean escortAvailable = escort != null && escort.world == world
                     && runtime.data().warCourierEligible(run.escort, run.depot, run.owner);
             boolean together = courierAvailable && escortAvailable && escort.getDistanceSq(courier) <= 64D;
+            if (courierAvailable && !safeSupplyCorridor(world, run.owner, courier.getPosition(), anchor, together)) {
+                assignments.put(run.courier, courier.getPosition());
+                if (escortAvailable) assignments.put(run.escort, courier.getPosition());
+                supplyStatus.put(run.link, "hostile_corridor_waiting_for_escort"); continue;
+            }
             if (courierAvailable && eligibleSupplyPoint(world, site, anchor)
                     && runtime.data().warCourierEligible(run.courier, run.depot, run.owner)
                     && (returning || run.escort == null || together)) {
@@ -688,6 +697,11 @@ public final class WarDirector {
 
     private static boolean combatActor(SimulationData.Asset asset) {
         return asset != null && ("infantry".equals(asset.role) || "guard".equals(asset.role));
+    }
+    private boolean safeSupplyCorridor(WorldServer world, String owner, BlockPos start, BlockPos end, boolean escort) {
+        FactionCore core = FactionCore.INSTANCE;
+        return world != null && (core == null || core.warfare() == null
+                || core.warfare().frontline(world, owner).safeTransportCorridor(start, end, escort));
     }
 
     public boolean blocksLocalEngagement(String first, String second) {

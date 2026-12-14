@@ -129,7 +129,10 @@ final class LegacyAirDefenseFixture {
                 check(binding.getUniqueId("Site").equals(siteId),"native missile bound to correct site phase="+phase);
                 check(binding.getInteger("Tier")== (phase==1?2:1),"native interceptor tier phase="+phase);
                 check(rounds(launcher)==(phase==1?7:11),"finite native ammunition debit phase="+phase);
-                check(WarTechDefenseFlight.permitsGuidance((EntityWarTechMissile)entity),"authorized retained guidance phase="+phase);
+                boolean guidance = WarTechDefenseFlight.permitsGuidance((EntityWarTechMissile)entity);
+                if (!guidance) System.out.println("[legacy-defense] guidance hold=" + binding + " targetAlive=" + target.isEntityAlive()
+                        + " targetPosition=" + target.getPosition() + " crewUntil=" + crew.suppressedUntil + " now=" + world.getTotalWorldTime());
+                check(guidance,"authorized retained guidance phase="+phase);
                 launcher.setOwnerTeam("rdp:chaos_insurgency");
                 check(!WarTechDefenseFlight.permitsGuidance((EntityWarTechMissile)entity),"launcher ownership change denies retained guidance phase="+phase);
                 launcher.setOwnerTeam(OWNER);
@@ -234,8 +237,12 @@ final class LegacyAirDefenseFixture {
         check(receipt.getUniqueId("PatriotIdentity").equals(patriot.getTileData().getUniqueId("RdpWarTechDefenseIdentity")),"Patriot launcher identity survives restart");
         check(patriot.getSamAmmoCount()<=receipt.getInteger("PatriotRounds"),"no Patriot ammunition refill after restart");
         hbm.verifyResume(world,receipt);
-        check(world.loadedEntityList.stream().filter(e->"Fixture Tor".equals(e.getCustomNameTag())).count()==1
-                && world.loadedEntityList.stream().filter(e->"Fixture Pantsir".equals(e.getCustomNameTag())).count()==1,"no duplicate legacy vehicles after restart");
+        // Native load restores model display names. Count actual variants in the saved fixture footprint.
+        long torCount = world.loadedEntityList.stream().filter(e -> e.isEntityAlive() && site.bounds.contains(e.getPosition())
+                && "TOR_M1".equals(WarTechProvider.legacyDefenseType(e))).count();
+        long pantsirCount = world.loadedEntityList.stream().filter(e -> e.isEntityAlive() && site.bounds.contains(e.getPosition())
+                && "PANTSIR_S2".equals(WarTechProvider.legacyDefenseType(e))).count();
+        check(torCount == 1 && pantsirCount == 1,"no duplicate legacy vehicles after restart; Tor=" + torCount + " Pantsir=" + pantsirCount);
         System.out.println("[legacy-defense] PASS process-restart legacy identity, finite ammunition and no duplication");
         return true;
     }
@@ -248,6 +255,9 @@ final class LegacyAirDefenseFixture {
         SiteDeployment.Vehicle.supply(vehicle,slot);
         vehicle.setCustomNameTag(name); vehicle.setPosition(origin.getX()+x+.5,65,origin.getZ()+16.5);
         vehicle.setDeployed(true); vehicle.setLegacyFireMode(0);
+        FactionCore.INSTANCE.getSimulation().data().bindAsset(vehicle.getUniqueID(),siteId,world.provider.getDimension(),
+                String.valueOf(net.minecraft.entity.EntityList.getKey(vehicle)),"fixture_defense",siteId);
+        vehicle.getEntityData().setUniqueId(SiteDeployment.VEHICLE_SITE,siteId);
         check(world.spawnEntity(vehicle),"native platform spawned "+type);
         return vehicle;
     }

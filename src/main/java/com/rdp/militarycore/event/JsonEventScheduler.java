@@ -23,6 +23,8 @@ import com.rdp.militarycore.simulation.PlayerIncident;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
+import net.minecraft.nbt.NBTTagCompound;
+import com.rdp.militarycore.util.Vec3dCompat;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
@@ -104,6 +106,7 @@ public final class JsonEventScheduler {
     private static final int MAX_ACTIVE_DURATION_EVENTS_PER_WORLD = 5;
 
     private final File eventsDirectory;
+    private final java.util.function.Function<WorldServer, ScheduledEventSavedData> savedData;
     private final MinecraftEventSpawner spawner = new MinecraftEventSpawner();
     private final LinkedEventRunner linkedEvents = new LinkedEventRunner();
     private final Map<String, ScheduledEventDefinition> definitions =
@@ -112,6 +115,8 @@ public final class JsonEventScheduler {
             new LinkedHashMap<ScheduleKey, PendingEvent>();
     private final Map<ScheduleKey, ActiveEvent> active = new HashMap<ScheduleKey, ActiveEvent>();
     private final Set<ScheduleKey> completed = new HashSet<ScheduleKey>();
+    private final Set<WorldServer> restoredWorlds = new HashSet<>();
+    private final Map<String, String> revisions = new HashMap<>();
     private FactionEventBus.Subscription phaseSubscription;
     private FactionEventBus.Subscription escalationSubscription;
     private FactionEventBus.Subscription civilizationPhaseSubscription;
@@ -120,7 +125,12 @@ public final class JsonEventScheduler {
     private boolean started;
 
     public JsonEventScheduler(File eventsDirectory) {
+        this(eventsDirectory, ScheduledEventSavedData::get);
+    }
+
+    JsonEventScheduler(File eventsDirectory, java.util.function.Function<WorldServer, ScheduledEventSavedData> savedData) {
         this.eventsDirectory = Objects.requireNonNull(eventsDirectory, "eventsDirectory");
+        this.savedData = Objects.requireNonNull(savedData, "savedData");
     }
 
     public static File getEventsDirectory(File configurationDirectory) {
@@ -234,7 +244,7 @@ public final class JsonEventScheduler {
                 deployments.put(id, EventTemplate.containedArtillery(action, actionRevisions.get(id), deploymentStages.get(id)));
             }
         });
-        return new Configuration(loaded, templates, deployments);
+        return new Configuration(loaded, templates, deployments, actionRevisions);
     }
 
     private static Integer validateTransportDefinition(File file, ScheduledEventDefinition definition) {
@@ -252,8 +262,20 @@ public final class JsonEventScheduler {
     }
 
     public synchronized void publish(Configuration configuration) {
+        for (PendingEvent event : pending.values()) {
+            if (!Objects.equals(revisions.get(event.definition.getId()), configuration.revisions.get(event.definition.getId()))) {
+                throw new IllegalArgumentException("Cannot change a scheduled event before it is cancelled or completed");
+            }
+        }
+        for (ActiveEvent event : active.values()) {
+            if (!Objects.equals(revisions.get(event.definition.getId()), configuration.revisions.get(event.definition.getId()))) {
+                throw new IllegalArgumentException("Cannot change an active event before it completes");
+            }
+        }
         definitions.clear();
         definitions.putAll(configuration.actions);
+        revisions.clear();
+        revisions.putAll(configuration.revisions);
         linkedEvents.useTemplates(configuration.templates, configuration.deployments);
     }
 
@@ -261,6 +283,7 @@ public final class JsonEventScheduler {
         private final Map<String, ScheduledEventDefinition> actions;
         private final Map<String, EventTemplate> templates;
         private final Map<String, EventTemplate> deployments;
+        private final Map<String, String> revisions;
 
         public boolean hasWarFront(String id, String attacker, String defender, int dimension) {
             EventTemplate template = templates.get(id);
@@ -269,10 +292,11 @@ public final class JsonEventScheduler {
         }
 
         private Configuration(Map<String, ScheduledEventDefinition> actions, Map<String, EventTemplate> templates,
-                              Map<String, EventTemplate> deployments) {
+                              Map<String, EventTemplate> deployments, Map<String, String> revisions) {
             this.actions = Collections.unmodifiableMap(actions);
             this.templates = Collections.unmodifiableMap(templates);
             this.deployments = Collections.unmodifiableMap(deployments);
+            this.revisions = Collections.unmodifiableMap(revisions);
         }
     }
 
@@ -319,6 +343,8 @@ public final class JsonEventScheduler {
             incidentSubscription.close();
             incidentSubscription = null;
         }
+        for (WorldServer world : restoredWorlds) checkpoint(world);
+        restoredWorlds.clear();
         for (ActiveEvent event : new ArrayList<ActiveEvent>(active.values())) {
             releaseTicket(event);
         }
@@ -459,6 +485,39 @@ public final class JsonEventScheduler {
         return Collections.unmodifiableList(ids);
     }
 
+    /** Operator-only entry point. Caller must check command permission. */
+    public synchronized List<String> savedOperations(WorldServer world, UUID id) {
+        restore(world);
+        checkpoint(world);
+        List<String> lines = new ArrayList<>();
+        for (NBTTagCompound row : savedData.apply(world).records(world.provider.getDimension())) {
+            UUID identity = ScheduledEventSavedData.identity(row.getString("Definition"), row.getUniqueId("Operation"));
+            if (id == null || id.equals(identity)) {
+                lines.add(identity + " " + row.getString("Definition") + " " + row.getString("State")
+                        + " remainingTicks=" + row.getInteger("Remaining"));
+            }
+        }
+        return Collections.unmodifiableList(lines);
+    }
+
+    /** Cancels pending work only. Native active work requires its provider's recall lifecycle. */
+    public synchronized String cancelSavedOperation(WorldServer world, UUID id) {
+        restore(world);
+        ScheduledEventSavedData data = savedData.apply(world);
+        NBTTagCompound row = data.find(id);
+        if (row == null || row.getInteger("Dimension") != world.provider.getDimension()) return "Unknown operation in this dimension";
+        if ("ABORTED".equals(row.getString("State"))) return "ABORTED " + id;
+        if (!"PENDING".equals(row.getString("State"))) return "Cancellation unavailable for " + row.getString("State");
+        ScheduleKey key = new ScheduleKey(row.getString("Definition"), row.getUniqueId("Operation"));
+        pending.remove(key);
+        completed.add(key);
+        row.setString("State", "ABORTED");
+        row.setInteger("Remaining", 0);
+        data.record(row);
+        world.getMinecraftServer().getWorld(0).getPerWorldStorage().saveAllData();
+        return "ABORTED " + id;
+    }
+
     public synchronized List<String> getDefinitionIds() {
         List<String> ids = new ArrayList<>(definitions.keySet());
         ids.addAll(linkedEvents.ids());
@@ -468,6 +527,10 @@ public final class JsonEventScheduler {
     public synchronized ScheduledEventDefinition getDefinition(String id) {
         return definitions.get(id);
     }
+    public com.rdp.militarycore.warfare.MissionBudget.Category missionCategory(EventExecution event) {
+        return linkedEvents.category(event);
+    }
+    public boolean attacks(EventExecution event) { return linkedEvents.attacks(event); }
 
     private synchronized void onPhaseAdvance(PhaseAdvanceEvent phaseEvent) {
         scheduleMatchingPhase(phaseEvent.getNextPhase(), phaseEvent.getOperationId(), phaseEvent.getFactionId());
@@ -490,7 +553,7 @@ public final class JsonEventScheduler {
             if (completed.contains(key) || pending.containsKey(key) || active.containsKey(key)) {
                 continue;
             }
-            pending.put(key, new PendingEvent(definition, definition.getDelayTicks(), null));
+            enqueue(key, new PendingEvent(definition, definition.getDelayTicks(), null));
             LOGGER.info("Scheduled event {} for phase {} in operation {}.",
                     definition.getId(), triggerPhase, operationId);
         }
@@ -503,7 +566,7 @@ public final class JsonEventScheduler {
             if (completed.contains(key) || pending.containsKey(key) || active.containsKey(key)) {
                 continue;
             }
-            pending.put(key, new PendingEvent(definition, definition.getDelayTicks(), null));
+            enqueue(key, new PendingEvent(definition, definition.getDelayTicks(), null));
             LOGGER.info("Scheduled military escalation event {} at level {} for operation {}.",
                     definition.getId(), event.getLevel(), event.getOperationId());
         }
@@ -563,7 +626,7 @@ public final class JsonEventScheduler {
         if (pending.size() >= 128 || pending.containsKey(key) || active.containsKey(key)
                 || completed.contains(key)) return;
         long age = world.getMinecraftServer().getWorld(0).getTotalWorldTime() - incident.observedAt;
-        pending.put(key, new PendingEvent(definition, (int) Math.max(0L, definition.getDelayTicks() - age), null));
+        enqueue(key, new PendingEvent(definition, (int) Math.max(0L, definition.getDelayTicks() - age), null));
     }
 
     static ScheduledEventDefinition selectPlayerIncidentResponse(
@@ -727,7 +790,7 @@ public final class JsonEventScheduler {
         if (completed.contains(key) || pending.containsKey(key) || active.containsKey(key)) {
             return;
         }
-        pending.put(key, new PendingEvent(definition, definition.getDelayTicks(), target));
+        enqueue(key, new PendingEvent(definition, definition.getDelayTicks(), target));
         LOGGER.info("Scheduled {} escalation event {} from verified evidence {}.",
                 definition.getEscalationTrigger().getMode(), definition.getId(), operationId);
     }
@@ -736,7 +799,10 @@ public final class JsonEventScheduler {
     public void onWorldTick(TickEvent.WorldTickEvent event) {
         if (event.phase == TickEvent.Phase.END && event.world instanceof WorldServer
                 && !event.world.isRemote) {
-            tick((WorldServer) event.world);
+            try { tick((WorldServer) event.world); }
+            catch (com.rdp.militarycore.persistence.ValidatedSavedData.Unavailable unreadable) {
+                // The saved-data owner reports once. Keep pending work held without invoking a provider.
+            }
         }
     }
 
@@ -746,6 +812,8 @@ public final class JsonEventScheduler {
             return;
         }
         WorldServer world = (WorldServer) event.getWorld();
+        checkpoint(world);
+        restoredWorlds.remove(world);
         linkedEvents.unload(world);
         synchronized (this) {
             List<ScheduleKey> remove = new ArrayList<ScheduleKey>();
@@ -757,9 +825,13 @@ public final class JsonEventScheduler {
             }
             for (ScheduleKey key : remove) {
                 active.remove(key);
-                completed.add(key);
             }
         }
+    }
+
+    @SubscribeEvent
+    public void onWorldSave(WorldEvent.Save event) {
+        if (event.getWorld() instanceof WorldServer) checkpoint((WorldServer) event.getWorld());
     }
 
     /** Queues attributed stationary entities for cleanup, including entities restored with a saved chunk. */
@@ -786,6 +858,19 @@ public final class JsonEventScheduler {
 
     public void observeNativeImpact(Entity entity) {
         linkedEvents.recordImpact(entity);
+        if (entity.world instanceof WorldServer && !entity.world.isRemote
+                && entity.getEntityData().hasUniqueId(ScheduledEventSavedData.NATIVE_OPERATION_TAG)) {
+            WorldServer world = (WorldServer)entity.world;
+            try {
+                if (savedData.apply(world).observeNativeImpact(
+                        entity.getEntityData().getUniqueId(ScheduledEventSavedData.NATIVE_OPERATION_TAG),
+                        entity.getUniqueID(), world.provider.getDimension())) {
+                    world.getMinecraftServer().getWorld(0).getPerWorldStorage().saveAllData();
+                }
+            } catch (com.rdp.militarycore.persistence.ValidatedSavedData.Unavailable unreadable) {
+                // Preserve the existing reservation; unavailable history cannot certify an outcome.
+            }
+        }
     }
 
     public void observeNativeRecon(Entity entity) {
@@ -808,6 +893,7 @@ public final class JsonEventScheduler {
     }
 
     private void tick(WorldServer world) {
+        restore(world);
         linkedEvents.tick(world);
         if (world.provider.getDimension() == 0 && world.getTotalWorldTime() % 100 == 0) {
             FactionCore core = FactionCore.INSTANCE;
@@ -826,10 +912,23 @@ public final class JsonEventScheduler {
                 new ArrayList<Map.Entry<ScheduleKey, PendingEvent>>();
         synchronized (this) {
             for (ActiveEvent event : new ArrayList<ActiveEvent>(active.values())) {
+                if (event.world == world && nativeFlight(event.definition)) {
+                    ScheduledEventSavedData data = savedData.apply(world);
+                    NBTTagCompound row = data.find(event.key.toUuid());
+                    if (row != null && ScheduledEventSavedData.nativeFlightComplete(row)) {
+                        releaseTicket(event); active.remove(event.key); markCompleted(event.key);
+                        continue;
+                    }
+                    if (--event.remainingTicks <= 0) {
+                        releaseTicket(event); active.remove(event.key); completed.add(event.key);
+                        data.record(receipt(event.key, event.definition, "RECONCILE_NEEDED", 0, event.target));
+                    }
+                    continue;
+                }
                 if (event.world == world && --event.remainingTicks <= 0) {
                     releaseTicket(event);
                     active.remove(event.key);
-                    completed.add(event.key);
+                    markCompleted(event.key);
                 }
             }
             for (Map.Entry<ScheduleKey, PendingEvent> entry
@@ -848,6 +947,7 @@ public final class JsonEventScheduler {
         for (Map.Entry<ScheduleKey, PendingEvent> entry : due) {
             execute(world, entry.getKey(), entry.getValue());
         }
+        checkpoint(world);
     }
 
     private void execute(WorldServer world, ScheduleKey key, PendingEvent pendingEvent) {
@@ -861,13 +961,18 @@ public final class JsonEventScheduler {
             if (pending.get(key) != pendingEvent) {
                 return;
             }
-            if (!hasActiveCapacity(definition)
+            if (!hasActiveCapacity(definition, key.operationId)
                     || (playerResponse && runtime != null && runtime.isWritePending())) {
                 return;
             }
             pending.remove(key);
         }
+        NBTTagCompound dispatch = receipt(key, definition, "DISPATCHING", 0, pendingEvent.target);
+        savedData.apply(world).record(dispatch);
+        // Persist intent before calling any external provider. An interrupted dispatch is never replayed.
+        world.getMinecraftServer().getWorld(0).getPerWorldStorage().saveAllData();
         if (playerResponse) {
+            synchronized (this) { completed.add(key); }
             dispatchPlayerResponse(world, key, definition, runtime);
             return;
         }
@@ -878,10 +983,21 @@ public final class JsonEventScheduler {
             LOGGER.error("Event {} did not run: target selection returned no match.",
                     definition.getId());
             markCompleted(key);
+            savedData.apply(world).record(receipt(key, definition, "ABORTED", 0, null));
             return;
         }
 
+        if (core != null && core.warfare() != null && !core.warfare().admit(world,
+                "legacy/" + ScheduledEventSavedData.identity(definition.getId(), key.operationId), definition.getFactionId(),
+                definition.getDimension(), com.rdp.militarycore.warfare.MissionBudget.event(definition.getSpawnType()),
+                new BlockPos(target.getPosition()), com.rdp.militarycore.warfare.MissionBudget.attack(definition.getSpawnType()))) {
+            synchronized (this) { pending.put(key, new PendingEvent(definition, 20, target)); }
+            savedData.apply(world).record(receipt(key, definition, "PENDING", 20, target)); return;
+        }
+        savedData.apply(world).record(receipt(key, definition, "DISPATCHING", 0, target));
+
         ActiveEvent running = new ActiveEvent(key, definition, world);
+        running.target = target;
         boolean ticketTransferred = false;
         try {
             if (pendingEvent.target != null
@@ -917,7 +1033,12 @@ public final class JsonEventScheduler {
                 }
                 spawnOrigin = resolvedOrigin;
             }
-            List<Entity> spawnedEntities = spawner.spawn(world, definition, target, spawnOrigin);
+            MinecraftEventSpawner dispatcher = nativeFlight(definition) ? new MinecraftEventSpawner(entity -> {
+                entity.getEntityData().setUniqueId(ScheduledEventSavedData.NATIVE_OPERATION_TAG, key.toUuid());
+                savedData.apply(world).prepareNativeBody(key.toUuid(), entity.getUniqueID());
+                world.getMinecraftServer().getWorld(0).getPerWorldStorage().saveAllData();
+            }, false) : spawner;
+            List<Entity> spawnedEntities = dispatcher.spawn(world, definition, target, spawnOrigin);
             if (definition.getSpawnType() == EventSpawnType.WARTECH_AIR_DEFENSE_NETWORK) {
                 try {
                     FactionCore.INSTANCE.getNetworkRegistry(world).registerNetwork(world, key.toUuid(),
@@ -931,8 +1052,8 @@ public final class JsonEventScheduler {
                             "Could not register the spawned faction network graph.", exception);
                 }
             }
-            if (definition.getDurationTicks() > 0) {
-                running.remainingTicks = definition.getDurationTicks();
+            if (definition.getDurationTicks() > 0 || nativeFlight(definition)) {
+                running.remainingTicks = definition.getDurationTicks() > 0 ? definition.getDurationTicks() : 72000;
                 synchronized (this) {
                     active.put(key, running);
                 }
@@ -949,11 +1070,32 @@ public final class JsonEventScheduler {
         } catch (EventSpawnException exception) {
             LOGGER.error("Event {} failed to spawn: {}",
                     definition.getId(), exception.getMessage(), exception);
-            markCompleted(key);
+            synchronized (this) { completed.add(key); }
+            NBTTagCompound interrupted = savedData.apply(world).find(key.toUuid());
+            savedData.apply(world).record(receipt(key, definition,
+                    interrupted != null && interrupted.hasKey("NativeBodies") ? "RECONCILE_NEEDED" : "ABORTED", 0, target));
+        } catch (RuntimeException | LinkageError failure) {
+            synchronized (this) { completed.add(key); }
+            savedData.apply(world).record(receipt(key, definition, "RECONCILE_NEEDED", 0, target));
+            LOGGER.error("Provider dispatch interrupted for event {}. Native outcome requires reconciliation.",
+                    definition.getId(), failure);
         } finally {
             if (!ticketTransferred) {
                 releaseTicket(running);
             }
+            checkpoint(world);
+        }
+    }
+
+    /** Aircraft packages and launcher tasks retain their separate native lifecycle owners. */
+    static boolean nativeFlight(ScheduledEventDefinition definition) {
+        switch (definition.getSpawnType()) {
+            case HBM_MISSILE:
+            case WARTECH_CRUISE_MISSILE:
+            case WARTECH_ISKANDER_MISSILE:
+            case WARTECH_LOITERING_MUNITION: return true;
+            case WARTECH_MULTI_DRONE_STRIKE: return !"MQ9".equals(definition.getVariant());
+            default: return false;
         }
     }
 
@@ -966,6 +1108,7 @@ public final class JsonEventScheduler {
                 || !runtime.registeredSites().permitsPlayerIncidentResponse(world, incident)) {
             LOGGER.info("Event {} ended because incident {} lost local authority.", definition.getId(), key.operationId);
             markCompleted(key);
+            savedData.apply(world).record(receipt(key, definition, "ABORTED", 0, null));
             return;
         }
         long admissionTime = world.getMinecraftServer().getWorld(0).getTotalWorldTime();
@@ -997,6 +1140,10 @@ public final class JsonEventScheduler {
             if (failure != null) {
                 LOGGER.error("Could not persist response for incident {}", incident.id, failure);
             }
+            world.getMinecraftServer().addScheduledTask(() -> {
+                String state = failure != null ? "RECONCILE_NEEDED" : Boolean.TRUE.equals(issued) ? "COMPLETED" : "ABORTED";
+                savedData.apply(world).record(receipt(key, definition, state, 0, null));
+            });
         });
     }
 
@@ -1009,8 +1156,12 @@ public final class JsonEventScheduler {
 
     private static ForgeChunkManager.Ticket forceStrikeChunks(WorldServer world, Vec3d target)
             throws EventSpawnException {
-        ForgeChunkManager.Ticket ticket = ForgeChunkManager.requestTicket(
-                FactionCore.INSTANCE, world, ForgeChunkManager.Type.NORMAL);
+        ForgeChunkManager.Ticket ticket;
+        try {
+            ticket = ForgeChunkManager.requestTicket(FactionCore.INSTANCE, world, ForgeChunkManager.Type.NORMAL);
+        } catch (RuntimeException failure) {
+            throw new EventSpawnException("Forge rejected the artillery chunk ticket request.", failure);
+        }
         if (ticket == null) {
             throw new EventSpawnException("Forge refused the active artillery strike chunk ticket.");
         }
@@ -1024,11 +1175,21 @@ public final class JsonEventScheduler {
                             new ChunkPos(centerChunkX + x, centerChunkZ + z));
                 }
             }
+            if (ticket.getChunkList().size() != 25) {
+                throw new IllegalStateException("Forge granted only part of the artillery footprint");
+            }
             return ticket;
         } catch (RuntimeException exception) {
             releaseTicket(ticket);
             throw new EventSpawnException("Could not force the artillery strike chunks.", exception);
         }
+    }
+
+    /** Discard stale Forge tickets. The durable scheduler reacquires eligible active windows. */
+    public static void registerChunkLoading(Object mod) {
+        ForgeChunkManager.setForcedChunkLoadingCallback(mod, (tickets, world) -> {
+            for (ForgeChunkManager.Ticket ticket : new ArrayList<>(tickets)) releaseTicket(ticket);
+        });
     }
 
     private static void releaseTicket(ActiveEvent event) {
@@ -1048,19 +1209,157 @@ public final class JsonEventScheduler {
 
     private synchronized void markCompleted(ScheduleKey key) {
         completed.add(key);
+        ScheduledEventDefinition definition = definitions.get(key.eventId);
+        WorldServer world = definition == null ? null : DimensionManager.getWorld(definition.getDimension());
+        if (world != null && restoredWorlds.contains(world)) {
+            savedData.apply(world).record(receipt(key, definition, "COMPLETED", 0, null));
+        }
     }
 
-    private boolean hasActiveCapacity(ScheduledEventDefinition candidate) {
+    private synchronized void enqueue(ScheduleKey key, PendingEvent event) {
+        WorldServer world = DimensionManager.getWorld(event.definition.getDimension());
+        if (world != null) restore(world);
+        if (completed.contains(key) || pending.containsKey(key) || active.containsKey(key)) return;
+        WorldServer storageWorld = world != null ? world : DimensionManager.getWorld(0);
+        ScheduledEventSavedData data = storageWorld == null ? null : savedData.apply(storageWorld);
+        // A dimension can receive work before loading. Its existing durable identity still wins.
+        if (world == null && data != null && data.find(key.toUuid()) != null) return;
+        if (pending.size() >= 128) {
+            LOGGER.warn("Event {} held because the pending queue is full", key.eventId);
+            return;
+        }
+        if (data != null && !data.canRecord(key.eventId, key.operationId)) {
+            LOGGER.warn("Event {} held because scheduler receipt capacity is exhausted", key.eventId);
+            return;
+        }
+        pending.put(key, event);
+        if (world != null) checkpoint(world);
+        else if (data != null) data.record(receipt(key, event.definition, "PENDING", event.remainingTicks, event.target));
+    }
+
+    private NBTTagCompound receipt(ScheduleKey key, ScheduledEventDefinition definition,
+                                   String state, int remaining, TargetSelector.Target target) {
+        NBTTagCompound row = new NBTTagCompound();
+        row.setString("Definition", key.eventId);
+        row.setString("Revision", revisions.getOrDefault(key.eventId, ""));
+        row.setUniqueId("Operation", key.operationId);
+        row.setInteger("Dimension", definition.getDimension());
+        row.setString("Faction", definition.getFactionId());
+        row.setString("Category", com.rdp.militarycore.warfare.MissionBudget.event(definition.getSpawnType()).name());
+        row.setBoolean("Attack", com.rdp.militarycore.warfare.MissionBudget.attack(definition.getSpawnType()));
+        row.setString("State", state);
+        WorldServer clock = DimensionManager.getWorld(0);
+        if (clock != null) row.setLong("ChangedAt", clock.getTotalWorldTime());
+        row.setInteger("Remaining", Math.max(0, remaining));
+        if (target != null) {
+            NBTTagCompound position = new NBTTagCompound();
+            position.setDouble("X", Vec3dCompat.x(target.getPosition()));
+            position.setDouble("Y", Vec3dCompat.y(target.getPosition()));
+            position.setDouble("Z", Vec3dCompat.z(target.getPosition()));
+            if (target.getEntityId() != null) position.setUniqueId("Entity", target.getEntityId());
+            row.setTag("Target", position);
+        }
+        return row;
+    }
+
+    private synchronized void checkpoint(WorldServer world) {
+        if (!restoredWorlds.contains(world)) return;
+        ScheduledEventSavedData data = savedData.apply(world);
+        for (Map.Entry<ScheduleKey, PendingEvent> entry : new ArrayList<>(pending.entrySet())) {
+            PendingEvent event = entry.getValue();
+            if (event.definition.getDimension() == world.provider.getDimension()) {
+                if (!data.canRecord(entry.getKey().eventId, entry.getKey().operationId)) {
+                    pending.remove(entry.getKey());
+                    LOGGER.warn("Event {} held because scheduler receipt capacity is exhausted", entry.getKey().eventId);
+                    continue;
+                }
+                data.record(receipt(entry.getKey(), event.definition, "PENDING", event.remainingTicks, event.target));
+            }
+        }
+        for (ActiveEvent event : active.values()) {
+            if (event.world == world) data.record(receipt(event.key, event.definition, "ACTIVE", event.remainingTicks, event.target));
+        }
+    }
+
+    private synchronized void restore(WorldServer world) {
+        if (restoredWorlds.contains(world)) return;
+        ScheduledEventSavedData data = savedData.apply(world);
+        for (NBTTagCompound row : data.records(world.provider.getDimension())) {
+            ScheduleKey key = new ScheduleKey(row.getString("Definition"), row.getUniqueId("Operation"));
+            ScheduledEventDefinition definition = definitions.get(key.eventId);
+            String state = row.getString("State");
+            if (completed.contains(key) || active.containsKey(key)) continue;
+            boolean compatible = definition != null && definition.isEnabled()
+                    && definition.getDimension() == world.provider.getDimension()
+                    && row.getString("Revision").equals(revisions.get(key.eventId));
+            if (!compatible || "DISPATCHING".equals(state)) {
+                row.setString("State", "RECONCILE_NEEDED");
+                data.record(row);
+                pending.remove(key);
+                completed.add(key);
+                LOGGER.warn("Event {} operation {} requires reconciliation after restart", key.eventId, key.operationId);
+                continue;
+            }
+            TargetSelector.Target target = null;
+            if (row.hasKey("Target", 10)) {
+                NBTTagCompound position = row.getCompoundTag("Target");
+                target = TargetSelector.Target.restored(new Vec3d(position.getDouble("X"), position.getDouble("Y"),
+                        position.getDouble("Z")), position.hasUniqueId("Entity") ? position.getUniqueId("Entity") : null);
+            }
+            if ("PENDING".equals(state)) {
+                if (pending.size() >= 128 && !pending.containsKey(key)) {
+                    row.setString("State", "RECONCILE_NEEDED");
+                    data.record(row);
+                    completed.add(key);
+                    LOGGER.warn("Event {} requires reconciliation because the restored queue is full", key.eventId);
+                    continue;
+                }
+                pending.put(key, new PendingEvent(definition, row.getInteger("Remaining"), target));
+            } else if ("ACTIVE".equals(state)) {
+                ActiveEvent event = new ActiveEvent(key, definition, world);
+                event.remainingTicks = row.getInteger("Remaining");
+                event.target = target;
+                try {
+                    if (definition.getSpawnType() == EventSpawnType.WARTECH_ARTILLERY) {
+                        if (target == null) throw new EventSpawnException("Saved artillery target missing");
+                        event.ticket = forceStrikeChunks(world, target.getPosition());
+                    }
+                    active.put(key, event);
+                } catch (EventSpawnException failure) {
+                    row.setString("State", "RECONCILE_NEEDED");
+                    data.record(row);
+                    completed.add(key);
+                    LOGGER.warn("Could not restore event {} chunk ticket", key.eventId, failure);
+                }
+            } else {
+                completed.add(key);
+            }
+        }
+        restoredWorlds.add(world);
+    }
+
+    private boolean hasActiveCapacity(ScheduledEventDefinition candidate, UUID operation) {
         List<ScheduledEventDefinition> activeDefinitions =
                 new ArrayList<ScheduledEventDefinition>(active.size());
         for (ActiveEvent event : active.values()) {
             activeDefinitions.add(event.definition);
         }
-        return hasCapacityFor(activeDefinitions, candidate);
+        com.rdp.militarycore.FactionCore core = com.rdp.militarycore.FactionCore.INSTANCE;
+        com.rdp.militarycore.warfare.WarfareConfig policy = core == null || core.warfare() == null ? null : core.warfare().policy();
+        WorldServer ownerWorld = DimensionManager.getWorld(0);
+        if (policy != null && ownerWorld != null
+                && !core.warfare().admit(ownerWorld, "legacy/" + ScheduledEventSavedData.identity(candidate.getId(), operation), candidate.getFactionId(),
+                candidate.getDimension(), com.rdp.militarycore.warfare.MissionBudget.event(candidate.getSpawnType()))) return false;
+        return hasCapacityFor(activeDefinitions, candidate, policy == null ? MAX_ACTIVE_DURATION_EVENTS_PER_FACTION : policy.factionLimit,
+                policy == null ? MAX_ACTIVE_DURATION_EVENTS_PER_WORLD : policy.dimensionLimit);
     }
 
     static boolean hasCapacityFor(Iterable<ScheduledEventDefinition> activeDefinitions,
                                   ScheduledEventDefinition candidate) {
+        return hasCapacityFor(activeDefinitions, candidate, MAX_ACTIVE_DURATION_EVENTS_PER_FACTION, MAX_ACTIVE_DURATION_EVENTS_PER_WORLD);
+    }
+    private static boolean hasCapacityFor(Iterable<ScheduledEventDefinition> activeDefinitions,
+                                  ScheduledEventDefinition candidate, int factionLimit, int dimensionLimit) {
         if (candidate.getDurationTicks() == 0) {
             return true;
         }
@@ -1077,8 +1376,7 @@ public final class JsonEventScheduler {
                 worldCount++;
             }
         }
-        return factionCount < MAX_ACTIVE_DURATION_EVENTS_PER_FACTION
-                && worldCount < MAX_ACTIVE_DURATION_EVENTS_PER_WORLD;
+        return factionCount < factionLimit && worldCount < dimensionLimit;
     }
 
     static ScheduledEventDefinition parseDefinition(JsonObject object) {
@@ -1547,6 +1845,7 @@ public final class JsonEventScheduler {
         private final WorldServer world;
         private int remainingTicks;
         private ForgeChunkManager.Ticket ticket;
+        private TargetSelector.Target target;
 
         private ActiveEvent(ScheduleKey key, ScheduledEventDefinition definition,
                             WorldServer world) {

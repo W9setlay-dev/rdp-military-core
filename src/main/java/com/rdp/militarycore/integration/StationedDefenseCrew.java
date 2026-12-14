@@ -26,13 +26,15 @@ public final class StationedDefenseCrew {
     public static void bind(Entity entity, UUID site, String owner, String role) {
         if (!ROLE.equals(role) && !MISSILE_LAUNCHER_CREW.equals(role)
                 && !MISSILE_LAUNCH_CONTROL.equals(role) && !FRONTLINE_RIFLEMAN.equals(role)) return;
-        if (!(entity instanceof EntityGarrisonNpc) && !(entity instanceof EntityNPCInterface)) {
+        boolean garrison = net.minecraftforge.fml.common.Loader.isModLoaded("wartecmod") && entity instanceof EntityGarrisonNpc;
+        boolean custom = net.minecraftforge.fml.common.Loader.isModLoaded("customnpcs") && entity instanceof EntityNPCInterface;
+        if (!garrison && !custom) {
             throw new IllegalArgumentException("Air-defense crew requires a garrison NPC or CustomNPC");
         }
         NBTTagCompound binding = new NBTTagCompound();
         binding.setUniqueId("Site", site);
         binding.setString("Owner", owner);
-        if (entity instanceof EntityNPCInterface) {
+        if (custom) {
             EntityNPCInterface npc = (EntityNPCInterface) entity;
             if (npc.getFaction() == null || npc.advanced == null || npc.isKilled()) throw new IllegalArgumentException("Crew is incapacitated");
             binding.setInteger("NativeFaction", npc.getFaction().id);
@@ -139,15 +141,19 @@ public final class StationedDefenseCrew {
                 && ((net.minecraft.entity.EntityLiving) actor).isAIDisabled()) return false;
         FactionActorRecord record = runtime.data().getActor(asset.id);
         if (record == null || record.loss != null) return false;
+        try {
+            if (actor.world instanceof WorldServer && !com.rdp.militarycore.warfare.PersonnelSavedData.get((WorldServer) actor.world)
+                    .ready(actor.getUniqueID(), actor.world.getTotalWorldTime())) return false;
+        } catch (com.rdp.militarycore.persistence.ValidatedSavedData.Unavailable unreadable) { return false; }
         NBTTagCompound binding = actor.getEntityData().getCompoundTag(BINDING);
         if (!station.id.equals(binding.getUniqueId("Site")) || !asset.owner.equals(binding.getString("Owner"))) return false;
-        if (actor instanceof EntityGarrisonNpc) {
+        if (net.minecraftforge.fml.common.Loader.isModLoaded("wartecmod") && actor instanceof EntityGarrisonNpc) {
             EntityGarrisonNpc npc = (EntityGarrisonNpc) actor;
             return WarTechProvider.garrisonVerified() && asset.owner.equals(npc.getOwnerTeam())
                     && npc.suppressedUntil <= actor.world.getTotalWorldTime()
                     && npc.role().name().equals(binding.getString("NativeRole"));
         }
-        if (!(actor instanceof EntityNPCInterface) || !runtime.isVerifiedCustomNpc(actor)) return false;
+        if (!net.minecraftforge.fml.common.Loader.isModLoaded("customnpcs") || !(actor instanceof EntityNPCInterface) || !runtime.isVerifiedCustomNpc(actor)) return false;
         EntityNPCInterface npc = (EntityNPCInterface) actor;
         return !npc.isKilled() && npc.ais != null && !npc.ais.aiDisabled
                 && npc.advanced != null && npc.getFaction() != null

@@ -1,6 +1,7 @@
 package com.rdp.militarycore.simulation;
 
 import net.minecraft.nbt.NBTTagCompound;
+import com.rdp.militarycore.warfare.ConvoyActor;
 import com.rdp.militarycore.ai.actor.ActorLoss;
 import com.rdp.militarycore.ai.actor.RoutineSchedule;
 import com.rdp.militarycore.ai.learning.FactionExperienceLedger;
@@ -29,6 +30,87 @@ import java.util.UUID;
 import static org.junit.Assert.*;
 
 public class SimulationDataTest {
+
+    @Test public void convoyOriginalJournalAndMemberReservationSurviveColdOpenAndSettlement() throws Exception {
+        SimulationData data = open(); UUID destination = UUID.randomUUID();
+        data.registerSite(site(site, 0)); data.registerSite(new SimulationData.Site(destination, new SiteBounds(0, new BlockPos(16,60,0), new BlockPos(95,70,80)), "rpuc_forward_base", "rdp:rduc", 0));
+        ConvoyActor convoy = originalConvoy(destination);
+        assertFalse(data.convoyMemberReserved(convoy.command));
+        data.reserveConvoyCargo(convoy); assertTrue(data.convoyMemberReserved(convoy.command));
+        data = open(); OperationRecord operation = data.getOperation(SimulationData.convoyOperation(convoy.id));
+        assertEquals(convoy.write(), operation.convoy.write()); assertTrue(data.convoyMemberReserved(convoy.command));
+        data.reserveConvoyCargo(convoy); assertEquals(6, data.getSite(site).stock);
+        assertTrue(data.settleConvoyCargo(convoy.id, destination, convoy.faction, convoy.revision(), 4, Arrays.asList(new BlockPos(20,64,20), new BlockPos(30,64,20)), false, false, 11));
+        data = open(); assertEquals(convoy.write(), data.getOperation(SimulationData.convoyOperation(convoy.id)).convoy.write());
+        assertTrue(data.convoyMemberReserved(convoy.command));
+        assertTrue(data.settleConvoyRecovery(convoy.id, convoy.faction, convoy.revision(), Arrays.asList(new BlockPos(-2,64,-2), new BlockPos(-3,64,-2), new BlockPos(-4,64,-2), new BlockPos(-5,64,-2)), 12));
+        assertFalse(data.convoyMemberReserved(convoy.command)); assertFalse(open().convoyMemberReserved(convoy.command));
+        assertEquals(6, data.getSite(site).stock); assertEquals(4, data.getSite(destination).stock);
+    }
+
+    @Test public void convoyJournalCannotBeReplacedByDifferentRouteOrDecodedWithFalseIdentity() throws Exception {
+        SimulationData data = open(); UUID destination = UUID.randomUUID();
+        data.registerSite(site(site, 0)); data.registerSite(new SimulationData.Site(destination, new SiteBounds(0, new BlockPos(16,60,0), new BlockPos(95,70,80)), "rpuc_forward_base", "rdp:rduc", 0));
+        ConvoyActor convoy = originalConvoy(destination);
+        OperationRecord operation = data.reserveConvoyCargo(convoy);
+        ConvoyActor rerouted = new ConvoyActor(convoy.id, convoy.origin, convoy.destination, convoy.faction, convoy.dimension, convoy.units, convoy.started, convoy.pickup, convoy.drop, convoy.members, Arrays.asList(convoy.pickup, new BlockPos(0,64,10), convoy.drop));
+        assertEquals(convoy.revision(), rerouted.revision());
+        assertThrows(IllegalArgumentException.class, () -> data.reserveConvoyCargo(rerouted));
+        NBTTagCompound altered = operation.write(); altered.getCompoundTag("Convoy").setInteger("Units", 5);
+        assertThrows(IllegalArgumentException.class, () -> OperationRecord.read(altered));
+        NBTTagCompound badType = operation.write(); badType.setString("Convoy", "lost");
+        assertThrows(IllegalArgumentException.class, () -> OperationRecord.read(badType));
+        assertEquals(6, open().getSite(site).stock);
+    }
+
+    private ConvoyActor originalConvoy(UUID destination) {
+        java.util.LinkedHashMap<UUID, ConvoyActor.Role> members = new java.util.LinkedHashMap<>();
+        for (ConvoyActor.Role role : new ConvoyActor.Role[]{ConvoyActor.Role.COMMAND, ConvoyActor.Role.ESCORT, ConvoyActor.Role.LOGISTICS, ConvoyActor.Role.LOGISTICS}) members.put(UUID.randomUUID(), role);
+        return new ConvoyActor(UUID.randomUUID(), site, destination, "rdp:rduc", 0, 4, 10, new BlockPos(-8,64,-8), new BlockPos(32,64,20), members, Arrays.asList(new BlockPos(-8,64,-8), new BlockPos(32,64,20)));
+    }
+
+    @Test public void compositeConvoyCargoNeedsPhysicalArrivalAndSettlesOnceAcrossRestart() throws Exception {
+        SimulationData data = open(); UUID destination = UUID.randomUUID(), request = UUID.randomUUID(); String revision = String.format("%064d", 9);
+        data.registerSite(site(site, 0)); data.registerSite(new SimulationData.Site(destination, new SiteBounds(0, new BlockPos(16,60,0), new BlockPos(95,70,80)), "rpuc_forward_base", "rdp:rduc", 0));
+        data.reserveConvoyCargo(request, site, destination, "rdp:rduc", revision, 4, 10); assertEquals(6, data.getSite(site).stock);
+        data = open(); data.reserveConvoyCargo(request, site, destination, "rdp:rduc", revision, 4, 11); assertEquals(6, data.getSite(site).stock);
+        assertFalse(data.settleConvoyCargo(request, destination, "rdp:rduc", revision, 4, Arrays.asList(BlockPos.ORIGIN, BlockPos.ORIGIN), false, false, 12));
+        assertEquals(0, data.getSite(destination).stock);
+        assertTrue(data.settleConvoyCargo(request, destination, "rdp:rduc", revision, 4, Arrays.asList(new BlockPos(20,64,20), new BlockPos(30,64,20)), false, false, 13));
+        data = open(); assertEquals(4, data.getSite(destination).stock);
+        assertEquals("rdp:rduc", data.getOperation(SimulationData.convoyOperation(request)).faction);
+        assertFalse(data.settleConvoyCargo(request, destination, "rdp:rduc", revision, 4, Arrays.asList(new BlockPos(20,64,20), new BlockPos(30,64,20)), false, false, 14));
+        assertEquals(4, data.getSite(destination).stock);
+        assertEquals(OperationRecord.Phase.RESERVED, data.getOperation(SimulationData.convoyRecoveryOperation(request)).phase);
+        assertFalse(data.settleConvoyRecovery(request, "rdp:rduc", revision, Arrays.asList(new BlockPos(20,64,20), new BlockPos(30,64,20), BlockPos.ORIGIN, BlockPos.ORIGIN), 15));
+        assertTrue(data.settleConvoyRecovery(request, "rdp:rduc", revision, Arrays.asList(new BlockPos(-2,64,-2), new BlockPos(-3,64,-2), new BlockPos(-4,64,-2), new BlockPos(-5,64,-2)), 16));
+        data = open(); assertFalse(data.settleConvoyRecovery(request, "rdp:rduc", revision, Arrays.asList(new BlockPos(-2,64,-2), new BlockPos(-3,64,-2), new BlockPos(-4,64,-2), new BlockPos(-5,64,-2)), 17));
+        assertEquals(6, data.getSite(site).stock); assertEquals(4, data.getSite(destination).stock);
+    }
+
+    @Test public void destroyedConvoyCargoDoesNotRefundAndChangedOwnerHoldsSettlement() throws Exception {
+        SimulationData data = open(); UUID destination = UUID.randomUUID(), request = UUID.randomUUID(); String revision = String.format("%064d", 8);
+        data.registerSite(site(site, 0)); data.registerSite(new SimulationData.Site(destination, new SiteBounds(0, new BlockPos(16,60,0), new BlockPos(95,70,80)), "rpuc_forward_base", "rdp:rduc", 0));
+        data.reserveConvoyCargo(request, site, destination, "rdp:rduc", revision, 4, 10);
+        data.transferSite(destination, "rdp:rduc", "rdp:chaos_insurgency", 11);
+        assertEquals("rdp:rduc", data.getOperation(SimulationData.convoyRecoveryOperation(request)).faction);
+        SimulationData changed = data;
+        assertThrows(IllegalArgumentException.class, () -> changed.settleConvoyCargo(request, destination, "rdp:rduc", revision, 4, java.util.Collections.emptyList(), false, true, 12));
+        data.transferSite(destination, "rdp:chaos_insurgency", "rdp:rduc", 13);
+        assertTrue(data.settleConvoyCargo(request, destination, "rdp:rduc", revision, 4, java.util.Collections.emptyList(), false, true, 14));
+        data = open(); assertEquals(6, data.getSite(site).stock); assertEquals(0, data.getSite(destination).stock);
+        assertEquals(OperationRecord.Phase.FAILED, data.getOperation(SimulationData.convoyOperation(request)).phase);
+    }
+
+    @Test public void terrainReservationAndCompensationAreAtomicAndIdempotent() throws Exception {
+        SimulationData data = open(); UUID request = UUID.randomUUID(); data.registerSite(site(site, 0));
+        String revision = String.format("%064d", 7);
+        OperationRecord operation = data.reserveTerrainWork(request, site, revision, 4, 10);
+        assertEquals(6, data.getSite(site).stock);
+        data = open(); data.reserveTerrainWork(request, site, revision, 4, 11); assertEquals(6, data.getSite(site).stock);
+        assertTrue(data.settleTerrainWork(operation.id, false, 4, 12));
+        data = open(); assertFalse(data.settleTerrainWork(operation.id, false, 4, 13)); assertEquals(10, data.getSite(site).stock);
+    }
 
     @Test
     public void citySupplyDebitsAndCreditsOnceAcrossRestart() throws IOException {

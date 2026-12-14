@@ -403,3 +403,198 @@ No Minecraft process was running and no startup, world placement, save/reload,
 or dedicated-server verification was performed. The bridge is source/build
 verified but runtime acceptance remains NOT_RUN. Previous Lab JARs are
 available for rollback.
+
+## Faction war implementation continuation - 2026-12-13
+
+Release checkout remains dirty with prior user work preserved; no live Lab changes.
+Latest complete model suite: 343 tests, zero failure/error, one optional skip;
+`build/full-war-convoy-model.log`. Native CAS 337-test candidate 544C717B5F8B975814208FDCE3471B661046CEC9C36088349B668F0360C728CD
+passed flight, finite native release, physical home recovery, career credit and
+separate-JVM reopen: `build/release-evidence/full-war-20261213/air-defense-cas-2026-12-13T15-53-39-236Z-evidence.json`.
+Layered defense and CAP paired evidence are indexed in docs/FACTION_WAR_IMPLEMENTATION.md.
+New composite convoy/cargo/highway code is built; native interrupted-run fixture
+is being compiled and has not yet run. Full request remains PARTIAL; continue
+native convoy acceptance and the remaining systems listed in that document.
+Gradle uses GRADLE_USER_HOME=D:\gradle-home and pinned Java 8. Default new cache
+hit Forge mapping timeout; existing cache needed one online dependency resolution,
+then offline builds passed. Python launcher is broken; Node and PowerShell suffice.
+
+## Native crew, composite logistics and shared reservations - 2026-12-13
+
+CustomNPC CAS initial and cold reopen PASS:
+build/release-evidence/full-war-20261213/air-defense-customcrew-2026-12-13T21-43-41-270Z-evidence.json.
+Candidate CB49FC040985D053A052B8790D0359462BF451B815DE271AE2CF65D3C9942231.
+Native boarding publishes CustomCrew UUID before startRiding, with rollback on
+rejection. Saved passenger restoration validates original asset IDs before world
+join. Aircraft task cleanup clears WarTarget/AirSortie Most+Least; disembark checks
+the actual selected seat and clears CustomCrew UUID halves. A fixture-only death
+trace proved vanilla WorldServer removed INpc actors with spawn-npcs=false.
+Runner --custom-crew enables that flag only in the disposable root; trace removed.
+
+Composite convoy interrupted-run initial/cold native PASS (delivery-only earlier
+candidate): air-defense-convoy-2026-12-13T21-03-49-333Z-evidence.json in same root.
+Real MXT-MV chassis, no replacement spawning, 32->24 source stock, 0->8 delivery,
+stone obstacle intact, same four UUIDs/fuel after restart. Four-block lookahead
+had caused a native collision wreck; sixteen-block lookahead plus predecessor
+stopping space passed. New empty-return receipt is reserved alongside cargo;
+stock delivery activates the return lease, with no new cargo debit. Native
+round-trip acceptance is currently running as Convoy4, driver log
+build/full-war-native-convoy-run4.log (exec session 24037). Do not claim PASS yet.
+
+Latest full suite: 349 tests, zero failures/errors, one skip; reobf release and
+fixture PASS in build/full-war-convoy-return-owner.log. Candidate
+68680E796070D2F1E012EC213CB727AAB209761C6E0B83D770CB5DAE96D64FAE.
+No live Lab mutations. Tests use local ignored .gradle/full-war-small-tests.gradle
+with 256 MiB worker, Java8 serial GC; runner RDP_FIXTURE_HEAP_MIB=1280 records heap.
+
+New shared target-grid reservations span linked, legacy and strike owners.
+Terminal legacy rows retain target + ChangedAt; old terminal rows get no invented
+timestamp. Unresolved/active unknown targets hold the dimension. Category limits
+were corrected to per-faction across dimensions. AdaptiveResponses now weights
+existing linked templates by observed hostile composition + learned outcomes;
+friendlies do not become counter-force evidence. Full native legacy zero-duration
+flight/outcome lifecycle is still open. Full scope remains PARTIAL.
+
+LostCitiesHighways now uses verified BuildingInfo.groundLevel + level*6 + 1 feet,
+not an upward scan into bridge decks/tunnel roofs. All native highway templates'
+center floor is slice zero; endpoints must already reach the selected deck.
+Graph + actual deck/support/claims/collision checks never request chunks.
+
+Further API evidence (read only, not an implemented bridge): WarTech native
+PlanningAssetRegistry exposes refresh/key/resolve/scope/describe. PlanningAssetAdapter
+exposes validate/execute/finished; OperationScheduler validate/inspect/tick;
+PlanningWorldData.saveDraft is public, but commands retain native scope/role
+requirements. PlanningCommand constructor is not public: do not fabricate it.
+MCH_WarTechWeaponRelease is package-private with handles/fire; use native weapon
+release path rather than invoking it as a public integration API.
+
+## Release continuation — 2026-12-14
+
+Source remains `D:\Forge Modding\RDP-Military-Core-Release`, branch
+`codex/rdp-military-core-release`; prior dirty work is preserved. No live Lab,
+existing user save, publication or commit changes. Full-design section mapping:
+`docs/FACTION_WAR_REQUIREMENTS.md`; overall status PARTIAL.
+
+PASS: fullPack 354 tests, zero failures/errors, one optional skip; release and
+fixture reobfuscation/bytecode checks in
+`build/full-war-scheduler-flight-build-20261214.log`. The following unreadable
+history callback guard passed eight focused tests and packaging in
+`build/full-war-scheduler-flight-final-20261214.log`.
+
+PASS: actual zero-duration native WarTech missile retains shared admission and
+original body UUID through cold restart, completes only after native impact,
+and rejects phase replay. Both JVMs exit zero:
+`build/release-evidence/full-war-20261213/air-defense-scheduledstrike-2026-12-14T12-15-36-212Z-evidence.json`.
+Candidate D172D4837A86465DD79E3CD852FBDB0AB8F69526CAC75914DA95526CBB84834A.
+HBM/direct WarTech munition and non-MQ9 salvo receipts journal bodies before
+dispatch. Partial dispatch/expiry/missing outcomes retain reconciliation holds.
+No kill, full aviation package or every-variant acceptance claim.
+
+FAIL overall: lost convoy entity journal run in
+`build/full-war-native-convoy-journal-20261214-run2.log`. Cold operator restore
+reattached the original four bodies; cargo settled once (24 origin, 8 destination).
+Empty return suffered native damage/member absence; return receipt stayed RESERVED.
+Saved-data extracts: `build/release-evidence/continuation-20261214/`.
+The previous nearest-waypoint restore could select the pickup behind a moving
+command car. New unique-nearest-segment reconstruction picks the forward endpoint;
+crossing/repeated ambiguity and off-route distance refuse restoration. Four focused
+ConvoyActor tests and packaging PASS in
+`build/full-war-convoy-forward-recovery-20261214.log`. Candidate
+D7820CCFDA13113B31B03EE9EE80C1588B3E8F02090041884A02220D7ACA7019.
+Matching fresh native run: `build/full-war-native-convoy-forward-recovery-20261214.log`;
+paired PASS evidence now exists:
+`build/release-evidence/full-war-20261213/air-defense-convoy-2026-12-14T12-20-44-223Z-evidence.json`.
+The same four bodies restore missing journals, deliver exactly once (24/8 stock),
+and physically return home before the recovery reservation completes. Both JVMs
+exit zero. Generated highway and escort/mobile radar acceptance remain open.
+
+The disposable full-war root now includes Lost Cities and requires staged Forge
+2859 (`RDP_FIXTURE_FORGE=forge-1.12.2-14.23.5.2859-universal.jar`); default 2847
+is rejected by the provider. Native runs are opt-in, reduced dedicated servers,
+not client/two-player/full-pack acceptance. Source-before backups and the accepted
+scheduler candidate are archived under the continuation evidence directory.
+
+Final fullPack suite PASS: 356 tests, zero failures/errors, one optional skip,
+`build/full-war-final-suite-20261214.log`; `git diff --check` and Node runner
+syntax PASS. Final packaged JAR remains D7820CCFDA13113B31B03EE9EE80C1588B3E8F02090041884A02220D7ACA7019.
+No native server remains running. Live client, two-player and full-modpack
+gameplay acceptance were NOT_RUN; full design remains PARTIAL.
+
+## Generated highway and mobile radar continuation — 2026-12-14
+
+Source/branch unchanged: `RDP-Military-Core-Release`,
+`codex/rdp-military-core-release`, ahead two; preceding dirty changes preserved.
+No live Lab install, user-save modification, publication, commit or push.
+Read the owning skill/index/ledger and current requirement matrix. Requirement
+audit now has an explicit `.gitignore` exception so it is included in review.
+
+Verified Lost Cities archive still
+12BE287E6358D6C58E4BCDD0BA2998B861501BEB71D817B23C95E1AC5BB9BBB9.
+Initial highway diagnostics found zero road metadata among 625 loaded spawn
+candidates (`build/highway-diagnostic-native-20261214.log`). The fixture now
+selects a native public hub/route segment, explicitly generates its disposable
+footprint through the provider and moves only that world's spawn. Production
+routing still never loads/generates chunks; physical deck removal/restoration
+and unchanged loaded-chunk count are asserted.
+
+Native failures retained: `build/highway-native-setup-run-20261214.log`
+(empty return left the deck); `build/highway-braking-native-20261214.log`
+(leader scan skipped the last three blocks before a waypoint, wall no longer
+present in saved blocks); `build/highway-full-goal-native-20261214.log`
+(one original pilot unavailable on cold restoration, no replacement allowed);
+`build/highway-spacing-native-20261214.log` (all original crew restored but lead
+vehicle coasted past destination before final cargo entered). Do not treat the
+unavailable pilot's exact loss mechanism as proven. Source-before snapshots,
+accepted/intermediate archives and failed-world read-only extracts are under
+`build/release-evidence/highway-continuation-20261214/`.
+
+Changes: ConvoySteering brakes before large coasting heading changes, uses native
+reverse only when available, and anticipates final stopping from native speed.
+Leader collision scans include the complete goal. Followers leave additional
+braking space. ConvoyActor derives separate column parking along the local road
+approach; dispatch verifies loaded native floor/clearance and site bounds for
+both entire parking columns before reserving cargo. No physical teleport or
+synthetic cargo receipt is used by production control.
+
+MobileRadarState persists native horizontal motion/operational hold, dimension,
+observation and stationary times in entity NBT. Continuous native observations
+use the bounded asset table independently of infantry contact-scan rotation.
+`convoySpinupTicks` is now active; optional `movingRadarPercent` defaults to 25,
+validated 0–100. Native power/readiness, explicit enrollment and site service
+remain required. Corrupt/wrong-type state is held without overwriting. Core
+network/dominance readiness and site vehicle acquisition use effective range.
+This is not a complete native radar vehicle convoy/static launcher acceptance.
+
+PASS, same accepted candidate for all three initial/cold JVM pairs in
+`build/release-evidence/full-war-20261213/`:
+- `air-defense-highwayconvoy-2026-12-14T13-02-09-731Z-evidence.json`
+- `air-defense-convoy-2026-12-14T13-06-41-408Z-evidence.json`
+- `air-defense-mobileradar-2026-12-14T13-08-34-215Z-evidence.json`
+
+Highway/flat checks: original four native MXT-MV chassis and authorized pilots,
+finite fuel, intact obstacle, lost entity journals, exact 24/8 cargo stock,
+physical empty return before recovery completion. Radar checks: actual native
+radar, controlled displacement, native power loss/restoration, unenrolled and
+wrong-faction controls, original UUID/power/history after restart, remaining
+observed spinup. Controlled radar displacement is not autonomous radar driving.
+All six JVMs exit zero. Runner now binds fixture hash as well as candidate hash
+and records per-mode evidence scope.
+
+Accepted archive `highway-accepted-candidate.jar` in continuation root:
+7CF68C1AD3B3179D8E9D09A4F61DE57E216FF2EAF43F24824E842F5940BD43D8.
+Fixture A900E29A120BAF320FC1BADE7A9430B946AEA450BAC08052A55DF183AA3BD77B.
+Final full build regenerated ZIP container hash
+BD6FD1374AECF85E3678659F33383B6F19AAA5446BCC85A7367C35195C442FBC;
+all 756 uncompressed entries match the accepted archive by SHA-256, zero
+differences (`archive-equivalence-20261214.json` in continuation root).
+
+PASS fullPack 364 tests, zero failures/errors, one optional skip; release
+bytecode/build verification in `build/war-highway-radar-accepted-build-20261214.log`.
+Nine focused final convoy tests and release/fixture reobfuscation passed in
+`build/highway-native-parking-build-20261214.log`. Node runner syntax and
+`git diff --check` pass. Source/evidence boundaries are updated in
+`docs/FACTION_WAR_REQUIREMENTS.md` and `docs/FACTION_WAR_IMPLEMENTATION.md`.
+Full strategic/SEAD/escort/tanker/MEDEVAC packages, long/crossing highway routes,
+native escort/mobile defense combat, passive RWR, progression, engineering,
+multiplayer/client, scale/soak and complete provider-failure acceptance remain
+open. Full design remains PARTIAL; no client/full-modpack acceptance claim.

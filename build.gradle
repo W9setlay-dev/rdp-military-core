@@ -52,6 +52,7 @@ if (!fullPackBuild) {
         include 'com/rdp/militarycore/claims/SiteAction.java'
         include 'com/rdp/militarycore/config/**'
         include 'com/rdp/militarycore/faction/**'
+        include 'com/rdp/militarycore/persistence/**'
         include 'com/rdp/militarycore/simulation/**'
         exclude 'com/rdp/militarycore/simulation/DecisionDirector.java'
         exclude 'com/rdp/militarycore/simulation/SimulationRuntime.java'

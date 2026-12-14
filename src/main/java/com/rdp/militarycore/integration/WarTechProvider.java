@@ -128,6 +128,20 @@ public final class WarTechProvider {
     public static int mobileDefenseCoverage(Entity entity, String owner, int configuredCoverage, boolean radar) {
         return mobileDefenseReadiness(entity, owner, configuredCoverage, radar).coverage;
     }
+    public static void observeMobileRadar(Entity entity, String owner, long now, int freshness) {
+        if (entity == null || !(entity.world instanceof net.minecraft.world.WorldServer)
+                || !entity.world.getMinecraftServer().isCallingFromMinecraftThread()) return;
+        if (mobileDefenseRole(entity, owner) != com.rdp.militarycore.network.FactionNetworkRole.RADAR_TRUCK) return;
+        if (entity.getEntityData().hasKey(com.rdp.militarycore.warfare.MobileRadarState.TAG)
+                && !entity.getEntityData().hasKey(com.rdp.militarycore.warfare.MobileRadarState.TAG, 10)) return;
+        try {
+            boolean powered = Boolean.TRUE.equals(entity.getClass().getMethod("isLegacyOperational").invoke(entity));
+            net.minecraft.nbt.NBTTagCompound state = entity.getEntityData().getCompoundTag(com.rdp.militarycore.warfare.MobileRadarState.TAG);
+            boolean unsettled = !powered || entity.motionX * entity.motionX + entity.motionZ * entity.motionZ > .0025;
+            if (com.rdp.militarycore.warfare.MobileRadarState.observe(state, entity.dimension, entity.posX, entity.posZ, unsettled, now, freshness))
+                entity.getEntityData().setTag(com.rdp.militarycore.warfare.MobileRadarState.TAG, state);
+        } catch (ReflectiveOperationException | LinkageError unavailable) { /* Missing observations hold radar coverage. */ }
+    }
 
     public static final class MobileDefenseReadiness {
         private static final MobileDefenseReadiness UNKNOWN = new MobileDefenseReadiness(0, null);
@@ -143,13 +157,21 @@ public final class WarTechProvider {
     /** Reads the same native readiness and ammunition used by the airspace policy. */
     public static MobileDefenseReadiness mobileDefenseReadiness(
             Entity entity, String owner, int configuredCoverage, boolean radar) {
+        if (configuredCoverage < 0) return MobileDefenseReadiness.UNKNOWN;
         com.rdp.militarycore.network.FactionNetworkRole role = mobileDefenseRole(entity, owner);
         if (role != (radar ? com.rdp.militarycore.network.FactionNetworkRole.RADAR_TRUCK
                 : com.rdp.militarycore.network.FactionNetworkRole.MOBILE_AIR_DEFENSE)) return MobileDefenseReadiness.UNKNOWN;
         try {
             Class<?> type = entity.getClass();
             if (!Boolean.TRUE.equals(type.getMethod("isLegacyOperational").invoke(entity))) return MobileDefenseReadiness.UNKNOWN;
-            if (radar) return new MobileDefenseReadiness(configuredCoverage, null);
+            if (radar) {
+                int coverage = configuredCoverage;
+                if (role == com.rdp.militarycore.network.FactionNetworkRole.RADAR_TRUCK) {
+                    com.rdp.militarycore.FactionCore core = com.rdp.militarycore.FactionCore.INSTANCE;
+                    coverage = core == null || core.warfare() == null ? 0 : core.warfare().mobileRadarCoverage(entity, configuredCoverage);
+                }
+                return new MobileDefenseReadiness(coverage, null);
+            }
             int loaded;
             String legacy = legacyDefenseType(entity);
             if (legacy != null) {

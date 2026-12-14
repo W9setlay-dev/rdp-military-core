@@ -37,6 +37,8 @@ public final class OperationRecord {
     public final long changedAt;
     public final Phase phase;
     public final String reason;
+    public final String faction;
+    public final com.rdp.militarycore.warfare.ConvoyActor convoy;
     public final AviationRelocation aviation;
     final ServiceRequest service;
 
@@ -49,6 +51,19 @@ public final class OperationRecord {
     private OperationRecord(UUID sourceId, String sourceOwner, UUID site, String template, String revision,
                             int dimension, long createdAt, long deadline, long changedAt, Phase phase,
                             String reason, AviationRelocation aviation, ServiceRequest service) {
+        this(sourceId, sourceOwner, site, template, revision, dimension, createdAt, deadline, changedAt, phase, reason, aviation, service, null);
+    }
+
+    private OperationRecord(UUID sourceId, String sourceOwner, UUID site, String template, String revision,
+                            int dimension, long createdAt, long deadline, long changedAt, Phase phase,
+                            String reason, AviationRelocation aviation, ServiceRequest service, String faction) {
+        this(sourceId, sourceOwner, site, template, revision, dimension, createdAt, deadline, changedAt, phase, reason, aviation, service, faction, null);
+    }
+
+    private OperationRecord(UUID sourceId, String sourceOwner, UUID site, String template, String revision,
+                            int dimension, long createdAt, long deadline, long changedAt, Phase phase,
+                            String reason, AviationRelocation aviation, ServiceRequest service, String faction,
+                            com.rdp.militarycore.warfare.ConvoyActor convoy) {
         this.sourceId = Objects.requireNonNull(sourceId, "sourceId");
         this.site = Objects.requireNonNull(site, "site");
         if (!sourceOwner.matches("[a-z][a-z0-9_.-]{0,63}") || !template.matches("[a-z][a-z0-9_]{0,63}")
@@ -67,6 +82,7 @@ public final class OperationRecord {
         this.changedAt = changedAt;
         this.phase = phase;
         this.reason = reason;
+        this.faction = faction == null ? null : com.rdp.militarycore.faction.FactionIds.requireValid(faction);
         if ((aviation == null) == (AviationRelocation.SOURCE.equals(sourceOwner)
                 && AviationRelocation.TEMPLATE.equals(template))) {
             throw new IllegalArgumentException("Operation and aviation relocation disagree");
@@ -76,6 +92,13 @@ public final class OperationRecord {
             throw new IllegalArgumentException("Operation and facility service request disagree");
         }
         this.service = service;
+        if (convoy != null && (!"convoy".equals(sourceOwner) || !"cargo".equals(template)
+                || !sourceId.equals(convoy.id) || !site.equals(convoy.origin) || !revision.equals(convoy.revision())
+                || dimension != convoy.dimension || createdAt != convoy.started || !convoy.faction.equals(faction)
+                || convoy.phase != com.rdp.militarycore.warfare.ConvoyActor.Phase.ASSEMBLING || convoy.cursor != 0)) {
+            throw new IllegalArgumentException("Operation and original convoy journal disagree");
+        }
+        this.convoy = convoy;
     }
 
     static OperationRecord aviation(UUID request, UUID origin, String providerRevision, int dimension,
@@ -93,7 +116,7 @@ public final class OperationRecord {
     OperationRecord linkService(UUID provider, long now) {
         ServiceRequest linked = new ServiceRequest(service.type, service.faction, service.objective, provider);
         return new OperationRecord(sourceId, sourceOwner, site, template, revision, dimension, createdAt, deadline,
-                now, Phase.RESERVED, "service_provider_reserved", null, linked);
+                now, Phase.RESERVED, "service_provider_reserved", null, linked, faction);
     }
 
     OperationRecord withFlightLeg(AviationRelocation.Leg stage, long now) {
@@ -102,7 +125,7 @@ public final class OperationRecord {
         }
         return new OperationRecord(sourceId, sourceOwner, site, template, revision, dimension, createdAt,
                 deadline, now, phase, "flight_" + stage.name().toLowerCase(java.util.Locale.ROOT),
-                aviation.withLeg(stage), null);
+                aviation.withLeg(stage), null, faction);
     }
 
     static UUID identity(UUID sourceId, String sourceOwner, String template) {
@@ -115,7 +138,18 @@ public final class OperationRecord {
             throw new IllegalArgumentException("Invalid operation transition " + phase + " -> " + next);
         }
         return new OperationRecord(sourceId, sourceOwner, site, template, revision, dimension, createdAt,
-                deadline, now, next, reason, aviation, service);
+                deadline, now, next, reason, aviation, service, faction, convoy);
+    }
+
+    OperationRecord withFaction(String faction) {
+        String owner = com.rdp.militarycore.faction.FactionIds.requireValid(faction);
+        if (this.faction != null && !this.faction.equals(owner)) throw new IllegalArgumentException("Operation faction is immutable");
+        return new OperationRecord(sourceId, sourceOwner, site, template, revision, dimension, createdAt, deadline, changedAt, phase, reason, aviation, service, owner, convoy);
+    }
+
+    OperationRecord withConvoy(com.rdp.militarycore.warfare.ConvoyActor original) {
+        if (convoy != null && !convoy.write().equals(original.write())) throw new IllegalArgumentException("Original convoy journal is immutable");
+        return new OperationRecord(sourceId, sourceOwner, site, template, revision, dimension, createdAt, deadline, changedAt, phase, reason, aviation, service, faction, original);
     }
 
     NBTTagCompound write() {
@@ -132,8 +166,10 @@ public final class OperationRecord {
         tag.setLong("ChangedAt", changedAt);
         tag.setString("Phase", phase.name());
         tag.setString("Reason", reason);
+        if (faction != null) tag.setString("Faction", faction);
         if (aviation != null) tag.setTag("Aviation", aviation.write());
         if (service != null) tag.setTag("Service", service.write());
+        if (convoy != null) tag.setTag("Convoy", convoy.write());
         return tag;
     }
 
@@ -145,11 +181,14 @@ public final class OperationRecord {
         }
         if (tag.hasKey("Service") && !tag.hasKey("Service", 10)) throw new IllegalArgumentException("Malformed service request");
         ServiceRequest service = tag.hasKey("Service") ? ServiceRequest.read(tag.getCompoundTag("Service")) : null;
+        if (tag.hasKey("Faction") && !tag.hasKey("Faction", 8)) throw new IllegalArgumentException("Malformed operation faction");
+        if (tag.hasKey("Convoy") && !tag.hasKey("Convoy", 10)) throw new IllegalArgumentException("Malformed convoy journal");
         OperationRecord record = new OperationRecord(SimulationData.requireUuid(tag, "Source"),
                 tag.getString("SourceOwner"), SimulationData.requireUuid(tag, "Site"), tag.getString("Template"),
                 tag.getString("Revision"), SimulationData.requireInt(tag, "Dimension"), requireTime(tag, "CreatedAt"),
                 requireTime(tag, "Deadline"), requireTime(tag, "ChangedAt"), Phase.valueOf(tag.getString("Phase")),
-                tag.getString("Reason"), aviation, service);
+                tag.getString("Reason"), aviation, service, tag.hasKey("Faction", 8) ? tag.getString("Faction") : null,
+                tag.hasKey("Convoy", 10) ? com.rdp.militarycore.warfare.ConvoyActor.read(tag.getCompoundTag("Convoy")) : null);
         if (!record.id.equals(SimulationData.requireUuid(tag, "Id"))) {
             throw new IllegalArgumentException("Operation identity disagrees with its source");
         }

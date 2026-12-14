@@ -76,22 +76,22 @@ public final class WarTechDefenseFlight {
         int trackedId = missile.getTrackedEntityId();
         WorldServer world = (WorldServer) missile.world;
         NBTTagCompound engagement = missile.getEntityData().getCompoundTag(ENGAGEMENT);
-        if (trackedId < 0 || !engagement.hasUniqueId("Site") || !engagement.hasUniqueId("Target")) return false;
+        if (trackedId < 0 || !engagement.hasUniqueId("Site") || !engagement.hasUniqueId("Target")) return hold(engagement, "native_target_unbound");
         String faction = engagement.getString("Faction");
         RegisteredSites sites = RegisteredSites.current();
         // The provider may restore an old numeric entity ID when a saved missile rejoins.
-        if (sites == null || !faction.equals(missile.getOwnerTeam())) return false;
+        if (sites == null || !faction.equals(missile.getOwnerTeam())) return hold(engagement, "provider_or_missile_owner");
         UUID site = engagement.getUniqueId("Site");
         Entity launcher = engagement.hasUniqueId("Launcher")
                 ? world.getEntityFromUuid(Objects.requireNonNull(engagement.getUniqueId("Launcher"))) : null;
         com.rdp.militarycore.simulation.SimulationRuntime runtime = FactionCore.INSTANCE == null
                 ? null : FactionCore.INSTANCE.getSimulation();
-        if (runtime == null || !runtime.isLoaded() || !runtime.belongsToServer(world)) return false;
+        if (runtime == null || !runtime.isLoaded() || !runtime.belongsToServer(world)) return hold(engagement, "simulation_unavailable");
         SimulationData.Site station = runtime.data().getSite(site);
         if (engagement.hasUniqueId("Launcher")) {
             SimulationData.Asset asset = launcher == null ? null : runtime.activeAsset(launcher);
             if (asset == null || !site.equals(asset.siteId) || !faction.equals(asset.owner)
-                    || launcher.isBeingRidden() || !faction.equals(SiteDeployment.Vehicle.team(launcher))) return false;
+                    || launcher.isBeingRidden() || !faction.equals(SiteDeployment.Vehicle.team(launcher))) return hold(engagement, "launcher_authority_changed");
         }
         if (engagement.hasKey("BlockLauncher", 4)) {
             net.minecraft.util.math.BlockPos position = net.minecraft.util.math.BlockPos.fromLong(engagement.getLong("BlockLauncher"));
@@ -107,12 +107,13 @@ public final class WarTechDefenseFlight {
                 return false;
             }
         }
-        if (!StationedDefenseCrew.authorizes(world, station, launcher)) return false;
+        if (!StationedDefenseCrew.authorizes(world, station, launcher)) return hold(engagement, "live_stationed_crew_required");
         InterceptionAuthority.Resolution resolution = InterceptionAuthority.resolve(world, engagement.getUniqueId("Target"),
                 null, target -> sites.permitsDefenseFlight(world, site, faction, target)
                         && (!McHeliVehicleProvider.radarInvisible(target) || engagement.getInteger("Tier") == 1
                         && StationedDefenseCrew.visualAuthorizes(world, station, target, launcher)));
-        if (resolution.decision != InterceptionAuthority.Decision.INTERCEPT) return false;
+        if (resolution.decision != InterceptionAuthority.Decision.INTERCEPT) return hold(engagement, "target_" + resolution.decision.name().toLowerCase(java.util.Locale.ROOT));
+        engagement.removeTag("GuidanceHold");
         engagement.setString("ContactType", McHeliVehicleProvider.radarInvisible(resolution.target) ? "VISUAL" : "RADAR");
         engagement.setLong("ContactValidUntil", world.getTotalWorldTime() + 1);
         if (trackedId != resolution.target.getEntityId()) missile.setTrackedEntity(resolution.target);
@@ -122,9 +123,13 @@ public final class WarTechDefenseFlight {
         }
         return true;
     }
+    private static boolean hold(NBTTagCompound engagement, String reason) {
+        engagement.setString("GuidanceHold", reason); return false;
+    }
 
     /** Records native destruction of the authorized core projectile after the terminal callback. */
     public static void recordCoreDestruction(EntityWarTechMissile missile, Entity target) {
+        if (target != null && target.isDead) missile.getEntityData().setBoolean("RdpConfirmedIntercept", true);
         if (!(target instanceof CoreGuidedProjectile) || !(missile.world instanceof WorldServer)
                 || target.world != missile.world || !target.isDead || !missile.isDead) return;
         NBTTagCompound engagement = missile.getEntityData().getCompoundTag(ENGAGEMENT);

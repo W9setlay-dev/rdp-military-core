@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "fusionTicks": 10,
+  "contactLifetime": 200,
+  "sensorBudget": 16,
+  "sensorRange": 64,
+  "maskTicks": 100,
+  "deconflictionTicks": 1200,
+  "gridSize": 32,
+  "factionLimit": 2,
+  "dimensionLimit": 5,
+  "strategicLimit": 2,
+  "casLimit": 2,
+  "seadLimit": 1,
+  "interdictionLimit": 1,
+  "convoySpinupTicks": 100,
+  "movingRadarPercent": 25,
+  "trenchCost": 4
+}

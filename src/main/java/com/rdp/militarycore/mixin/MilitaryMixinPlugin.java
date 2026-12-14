@@ -15,6 +15,18 @@ import java.util.Set;
 public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".MixinTechgunsHelicopterVolley")) {
+            boolean supported = hasNativeMethod(targetClassName, "func_75250_a", "()Z");
+            if (!supported) org.apache.logging.log4j.LogManager.getLogger("rdp_military_adapters").warn("Techguns native volley task unavailable; retaining native helicopter AI");
+            return supported;
+        }
+        if (mixinClassName.endsWith(".MixinHbmRadarContacts") || mixinClassName.endsWith(".MixinCoreRadarDetectable")) {
+            boolean supported = ProviderArchive.matches(ProviderArchive.sourceOf("hbm"), HbmMissileDefense.SHA256)
+                    && hasNativeMethod("com.hbm.api.entity.IRadarDetectableNT", "canBeSeenBy", "(Ljava/lang/Object;)Z")
+                    && hasNativeMethod("com.hbm.tileentity.machine.TileEntityMachineRadarNT", "allocateTargets", "()V");
+            if (!supported) org.apache.logging.log4j.LogManager.getLogger("rdp_military_adapters").warn("HBM radar bridge disabled: verified radar API/archive unavailable");
+            return supported;
+        }
         if (mixinClassName.endsWith(".MixinTechgunsFactionFriendship")) {
             return hasNativeMethod(targetClassName, "isFriendlyEntity", "(Lnet/minecraft/entity/Entity;)Z");
         }
@@ -61,11 +73,16 @@ public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
             String fire = "(" + entity + entity + entity + "FFLjava/lang/String;)V";
             return ProviderArchive.matchedHash(ProviderArchive.sourceOf("mcheli"),
                     "eaa3be682f1fd2961709edf87cc239bba05a031b04e55ffdb65139826ec91cab",
+                    com.rdp.militarycore.ai.adapters.NativeActorProviders.MCHELI_INTERCEPTION_SHA256,
                     com.rdp.militarycore.ai.adapters.NativeActorProviders.MCHELI_RADAR_INVISIBLE_SHA256) != null
                     && hasNativeMethod(targetClassName, "resolveTarget", resolve)
                     && hasNativeMethod(targetClassName, "tryFire", fire)
                     && hasNativeMethod("com.norwood.mcheli.weapon.MCH_WeaponSet", "use",
                     "(Lcom/norwood/mcheli/weapon/MCH_WeaponParam;)Z");
+        }
+        if (mixinClassName.endsWith(".MixinMCHStrikeGuidance")) {
+            return com.rdp.militarycore.ai.adapters.NativeActorProviders.verifiedMcHeliArchive(ProviderArchive.sourceOf("mcheli")) != null
+                    && (hasNativeMethod(targetClassName, "onUpdate", "()V") || hasNativeMethod(targetClassName, "func_70071_h_", "()V"));
         }
         if (mixinClassName.endsWith(".MixinMCHAirTargeting")) {
             return hasNativeMethod(targetClassName, "isValidAATarget", "(Lnet/minecraft/entity/Entity;Lnet/minecraft/util/math/Vec3d;D)Z");

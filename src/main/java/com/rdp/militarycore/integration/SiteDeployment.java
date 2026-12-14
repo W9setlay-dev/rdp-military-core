@@ -575,6 +575,18 @@ final class SiteDeployment {
                 right.dimension, right.anchor, right.mapping.reportRange);
     }
 
+    boolean canRelayContact(WorldServer world, String faction, BlockPos source, BlockPos recipient) {
+        SimulationData.Site left = runtime.data().findSite(world.provider.getDimension(), source);
+        SimulationData.Site right = runtime.data().findSite(world.provider.getDimension(), recipient);
+        if (left == null || right == null || !faction.equals(left.owner) || !faction.equals(right.owner)
+                || !runtime.data().canUseSite(left.id) || !runtime.data().canUseSite(right.id)
+                || !runtime.data().serviceAvailable(left.id) || !runtime.data().serviceAvailable(right.id)) return false;
+        Radio from = radios.get(left.id), to = radios.get(right.id);
+        return from != null && to != null && linksDefense(world, left, from.mapping, right, to.mapping)
+                && withinRadioCoverage(source.getX() + .5, source.getY() + .5, source.getZ() + .5, from.anchor, from.mapping.reportRange)
+                && withinRadioCoverage(recipient.getX() + .5, recipient.getY() + .5, recipient.getZ() + .5, to.anchor, to.mapping.reportRange);
+    }
+
     private SimulationData.Asset activeTechguns(Entity entity) {
         SimulationData.Asset asset = runtime.activeAsset(entity);
         if (asset == null || asset.registryId == null || !asset.registryId.startsWith("techguns:")) return null;

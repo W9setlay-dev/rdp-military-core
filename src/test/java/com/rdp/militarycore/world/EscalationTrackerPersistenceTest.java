@@ -43,7 +43,46 @@ public class EscalationTrackerPersistenceTest {
     @Test(expected = IllegalArgumentException.class)
     public void rejectsUnsupportedSchema() {
         NBTTagCompound data = new NBTTagCompound();
-        data.setInteger("SchemaVersion", 2);
+        data.setInteger("SchemaVersion", 99);
         new EscalationTracker(EscalationTracker.DATA_NAME).readFromNBT(data);
+    }
+    @Test
+    public void migrationIsConservativeAndSurvivesRepeatedReopen() {
+        EscalationTracker global = new EscalationTracker("global");
+        EscalationTracker legacy = new EscalationTracker("legacy");
+        global.setReputation("rdp:remnant", 5);
+        legacy.setReputation("rdp:remnant", -30);
+        legacy.recordAssetOperation("rdp:remnant");
+        legacy.unlockStage("rdp:remnant", "legacy_stage");
+        UUID operation = UUID.randomUUID();
+        legacy.advanceOperation(operation, "a", "b");
+        assertTrue(global.importLegacy(7, legacy));
+        legacy.recordAssetOperation("rdp:remnant");
+        assertFalse(global.importLegacy(7, legacy));
+        EscalationTracker reopened = new EscalationTracker("global");
+        reopened.readFromNBT(global.writeToNBT(new NBTTagCompound()));
+        assertFalse(reopened.importLegacy(7, legacy));
+        assertEquals(1, reopened.getAssetOperationCount("rdp:remnant"));
+        assertEquals(5, reopened.getReputation("rdp:remnant"));
+        assertEquals("b", reopened.getCurrentPhase(operation));
+        assertEquals("legacy_stage", reopened.getUnlockedStages("rdp:remnant").get(0));
+    }
+
+    @Test
+    public void legacySchemaLoadsAndFailedReadPreservesCurrentState() {
+        EscalationTracker tracker = new EscalationTracker("test");
+        tracker.setReputation("rdp:remnant", 9);
+        NBTTagCompound legacy = tracker.writeToNBT(new NBTTagCompound());
+        legacy.setInteger("SchemaVersion", 1);
+        legacy.removeTag("ImportedDimensions");
+        tracker.readFromNBT(legacy);
+        NBTTagCompound corrupt = legacy.copy();
+        corrupt.setString("ImportedDimensions", "bad");
+        try {
+            tracker.readFromNBT(corrupt);
+            org.junit.Assert.fail("Corrupt migration metadata accepted");
+        } catch (IllegalArgumentException expected) {
+            assertEquals(9, tracker.getReputation("rdp:remnant"));
+        }
     }
 }

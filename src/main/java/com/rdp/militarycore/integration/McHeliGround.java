@@ -172,8 +172,11 @@ public final class McHeliGround {
     }
 
     public static boolean permittedCrewMount(Entity rider, Entity mount) {
-        if (!crew(rider)) return false;
         MCH_EntityAircraft vehicle = parent(mount);
+        int customSeat = mount instanceof MCH_EntitySeat ? ((MCH_EntitySeat)mount).seatID + 1 : 0;
+        if (vehicle != null && net.minecraftforge.fml.common.Loader.isModLoaded("customnpcs")
+                && CustomNpcCrew.permitted(rider, vehicle, customSeat)) return true;
+        if (!crew(rider)) return false;
         if (vehicle == null || rider.world != vehicle.world || !ParkedVehicleAccess.mcheliAssigned(vehicle)
                 || !vehicle.getUniqueID().equals(rider.getEntityData().getUniqueId(CREW))) return false;
         int seat = mount instanceof MCH_EntitySeat ? ((MCH_EntitySeat) mount).seatID + 1 : 0;
@@ -195,6 +198,21 @@ public final class McHeliGround {
     }
 
     public static Entity mountedVehicle(Entity mount) { return parent(mount); }
+
+    /** A vehicle contributes visual evidence only through a present authorized living crew member. */
+    public static EntityLivingBase sensorEyes(Entity entity) {
+        if (!(entity instanceof MCH_EntityAircraft) || !ParkedVehicleAccess.mcheliAssigned(entity)) return null;
+        MCH_EntityAircraft aircraft = (MCH_EntityAircraft)entity;
+        SimulationData.Site home = site(aircraft, false);
+        if (home == null || aircraft.isDestroyed() || !runtime(aircraft).data().serviceAvailable(home.id)) return null;
+        for (int seat = 0; seat <= Math.min(aircraft.getSeatNum(), 32); seat++) {
+            Entity rider = aircraft.getEntityBySeatId(seat), mount = seat == 0 ? aircraft : aircraft.getSeat(seat - 1);
+            if (rider instanceof EntityLivingBase && rider.isEntityAlive() && permittedCrewMount(rider, mount)
+                    && !com.rdp.militarycore.ai.adapters.NativeActorProviders.hasCallOfTheHive(rider)
+                    && com.rdp.militarycore.warfare.PersonnelSavedData.get((WorldServer)aircraft.world).ready(rider.getUniqueID(), aircraft.world.getTotalWorldTime())) return (EntityLivingBase)rider;
+        }
+        return null;
+    }
 
     public static boolean mayUse(Entity entity, EntityPlayer player) {
         if (ParkedVehicleAccess.mcheliAssigned(entity)
@@ -247,10 +265,12 @@ public final class McHeliGround {
             }
         }
         if (duty == Duty.PARKED) return;
+        if (McHeliConvoys.assigned(vehicle)) return;
+        if (McHeliConvoys.awaitingRestoration(vehicle)) return;
         boolean autonomousAircraft = duty == Duty.AIR_PATROL || duty == Duty.FPV || duty == Duty.INTERCEPTOR;
         SimulationData.Site site = site(vehicle, !autonomousAircraft);
-        boolean providerVerified = duty == Duty.FPV || duty == Duty.INTERCEPTOR
-                ? McHeliVehicleProvider.isFpvVerified() : McHeliVehicleProvider.isVerified();
+        boolean providerVerified = duty == Duty.FPV ? McHeliVehicleProvider.isFpvVerified()
+                : duty == Duty.INTERCEPTOR ? McHeliVehicleProvider.isInterceptorVerified() : McHeliVehicleProvider.isVerified();
         if (site == null || vehicle.isDestroyed() || !providerVerified) {
             if (autonomousAircraft) {
                 McHeliAir.tick(vehicle, assignment, null);
@@ -278,6 +298,8 @@ public final class McHeliGround {
 
     public static void control(MCH_EntityTank vehicle) {
         if (vehicle.world.isRemote || !ParkedVehicleAccess.mcheliAssigned(vehicle)) return;
+        if (McHeliConvoys.assigned(vehicle)) { McHeliConvoys.control(vehicle); return; }
+        if (McHeliConvoys.awaitingRestoration(vehicle)) return;
         NBTTagCompound assignment = vehicle.getEntityData().getCompoundTag(ASSIGNMENT);
         if (Duty.TRANSPORT.name().equals(assignment.getString("Duty"))) {
             McHeliTransport.control(vehicle, assignment, site(vehicle));
@@ -317,9 +339,11 @@ public final class McHeliGround {
         MCH_EntityTank tank = (MCH_EntityTank) entity;
         NBTTagCompound assignment = tank.getEntityData().getCompoundTag(ASSIGNMENT);
         return duty.name().equals(assignment.getString("Duty"))
+                && !McHeliConvoys.assigned(tank)
+                && !McHeliConvoys.awaitingRestoration(tank)
                 && definition.equals("mcheli:" + tank.getTypeName()) && assignment.hasKey("Post", 4)
                 && assignment.hasKey("Pad", 4) && home.bounds.contains(tank.getPosition())
-                && !tank.isDestroyed() && crew(tank.getRiddenByEntity()) && tank.getFuel() > 1
+                && !tank.isDestroyed() && permittedCrewMount(tank.getRiddenByEntity(), tank) && tank.getFuel() > 1
                 && !tank.isInfinityFuel(tank.getRiddenByEntity(), true);
     }
 
@@ -422,7 +446,7 @@ public final class McHeliGround {
             ROUTES.remove(vehicle);
             return;
         }
-        if (!crew(pilot) || vehicle.getFuel() <= 1 || vehicle.isInfinityFuel(pilot, true)) {
+        if (!permittedCrewMount(pilot, vehicle) || vehicle.getFuel() <= 1 || vehicle.isInfinityFuel(pilot, true)) {
             stop(vehicle, assignment, "NO_CREW_OR_FUEL");
             return;
         }
@@ -537,25 +561,27 @@ public final class McHeliGround {
                 || !permittedCrewMount(gunner, gunner.getRidingEntity()) || vehicle.isMountedEntity(target)) {
             return false;
         }
-        SimulationData.Site site = site(vehicle);
+        if (McHeliConvoys.awaitingRestoration(vehicle)) return false;
+        SimulationData.Site site = McHeliConvoys.assigned(vehicle) ? McHeliConvoys.combatHome(vehicle) : site(vehicle);
         String duty = vehicle.getEntityData().getCompoundTag(ASSIGNMENT).getString("Duty");
         if (site == null || !(vehicle.world instanceof WorldServer)
                 || McHeliAir.assigned(vehicle) && !McHeliAir.onMission(vehicle)) return false;
         if (!allowsGunnerEngagement(duty)) return false;
+        if (McHeliConvoys.assigned(vehicle) && !McHeliConvoys.observedTarget(vehicle, target)) return false;
         if (target instanceof net.minecraft.entity.player.EntityPlayer) {
             return SiteCombat.permitsPlayerPursuit(FactionCore.INSTANCE, (WorldServer) vehicle.world, site,
                     gunner, target);
         }
-        return site.bounds.contains(target.getPosition())
+        return (McHeliConvoys.assigned(vehicle) || site.bounds.contains(target.getPosition()))
                 && SiteCombat.hostile(FactionCore.INSTANCE, Objects.requireNonNull(runtime(vehicle)).data(), site.owner, target)
-                && (Duty.TURRET.name().equals(duty) || SiteCombat.frontlineTarget(
+                && (McHeliConvoys.assigned(vehicle) || Duty.TURRET.name().equals(duty) || SiteCombat.frontlineTarget(
                         FactionCore.INSTANCE, (WorldServer) vehicle.world, site, target));
     }
 
     public static EntityLivingBase target(MCH_EntityGunner gunner, MCH_EntityAircraft vehicle) {
         NBTTagCompound assignment = vehicle.getEntityData().getCompoundTag(ASSIGNMENT);
         MCH_WeaponSet weapon = vehicle.getCurrentWeapon(gunner);
-        if (site(vehicle) == null || vehicle.getSeatIdByEntity(gunner) != assignment.getInteger("GunnerSeat")
+        if ((McHeliConvoys.assigned(vehicle) ? McHeliConvoys.combatHome(vehicle) : site(vehicle)) == null || vehicle.getSeatIdByEntity(gunner) != assignment.getInteger("GunnerSeat")
                 || !finiteGun(weapon) || vehicle.isInfinityAmmo(gunner)) return null;
         if (gunner.targetEntity instanceof EntityLivingBase && canEngage(gunner, vehicle, gunner.targetEntity)
                 && gunner.canEntityBeSeen(gunner.targetEntity)) return (EntityLivingBase) gunner.targetEntity;

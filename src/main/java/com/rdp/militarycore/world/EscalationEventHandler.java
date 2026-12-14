@@ -87,6 +87,9 @@ public final class EscalationEventHandler {
                     LOGGER.error("Failed to process accepted military escalation for operation {}.",
                             event.getOperationId(), failure));
             if (tracker.unlockStage(event.getFactionId(), event.getStageToGrant())) {
+                java.util.UUID receipt = java.util.UUID.nameUUIDFromBytes((event.getFactionId() + "/research/" + event.getStageToGrant())
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                tracker.recordFactionAction(event.getFactionId(), receipt, com.rdp.militarycore.warfare.FactionWarPolicy.Action.RESEARCH, 0);
                 stageGrantSink.grantToFaction(event.getFactionId(), event.getStageToGrant());
             }
         }
@@ -97,7 +100,9 @@ public final class EscalationEventHandler {
     }
 
     private void onArtilleryStrike(ArtilleryStrikeEvent event) {
-        trackerSupplier.get().recordAssetOperation(event.getFactionId());
+        EscalationTracker tracker = trackerSupplier.get();
+        if (tracker.recordFactionAction(event.getFactionId(), event.getStrikeId(),
+                com.rdp.militarycore.warfare.FactionWarPolicy.Action.STRIKE, 0)) tracker.recordAssetOperation(event.getFactionId());
     }
 
     private void onTamper(TamperDetonationEvent event) {

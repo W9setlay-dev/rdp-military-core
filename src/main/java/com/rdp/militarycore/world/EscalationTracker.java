@@ -18,9 +18,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-public final class EscalationTracker extends WorldSavedData {
+public final class EscalationTracker extends com.rdp.militarycore.persistence.ValidatedSavedData {
     public static final String DATA_NAME = "rdp_military_core_escalation";
-    private static final int SCHEMA_VERSION = 1;
+    private static final int SCHEMA_VERSION = 2;
     private static final String VERSION_KEY = "SchemaVersion";
     private static final String OPERATIONS_KEY = "Operations";
     private static final String FACTIONS_KEY = "Factions";
@@ -32,7 +32,22 @@ public final class EscalationTracker extends WorldSavedData {
     private final Map<String, FactionProgress> factions =
             new HashMap<>();
     private final Map<Integer, Long> contactsByDimension = new HashMap<Integer, Long>();
-    private transient Integer boundDimension;
+    private final Set<Integer> importedDimensions = new HashSet<Integer>();
+    private com.rdp.militarycore.warfare.FactionWarPolicy warPolicy = new com.rdp.militarycore.warfare.FactionWarPolicy();
+
+    public synchronized boolean recordFactionAction(String faction, UUID receipt,
+            com.rdp.militarycore.warfare.FactionWarPolicy.Action action, long now) {
+        boolean changed = warPolicy.action(faction, receipt, action, now); if (changed) markDirty(); return changed;
+    }
+    public synchronized boolean recordObservedForce(String faction, UUID receipt,
+            com.rdp.militarycore.warfare.FactionWarPolicy.Force force, long now) {
+        boolean changed = warPolicy.force(faction, receipt, force, now); if (changed) markDirty(); return changed;
+    }
+    public synchronized int factionTier(String faction) { return warPolicy.tier(FactionIds.requireValid(faction)); }
+    public synchronized int factionActionPoints(String faction) { return warPolicy.points(FactionIds.requireValid(faction)); }
+    public synchronized Map<com.rdp.militarycore.warfare.FactionWarPolicy.Force, Double> responseWeights(String faction, long now) {
+        return warPolicy.responses(FactionIds.requireValid(faction), now);
+    }
 
     public EscalationTracker(String name) {
         super(name);
@@ -40,15 +55,53 @@ public final class EscalationTracker extends WorldSavedData {
 
     public static EscalationTracker get(WorldServer world) {
         Objects.requireNonNull(world, "world");
-        MapStorage storage = world.getPerWorldStorage();
-        EscalationTracker tracker = (EscalationTracker) storage.getOrLoadData(
-                EscalationTracker.class, DATA_NAME);
-        if (tracker == null) {
-            tracker = new EscalationTracker(DATA_NAME);
-            storage.setData(DATA_NAME, tracker);
+        if (!world.getMinecraftServer().isCallingFromMinecraftThread()) {
+            throw new IllegalStateException("Escalation access requires the server thread");
         }
-        tracker.bindToDimension(world.provider.getDimension());
+        WorldServer overworld = world.getMinecraftServer().getWorld(0);
+        if (overworld == null) throw new IllegalStateException("Overworld is unavailable");
+        EscalationTracker tracker = load(overworld, EscalationTracker.class, DATA_NAME, () -> new EscalationTracker(DATA_NAME));
+        List<WorldServer> loadedWorlds = new ArrayList<WorldServer>();
+        Collections.addAll(loadedWorlds, world.getMinecraftServer().worlds);
+        loadedWorlds.sort(Comparator.comparingInt(loaded -> loaded.provider.getDimension()));
+        for (WorldServer loaded : loadedWorlds) {
+            int dimension = loaded.provider.getDimension();
+            if (dimension == 0 || tracker.importedDimensions.contains(dimension)) continue;
+            EscalationTracker legacy = (EscalationTracker) loaded.getPerWorldStorage()
+                    .getOrLoadData(EscalationTracker.class, DATA_NAME);
+            if (legacy != null) legacy.requireReadable();
+            tracker.importLegacy(dimension, legacy);
+        }
         return tracker;
+    }
+
+    /** Existing global reputation wins. Monotone counters merge by maximum to avoid double credit. */
+    public synchronized boolean importLegacy(int dimension, EscalationTracker legacy) {
+        if (dimension == 0 || importedDimensions.contains(dimension)) return false;
+        if (legacy != null && legacy != this) {
+            for (Map.Entry<UUID, OperationProgress> entry : legacy.operations.entrySet()) {
+                OperationProgress current = operations.get(entry.getKey());
+                if (current == null || current.escalation < entry.getValue().escalation) {
+                    OperationProgress copy = new OperationProgress();
+                    copy.currentPhase = entry.getValue().currentPhase;
+                    copy.escalation = entry.getValue().escalation;
+                    operations.put(entry.getKey(), copy);
+                }
+            }
+            for (Map.Entry<String, FactionProgress> entry : legacy.factions.entrySet()) {
+                FactionProgress source = entry.getValue();
+                boolean absent = !factions.containsKey(entry.getKey());
+                FactionProgress target = getFactionProgress(entry.getKey());
+                if (absent) target.reputation = source.reputation;
+                target.assetOperations = Math.max(target.assetOperations, source.assetOperations);
+                target.tamperIncidents = Math.max(target.tamperIncidents, source.tamperIncidents);
+                target.unlockedStages.addAll(source.unlockedStages);
+            }
+            legacy.contactsByDimension.forEach((id, count) -> contactsByDimension.merge(id, count, Math::max));
+        }
+        importedDimensions.add(dimension);
+        markDirty();
+        return true;
     }
 
     public synchronized boolean advanceOperation(UUID operationId, String previousPhase,
@@ -154,9 +207,10 @@ public final class EscalationTracker extends WorldSavedData {
     }
 
     @Override
-    public synchronized void readFromNBT(NBTTagCompound compound) {
+    protected synchronized void readValidated(NBTTagCompound compound) {
         Objects.requireNonNull(compound, "compound");
         if (compound.hasKey(VERSION_KEY)
+                && compound.getInteger(VERSION_KEY) != 1
                 && compound.getInteger(VERSION_KEY) != SCHEMA_VERSION) {
             throw new IllegalArgumentException("Unsupported escalation tracker schema version: "
                     + compound.getInteger(VERSION_KEY));
@@ -165,6 +219,21 @@ public final class EscalationTracker extends WorldSavedData {
         Map<UUID, OperationProgress> loadedOperations = readOperations(compound);
         Map<String, FactionProgress> loadedFactions = readFactions(compound);
         Map<Integer, Long> loadedContacts = readContacts(compound);
+        com.rdp.militarycore.warfare.FactionWarPolicy loadedPolicy = compound.hasKey("WarPolicy")
+                ? com.rdp.militarycore.warfare.FactionWarPolicy.read(compound.getCompoundTag("WarPolicy"))
+                : new com.rdp.militarycore.warfare.FactionWarPolicy();
+        if (compound.hasKey("ImportedDimensions") && !compound.hasKey("ImportedDimensions", 11)) {
+            throw new IllegalArgumentException("ImportedDimensions must be an int array");
+        }
+        Set<Integer> imports = new HashSet<Integer>();
+        for (int dimension : compound.getIntArray("ImportedDimensions")) {
+            if (dimension == 0 || !imports.add(dimension)) {
+                throw new IllegalArgumentException("Invalid imported dimension");
+            }
+        }
+        importedDimensions.clear();
+        warPolicy = loadedPolicy;
+        importedDimensions.addAll(imports);
         operations.clear();
         operations.putAll(loadedOperations);
         factions.clear();
@@ -174,9 +243,11 @@ public final class EscalationTracker extends WorldSavedData {
     }
 
     @Override
-    public synchronized NBTTagCompound writeToNBT(NBTTagCompound compound) {
+    protected synchronized NBTTagCompound writeValidated(NBTTagCompound compound) {
         Objects.requireNonNull(compound, "compound");
         compound.setInteger(VERSION_KEY, SCHEMA_VERSION);
+        compound.setTag("WarPolicy", warPolicy.write());
+        compound.setIntArray("ImportedDimensions", importedDimensions.stream().mapToInt(Integer::intValue).sorted().toArray());
 
         NBTTagList operationList = new NBTTagList();
         List<UUID> operationIds = new ArrayList<UUID>(operations.keySet());
@@ -234,13 +305,6 @@ public final class EscalationTracker extends WorldSavedData {
             factions.put(validId, progress);
         }
         return progress;
-    }
-
-    private void bindToDimension(int dimension) {
-        if (boundDimension != null && boundDimension.intValue() != dimension) {
-            throw new IllegalStateException("Escalation tracker is already bound to another dimension.");
-        }
-        boundDimension = dimension;
     }
 
     private static Map<UUID, OperationProgress> readOperations(NBTTagCompound root) {

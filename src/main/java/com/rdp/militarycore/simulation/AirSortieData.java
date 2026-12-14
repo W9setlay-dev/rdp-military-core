@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** Saved RDP sortie receipts, indexed by the existing aircraft UUID. */
-public final class AirSortieData extends WorldSavedData {
+public final class AirSortieData extends com.rdp.militarycore.persistence.ValidatedSavedData {
     private static final String NAME = "rdp_military_air_sorties";
     private static final int LIMIT = 256;
     private final Map<UUID, NBTTagCompound> sorties = new LinkedHashMap<>();
@@ -23,13 +23,7 @@ public final class AirSortieData extends WorldSavedData {
         if (!world.getMinecraftServer().isCallingFromMinecraftThread()) {
             throw new IllegalStateException("Sortie access requires the server thread");
         }
-        MapStorage storage = world.getPerWorldStorage();
-        AirSortieData data = (AirSortieData) storage.getOrLoadData(AirSortieData.class, NAME);
-        if (data == null) {
-            data = new AirSortieData(NAME);
-            storage.setData(NAME, data);
-        }
-        return data;
+        return load(world, AirSortieData.class, NAME, () -> new AirSortieData(NAME));
     }
 
     public boolean canRecord(UUID aircraft) {
@@ -62,7 +56,7 @@ public final class AirSortieData extends WorldSavedData {
     }
 
     @Override
-    public void readFromNBT(NBTTagCompound root) {
+    protected void readValidated(NBTTagCompound root) {
         if (root.getInteger("SchemaVersion") != 1 || !root.hasKey("Sorties", 9)) {
             throw new IllegalArgumentException("Unsupported sortie data");
         }
@@ -81,7 +75,7 @@ public final class AirSortieData extends WorldSavedData {
     }
 
     @Override
-    public NBTTagCompound writeToNBT(NBTTagCompound root) {
+    protected NBTTagCompound writeValidated(NBTTagCompound root) {
         root.setInteger("SchemaVersion", 1);
         NBTTagList rows = new NBTTagList();
         sorties.values().forEach(record -> rows.appendTag(record.copy()));

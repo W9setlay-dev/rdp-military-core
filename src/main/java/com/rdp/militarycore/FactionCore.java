@@ -90,6 +90,9 @@ public final class FactionCore {
     private RducRelay rducRelay;
     private LivingPerimeter livingPerimeter;
     private SimulationRuntime simulation;
+    private com.rdp.militarycore.warfare.WarfareRuntime warfare;
+
+    public com.rdp.militarycore.warfare.WarfareRuntime warfare() { return warfare; }
     private FactionTests factionTests;
     private V2ConfigLoader v2Config;
     private java.nio.file.Path v3ProfilePath;
@@ -101,6 +104,8 @@ public final class FactionCore {
 
     @Mod.EventHandler
     public void preInitialize(FMLPreInitializationEvent event) {
+        com.rdp.militarycore.warfare.AlertPacket.register();
+        JsonEventScheduler.registerChunkLoading(this);
         if (Loader.isModLoaded("modularui")) FactionTestMenu.register();
         FactionPlayerCapability.register();
         EntityRegistry.registerModEntity(new ResourceLocation(MOD_ID, "core_guided_projectile"),
@@ -130,6 +135,13 @@ public final class FactionCore {
                 v3ProfilePath.getParent().resolve("ai"));
         MinecraftForge.EVENT_BUS.register(simulation);
         MinecraftForge.EVENT_BUS.register(simulation.registeredSites());
+        try {
+            warfare = new com.rdp.militarycore.warfare.WarfareRuntime(this, simulation,
+                    v3ProfilePath.getParent().resolve("war-policy.json"));
+            MinecraftForge.EVENT_BUS.register(warfare);
+        } catch (IOException | IllegalArgumentException failure) {
+            LOGGER.error("Warfare policy rejected; fusion and terrain services disabled", failure);
+        }
         factionTests = new FactionTests(this, event.getServer());
         MinecraftForge.EVENT_BUS.register(factionTests);
     }
@@ -166,6 +178,7 @@ public final class FactionCore {
             MinecraftForge.EVENT_BUS.register(incidentReactions);
         }
         event.registerServerCommand(new com.rdp.militarycore.command.CheckpointCommand(this));
+        event.registerServerCommand(new com.rdp.militarycore.command.WarfareCommand(this));
         CampaignRegistryCommand campaignRegistry = new CampaignRegistryCommand();
         event.registerServerCommand(campaignRegistry);
         fieldStation = new FieldStation();
@@ -208,6 +221,7 @@ public final class FactionCore {
     }
 
     private void stopSimulation() {
+        if (warfare != null) { MinecraftForge.EVENT_BUS.unregister(warfare); warfare = null; }
         if (simulation != null) {
             MinecraftForge.EVENT_BUS.unregister(simulation.registeredSites());
             MinecraftForge.EVENT_BUS.unregister(simulation);

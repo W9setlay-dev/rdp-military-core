@@ -23,10 +23,16 @@ final class HbmAirDefenseFixture {
     private Entity target, shot;
     private int started;
     private IItemHandlerModifiable magazine;
+    private UUID destroyedBy;
+    private com.rdp.militarycore.FactionEventBus.Subscription destructionReceipt;
 
     boolean step(WorldServer world, SimulationData.Site site, BlockPos origin, EntityWarTechBase tor,
                  com.wartec.wartecmod.port.garrison.EntityGarrisonNpc crew, int tick) throws Exception {
         if(pad==null) {
+            destructionReceipt = FactionCore.INSTANCE.getEventBus().subscribe(com.rdp.militarycore.events.ProjectileInterceptionEvent.class, receipt -> {
+                if (receipt.outcome == com.rdp.militarycore.events.ProjectileInterceptionEvent.Outcome.DESTROYED
+                        && "hbm".equals(receipt.provider) && target != null && target.getUniqueID().equals(receipt.target)) destroyedBy = receipt.interceptor;
+            });
             for(int x=72;x<=90;x++) for(int z=0;z<=30;z++) world.setBlockState(origin.add(x,0,z),Blocks.STONE.getDefaultState());
             pad=place(world,origin.add(80,1,8),"launch_pad");
             TileEntity radar=place(world,origin.add(80,1,24),"machine_radar");
@@ -68,17 +74,24 @@ final class HbmAirDefenseFixture {
             return false;
         }
         if(!target.isDead) return false;
-        NBTTagCompound cause=target.getEntityData().getCompoundTag("RdpHbmLethalIntercept");
-        check(shot.getUniqueID().equals(cause.getUniqueId("Interceptor")),"native HBM terminal destruction attributed to this ABM");
+        check(shot.getUniqueID().equals(destroyedBy),"native HBM terminal destruction attributed to this ABM by production receipt");
         check(target.getClass().getField("health").getInt(target)<=0,"native HBM target health reached zero");
+        destructionReceipt.close();
         System.out.println("[legacy-defense] PASS HBM native release, finite debit, same-tick layer exclusion and terminal destruction");
         return true;
     }
 
     private TileEntity place(WorldServer world,BlockPos pos,String field) throws Exception {
         Block block=(Block)Class.forName("com.hbm.blocks.ModBlocks").getField(field).get(null);
-        world.setBlockState(pos,block.getDefaultState());
-        block.onBlockPlacedBy(world,pos,world.getBlockState(pos),new net.minecraft.entity.item.EntityArmorStand(world),new ItemStack(block));
+        if ("launch_pad".equals(field)) {
+            // BlockDummyable.onBlockPlacedBy returns immediately for a non-player.
+            // Match its real controller metadata and invoke LaunchPad's native footprint builder.
+            com.hbm.lib.ForgeDirection direction = com.hbm.lib.ForgeDirection.NORTH;
+            world.setBlockState(pos, block.getStateFromMeta(direction.ordinal() + 10), 3);
+            block.getClass().getMethod("fillSpace", World.class, int.class, int.class, int.class,
+                    com.hbm.lib.ForgeDirection.class, int.class).invoke(block, world,
+                    pos.getX() - direction.offsetX, pos.getY(), pos.getZ() - direction.offsetZ, direction, 1);
+        } else world.setBlockState(pos,block.getDefaultState());
         TileEntity tile=world.getTileEntity(pos);
         check(tile!=null,"native HBM multiblock placed "+field);
         return tile;

@@ -3,7 +3,12 @@ bin/
 dumps/
 .mixin.out
 backupsmod
-config/
+config/*
+!config/rdp-military-core/
+config/rdp-military-core/*
+!config/rdp-military-core/v3/
+config/rdp-military-core/v3/*
+!config/rdp-military-core/v3/war-policy.json
 build/
 run/
 out/
@@ -22,6 +27,7 @@ hs_err_pid*.log
 !/scripts/Prepare-FactionLabConfig.ps1
 !/scripts/verify-faction-harness.cjs
 !/scripts/verify-air-defense.cjs
+!/scripts/verify-scheduler-recovery.cjs
 /integration/
 *.md
 !/MODLOG.md
@@ -30,6 +36,8 @@ hs_err_pid*.log
 !/docs/SITE_ASSIGNMENT.md
 !/docs/TEST_HARNESS_DESIGN.md
 !/docs/HARNESS_ACCEPTANCE.md
+!/docs/FACTION_WAR_IMPLEMENTATION.md
+!/docs/FACTION_WAR_REQUIREMENTS.md
 README.md/
 /opencomputers/
 /resources/

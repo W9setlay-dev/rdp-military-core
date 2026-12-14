@@ -34,7 +34,7 @@ public final class MinecraftEventSpawner {
         this(prepareEntity, true);
     }
 
-    private MinecraftEventSpawner(java.util.function.Consumer<Entity> prepareEntity, boolean linked) {
+    MinecraftEventSpawner(java.util.function.Consumer<Entity> prepareEntity, boolean linked) {
         this.prepareEntity = prepareEntity;
         this.linked = linked;
     }

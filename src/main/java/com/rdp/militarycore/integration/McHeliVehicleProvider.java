@@ -59,6 +59,13 @@ public final class McHeliVehicleProvider {
     public static boolean isFpvVerified() {
         return ArchiveEvidence.FPV;
     }
+    public static boolean isInterceptorVerified() {
+        return (ArchiveEvidence.FPV || NativeActorProviders.MCHELI_INTERCEPTION_SHA256.equals(ArchiveEvidence.HASH))
+                && FactionWingmanGuarded.class.isAssignableFrom(com.norwood.mcheli.wingman.handler.WingmanTickHandler.class);
+    }
+    public static boolean factionWingmanReady() {
+        return isVerified() && FactionWingmanGuarded.class.isAssignableFrom(com.norwood.mcheli.wingman.handler.WingmanTickHandler.class);
+    }
 
     static boolean canReadRegistry() {
         return canObserveState();

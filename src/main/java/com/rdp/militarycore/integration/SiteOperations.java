@@ -501,7 +501,7 @@ final class SiteOperations {
             if (!currentForDefense(other, world) || !networkPeers(point, other, world)) continue;
             // A site's airspace extends the full height of the world over its protected footprint.
             covered |= InterceptionAuthority.protects(runtime, world, other.site, target.getPosition());
-            if (!radar) radar = hasRadar(other, vehicle, defense.linkRange);
+            if (!radar) radar = hasRadar(other, vehicle, defense.linkRange, target);
             if (covered && radar) return true;
         }
         return false;
@@ -513,6 +513,9 @@ final class SiteOperations {
                 && StationedDefenseCrew.visualAuthorizes(world, site, target, vehicle);
     }
     private boolean hasRadar(ActiveSite point, Entity launcher, int range) {
+        return hasRadar(point, launcher, range, null);
+    }
+    private boolean hasRadar(ActiveSite point, Entity launcher, int range, Entity target) {
         int distance = Math.min(range, point.mapping.defense.linkRange);
         for (RcSiteConfig.Slot pad : point.mapping.slots) {
             if (!point.mapping.defense.pads.contains(pad.id) || !WarTechProvider.isRadarType(pad.type)) continue;
@@ -521,18 +524,11 @@ final class SiteOperations {
                     || !point.site.owner.equals(SiteDeployment.Vehicle.team(radar))) continue;
             SimulationData.Asset shooter = runtime.activeAsset(launcher);
             boolean local = shooter != null && point.site.id.equals(shooter.siteId);
-            if (operational(radar) && (local
+            int coverage = WarTechProvider.mobileDefenseCoverage(radar, point.site.owner, distance, true);
+            if (coverage > 0 && (target == null || radar.getDistanceSq(target) <= (double)coverage * coverage) && (local
                     || InterceptionAuthority.linked(point.world, point.site.owner, radar, launcher))) return true;
         }
         return false;
-    }
-
-    private static boolean operational(Entity vehicle) {
-        try {
-            return Boolean.TRUE.equals(vehicle.getClass().getMethod("isLegacyOperational").invoke(vehicle));
-        } catch (ReflectiveOperationException unavailable) {
-            return false;
-        }
     }
 
     private boolean current(ActiveSite point, WorldServer world) {
@@ -544,7 +540,9 @@ final class SiteOperations {
 
     private boolean currentForDefense(ActiveSite point, WorldServer world) {
         return current(point, world) && shouldDeployDefense(settings.get().nativeDefense, point.mapping.autonomy,
-                runtime.data().serviceAvailable(point.site.id));
+                runtime.data().serviceAvailable(point.site.id))
+                && (FactionCore.INSTANCE == null || FactionCore.INSTANCE.warfare() == null
+                || FactionCore.INSTANCE.warfare().weaponsFree(world, point.site));
     }
 
     private boolean livePad(ActiveSite point, Entity vehicle) {

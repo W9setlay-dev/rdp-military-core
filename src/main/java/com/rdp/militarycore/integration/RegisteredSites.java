@@ -98,6 +98,11 @@ public final class RegisteredSites {
         return deployment.status().isEmpty() ? status : status + "; " + deployment.status();
     }
 
+    public boolean canRelayContact(WorldServer world, String faction, BlockPos source, BlockPos recipient) {
+        return runtime.isLoaded() && runtime.belongsToServer(world) && world.getMinecraftServer().isCallingFromMinecraftThread()
+                && deployment.canRelayContact(world, faction, source, recipient);
+    }
+
     public boolean shouldPauseNativeHbmOil(WorldServer world, BlockPos pumpPosition) {
         if (world == null || world.isRemote || pumpPosition == null || nativeOilSites.isEmpty()
                 || !runtime.isLoaded() || runtime.data().getReadError() != null
@@ -149,7 +154,8 @@ public final class RegisteredSites {
     public boolean permitsNativeMissileDefense(WorldServer world, SimulationData.Site site) {
         return runtime.belongsToServer(world) && runtime.isLoaded() && settings.nativeDefense
                 && runtime.data().getReadError() == null && !runtime.data().requiresMigration()
-                && site != null && site.defenseArmed && runtime.data().serviceAvailable(site.id);
+                && site != null && site.defenseArmed && runtime.data().serviceAvailable(site.id)
+                && (FactionCore.INSTANCE.warfare() == null || FactionCore.INSTANCE.warfare().weaponsFree(world, site));
     }
 
     public boolean permitsBlockInterception(WorldServer world, BlockPos launcher, String team, Entity target) {

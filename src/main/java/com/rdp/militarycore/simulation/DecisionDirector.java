@@ -132,6 +132,9 @@ final class DecisionDirector {
                 }
                 return;
             }
+            try { com.rdp.militarycore.world.EscalationTracker.get(world).recordFactionAction(challenger.faction, row.handover,
+                    com.rdp.militarycore.warfare.FactionWarPolicy.Action.CAPTURE, runtime.checkpointTime()); }
+            catch (com.rdp.militarycore.persistence.ValidatedSavedData.Unavailable unreadable) { /* Keep territory receipt; hold escalation. */ }
         }
         territoryFailures.remove(row.site);
     }

@@ -22,6 +22,13 @@ import java.util.Objects;
 
 /** Native AH-6X CAP with finite Stingers; all other weapons remain disabled. */
 public final class McHeliInterceptorCombat {
+    public static boolean readyForDominance(Entity entity) {
+        if (!assigned(entity)) return false;
+        MCH_EntityAircraft aircraft = (MCH_EntityAircraft)entity;
+        SimulationData.Site site = site(aircraft);
+        return site != null && !aircraft.isDestroyed() && hasAmmunition(aircraft) && aircraft.getFuel() > McHeliAir.reserve(aircraft.getMaxFuel())
+                && StationedDefenseCrew.authorizes((WorldServer)aircraft.world, site, aircraft);
+    }
     private static final String ASSIGNMENT = ParkedVehicleAccess.MCHELI_ASSIGNMENT;
     private static final String RESERVATION = "RdpDroneDefenseReservation";
     private static final String FLIGHT = "RdpDroneDefenseFlight";
@@ -33,7 +40,7 @@ public final class McHeliInterceptorCombat {
     }
 
     public static String hold(WorldServer world, SimulationData.Site site) {
-        if (world == null || site == null || FactionCore.INSTANCE == null || !McHeliVehicleProvider.isFpvVerified()
+        if (world == null || site == null || FactionCore.INSTANCE == null || !McHeliVehicleProvider.isInterceptorVerified()
                 || !StationedDefenseCrew.authorizes(world, site, null)) return "HOLD: interceptor provider or live crew unavailable";
         SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
         for (SimulationData.Asset asset : runtime.data().getAssets()) {
@@ -54,7 +61,7 @@ public final class McHeliInterceptorCombat {
     }
 
     static String diagnose(RcSiteConfig.Slot slot) {
-        if (!McHeliVehicleProvider.isFpvVerified()) return "Verified McHeliCE interceptor provider required";
+        if (!McHeliVehicleProvider.isInterceptorVerified()) return "Verified McHeliCE interceptor provider and finite Wingman hooks required";
         if (!"mcheli:ah-6x".equals(slot.type) || slot.gunnerSeat >= 0
                 || slot.ammunition < 1 || slot.ammunition > 6) return "Interceptor requires crewless AH-6X and 1..6 Stingers";
         net.minecraft.item.Item item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(slot.type));
@@ -103,7 +110,7 @@ public final class McHeliInterceptorCombat {
 
     private static SimulationData.Site site(MCH_EntityAircraft aircraft) {
         if (!(aircraft.world instanceof WorldServer) || aircraft.isDead || aircraft.isDestroyed()
-                || !assigned(aircraft) || !McHeliVehicleProvider.isFpvVerified()
+                || !assigned(aircraft) || !McHeliVehicleProvider.isInterceptorVerified()
                 || FactionCore.INSTANCE == null || !Objects.requireNonNull(aircraft.world.getMinecraftServer()).isCallingFromMinecraftThread()) return null;
         SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
         if (runtime == null || !runtime.isLoaded() || !runtime.belongsToServer((WorldServer) aircraft.world)

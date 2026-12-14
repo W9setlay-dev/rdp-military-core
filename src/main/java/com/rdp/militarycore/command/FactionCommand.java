@@ -90,6 +90,28 @@ public final class FactionCommand extends CommandBase {
             showHelp(server, sender, args);
             return;
         }
+        if ("operation".equalsIgnoreCase(args[0])) {
+            boolean cancel = args.length > 1 && "cancel".equals(args[1]);
+            requirePermission(sender, cancel ? 4 : 2);
+            if (!(sender.getEntityWorld() instanceof WorldServer)
+                    || !(args.length == 2 && "list".equals(args[1])
+                    || args.length == 3 && ("status".equals(args[1]) || cancel))) {
+                throw new WrongUsageException("/faction operation list | status <uuid> | cancel <uuid>");
+            }
+            WorldServer world = (WorldServer) sender.getEntityWorld();
+            try {
+                UUID id = args.length == 3 ? UUID.fromString(args[2]) : null;
+                if (cancel) send(sender, core.getEventScheduler().cancelSavedOperation(world, id));
+                else {
+                    List<String> lines = core.getEventScheduler().savedOperations(world, id);
+                    if (lines.isEmpty()) send(sender, "No saved legacy scheduler operations in this dimension");
+                    else lines.forEach(line -> send(sender, line));
+                }
+            } catch (IllegalArgumentException invalid) {
+                throw new CommandException(invalid.getMessage());
+            }
+            return;
+        }
         if ("turret".equalsIgnoreCase(args[0])) {
             requirePermission(sender, 4);
             if (args.length != 7 || !"deploy".equalsIgnoreCase(args[1])) {

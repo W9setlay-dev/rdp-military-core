@@ -12,6 +12,8 @@ import java.util.function.Predicate;
 final class FactionCommandRoutes {
     private static final Route[] ROUTES = {
             route(0, "help [<branch>]"),
+            route(2, "operation list"), route(2, "operation status <event-uuid>"),
+            route(4, "operation cancel <event-uuid>"),
             route(4, "turret deploy <local-entity> <x> <y> <z> <new-uuid>"),
             route(4, "menu"), route(4, "check"), route(4, "capabilities [<faction>]"),
             route(4, "test"), route(4, "test quick <quick-scenario>"), route(4, "test rescan"),

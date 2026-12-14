@@ -312,6 +312,10 @@ public final class TargetSelector {
             this.entityId = entityId;
         }
 
+        static Target restored(Vec3d position, UUID entityId) {
+            return new Target(Objects.requireNonNull(position, "position"), entityId);
+        }
+
         public static Target coordinates(Vec3d position) {
             return new Target(Query.requireCenter(position), null);
         }

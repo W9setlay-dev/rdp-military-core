@@ -45,8 +45,8 @@ public final class SimulationData {
     private static final int VERSION = 4;
     private static final int MAX_RECORDS = 16_384;
     private static final int MAX_ACTIVE_EVENTS = 128;
-    private static final int MAX_ACTIVE_EVENTS_PER_FACTION = 2;
-    private static final int MAX_ACTIVE_EVENTS_PER_DIMENSION = 5;
+    private int activeEventsPerFaction = 2;
+    private int activeEventsPerDimension = 5;
     private static final int MAX_LEARNING_SITES = 512;
     private static final int MAX_ACTIVE_PLAYER_RESPONSES = 16;
     private static final String PLAYER_RESPONSE_SOURCE = "site_incident";
@@ -61,6 +61,153 @@ public final class SimulationData {
     public enum ZoneKind { PERIMETER, PUBLIC, STAFF, COMMAND, POWER, WAREHOUSE, HANGAR, HAZARD }
     public enum FactionStatus { ACTIVE, DEGRADED, FRAGMENTED, REMNANT, EXTINCT }
     public enum AviationAvailability { AVAILABLE, RESTRICTED, CONTESTED, SUSPENDED, UNAVAILABLE, UNKNOWN }
+
+    public static UUID convoyOperation(UUID request) { return OperationRecord.identity(request, "convoy", "cargo"); }
+    public static UUID convoyRecoveryOperation(UUID request) { return OperationRecord.identity(request, "convoy", "empty_return"); }
+
+    /** Original composition and finite cargo debit are committed in one durable snapshot. */
+    public OperationRecord reserveConvoyCargo(com.rdp.militarycore.warfare.ConvoyActor convoy) throws IOException {
+        return reserveConvoyCargo(convoy.id, convoy.origin, convoy.destination, convoy.faction, convoy.revision(), convoy.units, convoy.started, convoy);
+    }
+
+    /** Compatibility for older callers without a reconstructable original composition. */
+    public OperationRecord reserveConvoyCargo(UUID request, UUID origin, UUID destination, String faction,
+                                              String revision, int units, long now) throws IOException {
+        return reserveConvoyCargo(request, origin, destination, faction, revision, units, now, null);
+    }
+
+    private OperationRecord reserveConvoyCargo(UUID request, UUID origin, UUID destination, String faction,
+                                              String revision, int units, long now, com.rdp.militarycore.warfare.ConvoyActor convoy) throws IOException {
+        requireWritable();
+        Site depot = requireSite(origin), recipient = requireSite(destination);
+        String reason = "cargo_" + units + "_" + destination.toString().replace('-', '_');
+        OperationRecord prior = state.operations.get(convoyOperation(request));
+        if (prior != null) {
+            if (!prior.site.equals(origin) || !prior.revision.equals(revision)) throw new IllegalArgumentException("Convoy cargo identity conflict");
+            if (convoy != null && (prior.convoy == null || !prior.convoy.write().equals(convoy.write()))) throw new IllegalArgumentException("Original convoy journal conflict");
+            return prior;
+        }
+        if (state.operations.size() > MAX_RECORDS - 2 || state.operations.containsKey(convoyRecoveryOperation(request)) || origin.equals(destination) || units < 1 || units > 384
+                || !depot.owner.equals(FactionIds.requireValid(faction)) || !recipient.owner.equals(faction)
+                || depot.bounds.dimension != recipient.bounds.dimension || !canOperate(depot) || !canOperate(recipient)
+                || !serviceAvailable(origin) || !serviceAvailable(destination) || depot.stock < units || !canReceiveWarSupply(recipient, units)) {
+            throw new IllegalArgumentException("Convoy requires finite cargo and two operating owned sites in one dimension");
+        }
+        OperationRecord operation = new OperationRecord(request, "convoy", origin, "cargo", revision, depot.bounds.dimension, now, Math.addExact(now, 72000))
+                .withFaction(faction)
+                .advance(OperationRecord.Phase.VALIDATED, now, "convoy_validated").advance(OperationRecord.Phase.RESERVED, now, reason);
+        if (convoy != null) operation = operation.withConvoy(convoy);
+        State next = new State(state); next.operations.put(operation.id, operation);
+        OperationRecord recovery = new OperationRecord(request, "convoy", origin, "empty_return", revision, depot.bounds.dimension, now, operation.deadline).withFaction(faction);
+        next.operations.put(recovery.id, recovery);
+        next.sites.put(origin, depot.withState(faction, depot.stock - units, depot.condition)); commit(next, true); return operation;
+    }
+
+    /** Native adapter must supply observed cargo positions. Missing bodies never count as destroyed. */
+    public boolean settleConvoyCargo(UUID request, UUID destination, String faction, String revision, int units,
+                                      List<BlockPos> cargoPositions, boolean returning, boolean destroyed, long now) throws IOException {
+        requireWritable(); OperationRecord operation = state.operations.get(convoyOperation(request));
+        if (operation == null || operation.phase.isTerminal()) return false;
+        String reason = "cargo_" + units + "_" + destination.toString().replace('-', '_');
+        if (operation.phase != OperationRecord.Phase.RESERVED || !operation.revision.equals(revision) || !operation.reason.equals(reason)) throw new IllegalArgumentException("Convoy cargo receipt mismatch");
+        Site depot = requireSite(operation.site), target = requireSite(destination);
+        if (!depot.owner.equals(faction) || !target.owner.equals(faction)) throw new IllegalArgumentException("Convoy ownership changed; settlement held");
+        State next = new State(state);
+        if (destroyed) operation = operation.advance(now >= operation.deadline ? OperationRecord.Phase.EXPIRED : OperationRecord.Phase.FAILED, now, "native_cargo_destroyed");
+        else {
+            Site recipient = returning ? depot : target;
+            if (now >= operation.deadline || !canOperate(recipient) || !serviceAvailable(recipient.id) || !canReceiveWarSupply(recipient, units)
+                    || cargoPositions.size() < 2 || cargoPositions.size() > 6 || cargoPositions.stream().anyMatch(p -> !recipient.bounds.contains(p))) return false;
+            next.sites.put(recipient.id, recipient.withState(faction, recipient.stock + units, recipient.condition));
+            if (returning) operation = operation.advance(OperationRecord.Phase.CANCELLED, now, "cargo_returned_to_origin");
+            else operation = operation.advance(OperationRecord.Phase.MATERIALIZING, now, "native_convoy_arrived")
+                    .advance(OperationRecord.Phase.ACTIVE, now, "native_cargo_present").advance(OperationRecord.Phase.RESOLVING, now, "cargo_receipt_observed")
+                    .advance(OperationRecord.Phase.COMPLETED, now, "cargo_delivered");
+        }
+        next.operations.put(operation.id, operation);
+        OperationRecord recovery = state.operations.get(convoyRecoveryOperation(request));
+        if (recovery != null && recovery.phase == OperationRecord.Phase.PROPOSED) {
+            if (destroyed) recovery = recovery.advance(now >= recovery.deadline ? OperationRecord.Phase.EXPIRED : OperationRecord.Phase.FAILED, now, "cargo_lost_recovery_unverified");
+            else recovery = recovery.advance(OperationRecord.Phase.VALIDATED, now, "cargo_settled_return_empty")
+                    .advance(OperationRecord.Phase.RESERVED, now, "native_fleet_return_reserved");
+            next.operations.put(recovery.id, recovery);
+        }
+        commit(next, !destroyed); return true;
+    }
+
+    public boolean settleConvoyRecovery(UUID request, String faction, String revision, List<BlockPos> members, long now) throws IOException {
+        requireWritable(); OperationRecord operation = state.operations.get(convoyRecoveryOperation(request));
+        if (operation == null || operation.phase.isTerminal()) return false;
+        Site home = requireSite(operation.site);
+        if (!operation.revision.equals(revision) || !home.owner.equals(faction)) throw new IllegalArgumentException("Convoy recovery authority changed");
+        if (operation.phase != OperationRecord.Phase.RESERVED || now >= operation.deadline || members.size() < 4 || members.size() > 11
+                || !canOperate(home) || !serviceAvailable(home.id) || members.stream().anyMatch(p -> !home.bounds.contains(p))) return false;
+        OperationRecord complete = operation.advance(OperationRecord.Phase.MATERIALIZING, now, "native_fleet_home")
+                .advance(OperationRecord.Phase.ACTIVE, now, "same_members_verified").advance(OperationRecord.Phase.RESOLVING, now, "native_empty_return_observed")
+                .advance(OperationRecord.Phase.COMPLETED, now, "convoy_recovered");
+        State next = new State(state); next.operations.put(operation.id, complete); commit(next, false); return true;
+    }
+
+    public void configureEventLimits(int faction, int dimension) {
+        if (Thread.currentThread() != owner) throw new IllegalStateException("Event policy requires owning server thread");
+        if (faction < 1 || faction > 128 || dimension < 1 || dimension > 128) throw new IllegalArgumentException("Invalid event concurrency limits");
+        activeEventsPerFaction = faction; activeEventsPerDimension = dimension;
+    }
+
+    /** Construction uses the same atomic site/operation snapshot as every other stock reservation. */
+    public OperationRecord reserveTerrainWork(UUID request, UUID siteId, String revision, int cost, long now) throws IOException {
+        requireWritable();
+        UUID id = OperationRecord.identity(request, "terrain", "infantry_trench");
+        OperationRecord prior = state.operations.get(id);
+        if (prior != null) {
+            if (!prior.site.equals(siteId) || !prior.revision.equals(revision)) throw new IllegalArgumentException("Construction identity conflict");
+            return prior;
+        }
+        Site site = requireSite(siteId);
+        if (cost < 1 || cost > 4096 || !canOperate(site) || !serviceAvailable(siteId) || site.stock < cost) {
+            throw new IllegalArgumentException("Construction requires an operating site and finite stock");
+        }
+        OperationRecord operation = new OperationRecord(request, "terrain", siteId, "infantry_trench", revision,
+                site.bounds.dimension, now, Math.addExact(now, 72000))
+                .advance(OperationRecord.Phase.VALIDATED, now, "construction_validated")
+                .advance(OperationRecord.Phase.RESERVED, now, "reserved_cost_" + cost);
+        State next = new State(state);
+        next.operations.put(id, operation);
+        next.sites.put(siteId, site.withState(site.owner, site.stock - cost, site.condition));
+        commit(next, true);
+        return operation;
+    }
+
+    /** Refunds only after the excavation owner has verified compensation. Repeated settlement has no effect. */
+    public boolean settleTerrainWork(UUID id, boolean committed, int cost, long now, String expectedOwner) throws IOException {
+        OperationRecord operation = state.operations.get(id);
+        if (operation != null && !requireSite(operation.site).owner.equals(expectedOwner)) throw new IllegalArgumentException("Construction site changed owner; settlement requires review");
+        return settleTerrainWork(id, committed, cost, now);
+    }
+    public boolean settleTerrainWork(UUID id, boolean committed, int cost, long now) throws IOException {
+        requireWritable();
+        OperationRecord operation = state.operations.get(id);
+        if (operation == null || !"terrain".equals(operation.sourceOwner) || operation.phase.isTerminal()) return false;
+        if (operation.phase != OperationRecord.Phase.RESERVED || !operation.reason.equals("reserved_cost_" + cost)) {
+            throw new IllegalArgumentException("Construction reservation mismatch");
+        }
+        if (now >= operation.deadline) throw new IllegalArgumentException("Construction reservation expired; reconciliation required");
+        State next = new State(state);
+        if (committed) {
+            operation = operation.advance(OperationRecord.Phase.MATERIALIZING, now, "terrain_written")
+                    .advance(OperationRecord.Phase.ACTIVE, now, "structure_validated")
+                    .advance(OperationRecord.Phase.RESOLVING, now, "receipt_observed")
+                    .advance(OperationRecord.Phase.COMPLETED, now, "trench_committed");
+        } else {
+            Site site = requireSite(operation.site);
+            if (site.stock > 4096 - cost) throw new IllegalArgumentException("No room for construction refund");
+            next.sites.put(site.id, site.withState(site.owner, site.stock + cost, site.condition));
+            operation = operation.advance(OperationRecord.Phase.CANCELLED, now, "terrain_rolled_back");
+        }
+        next.operations.put(id, operation);
+        commit(next, !committed);
+        return true;
+    }
 
     public AviationAvailability aviationAvailability(UUID siteId, String requestingFaction) {
         Site site = state.sites.get(siteId);
@@ -155,6 +302,8 @@ public final class SimulationData {
     private final java.util.function.Supplier<ConfigSnapshot> configuration;
     private final Thread owner = Thread.currentThread();
     private State state = new State();
+    private State convoyReservationState;
+    private Set<UUID> convoyReservedMembers = Collections.emptySet();
     private String readError;
     private boolean migrationRequired;
     private boolean preparing;
@@ -1505,6 +1654,20 @@ public final class SimulationData {
         return Collections.unmodifiableList(new ArrayList<>(state.operations.values()));
     }
 
+    /** Derived from the published immutable snapshot; rebuilt once per snapshot, never once per vehicle. */
+    public boolean convoyMemberReserved(UUID member) {
+        if (convoyReservationState != state) {
+            Set<UUID> members = new HashSet<>();
+            for (OperationRecord operation : state.operations.values()) {
+                if (operation.convoy == null) continue;
+                OperationRecord recovery = state.operations.get(convoyRecoveryOperation(operation.sourceId));
+                if (!operation.phase.isTerminal() || recovery != null && !recovery.phase.isTerminal()) members.addAll(operation.convoy.members.keySet());
+            }
+            convoyReservedMembers = members; convoyReservationState = state;
+        }
+        return convoyReservedMembers.contains(member);
+    }
+
     public EventExecution getEventExecution(UUID id) {
         return state.eventExecutions.get(id);
     }
@@ -1573,7 +1736,7 @@ public final class SimulationData {
             if (active.faction.equals(execution.faction)) factionCount++;
             if (active.dimension == execution.dimension) dimensionCount++;
         }
-        return factionCount < MAX_ACTIVE_EVENTS_PER_FACTION && dimensionCount < MAX_ACTIVE_EVENTS_PER_DIMENSION;
+        return factionCount < activeEventsPerFaction && dimensionCount < activeEventsPerDimension;
     }
 
     public EventExecution reserveEventDispatch(EventExecution expected, int count, UUID siteId, int cost)
