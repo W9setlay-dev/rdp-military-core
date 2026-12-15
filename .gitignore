@@ -29,6 +29,7 @@ hs_err_pid*.log
 !/scripts/verify-air-defense.cjs
 !/scripts/verify-scheduler-recovery.cjs
 !/scripts/verify-uid.cjs
+!/scripts/verify-structures.cjs
 /integration/
 *.md
 !/MODLOG.md

@@ -1478,6 +1478,9 @@ public final class RegisteredSites {
                 LOG.warn(status, invalidBounds);
                 return;
             }
+            // Placement callbacks can arrive before admission, or remain queued across chunk unloads.
+            // Check the complete claim, including configured padding, without loading missing chunks.
+            if (!loaded(world, bounds)) continue;
             if (conflict(world, bounds)) {
                 iterator.remove();
                 techgunsRetryAfter.remove(placement.id);
@@ -1536,7 +1539,7 @@ public final class RegisteredSites {
         for (Map.Entry<String, BlockPos> anchor : mapping.anchors.entrySet()) {
             if (!anchor.getKey().startsWith("hbm_turret_")) continue;
             BlockPos pos = provider.position(placement, anchor.getValue(), size);
-            HbmStructureTurrets.enroll(world, pos, site.id);
+            if (site.bounds.contains(pos)) HbmStructureTurrets.enroll(world, pos, site.id);
         }
     }
 

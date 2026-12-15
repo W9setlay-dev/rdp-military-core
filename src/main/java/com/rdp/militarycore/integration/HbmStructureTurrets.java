@@ -23,9 +23,11 @@ public final class HbmStructureTurrets {
     }
 
     static void enroll(WorldServer world, BlockPos position, UUID id) {
+        if (!world.isBlockLoaded(position)) return;
         TileEntity tile = world.getTileEntity(position);
         if (tile instanceof com.hbm.tileentity.turret.TileEntityTurretBaseNT
-                && !id.equals(tile.getTileData().getUniqueId(SITE))) {
+                && !tile.isInvalid() && !tile.getTileData().hasUniqueId(SITE)
+                && !tile.getTileData().hasUniqueId(GroundTurretDeployment.TAG)) {
             tile.getTileData().setUniqueId(SITE, id);
             tile.markDirty();
         }
@@ -44,7 +46,8 @@ public final class HbmStructureTurrets {
         int enrolled = 0;
         for (TileEntity tile : world.loadedTileEntityList) {
             if (!(tile instanceof com.hbm.tileentity.turret.TileEntityTurretBaseNT)
-                    || tile.getWorld() != world) continue;
+                    || tile.isInvalid() || tile.getWorld() != world
+                    || tile.getTileData().hasUniqueId(GroundTurretDeployment.TAG)) continue;
             SimulationData.Site owner = runtime.data().findSite(world.provider.getDimension(), tile.getPos());
             if (!ownsFactionStructure(owner)) continue;
             UUID existing = tile.getTileData().hasUniqueId(SITE)
