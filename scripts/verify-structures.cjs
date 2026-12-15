@@ -15,17 +15,30 @@ if (!world || !/^Structure-Regression-[\w-]+$/.test(world) || fs.existsSync(path
 const java = process.env.RDP_FIXTURE_JAVA || path.join(root, '../jdk-1.8.0/bin/java.exe');
 const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+const spawners = process.argv.includes('--spawners');
+if (spawners) {
+    const config = path.join(fixture, 'config/Techguns.cfg');
+    const original = fs.readFileSync(config, 'utf8');
+    if (!/B:doWorldspawn=(true|false)/.test(original)) throw Error('Missing native Techguns worldgen setting.');
+    const backup = config + '.before-spawner-fixture';
+    if (!fs.existsSync(backup)) fs.writeFileSync(backup, original, {flag: 'wx'});
+    // Keep randomly generated structures away from the fixture's controlled admission footprints.
+    fs.writeFileSync(config, original.replace(/^([ \t]*B:doWorldspawn=)true(?=\r?$)/m, '$1false'));
+}
 async function run(resume) {
     const logPath = path.join(fixture, `${stamp}-${resume ? 'restart' : 'initial'}.log`);
     const log = fs.createWriteStream(logPath, {flags: 'wx'});
     const args = ['-Xms256m', '-Xmx1536m', '-XX:+UseSerialGC', '-XX:ActiveProcessorCount=2', '-XX:TieredStopAtLevel=1',
-        '-Drdp.structure.fixture=true'];
-    if (resume) args.push('-Drdp.structure.fixtureResume=true');
+        spawners ? '-Drdp.spawner.fixture=true' : '-Drdp.structure.fixture=true'];
+    if (resume) args.push(spawners ? '-Drdp.spawner.fixtureResume=true' : '-Drdp.structure.fixtureResume=true');
     args.push('-jar', 'forge-1.12.2-14.23.5.2847-universal.jar', 'nogui');
     const child = spawn(java, args, {cwd: fixture, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe']});
     let failed = false;
     const providerWarnings = new Set();
-    const expected = resume ? ['PASS restart preserves assignment and placement receipt'] : [
+    const expected = spawners ? [resume
+        ? 'PASS restart preserves native spawners, entity ownership and actor identities'
+        : 'PASS native RDUC and Chaos spawners bind delayed linked troops and all Techguns types without stealing ownership']
+        : resume ? ['PASS restart preserves assignment and placement receipt'] : [
         'PASS unloaded Techguns placement waits and assigns after loading',
         'PASS native HBM bindings preserve ownership and ground deployment authority',
         'PASS manual RC receipt assigns faction and deploys configured roster'];
@@ -33,9 +46,10 @@ async function run(resume) {
     for (const stream of [child.stdout, child.stderr]) {
         stream.pipe(log, {end: false});
         createInterface({input: stream}).on('line', line => {
-            if (line.includes('[structure-regression]')) console.log(line);
-            for (const assertion of expected) if (line.includes('[structure-regression] ' + assertion)) seen.add(assertion);
-            if (/\[structure-regression\] FAIL|Military site or faction configuration rejected|MixinApplyError|InvalidInjectionException/.test(line)) failed = true;
+            const marker = spawners ? '[spawner-fixture]' : '[structure-regression]';
+            if (line.includes(marker)) console.log(line);
+            for (const assertion of expected) if (line.includes(marker + ' ' + assertion)) seen.add(assertion);
+            if (/\[(structure-regression|spawner-fixture)\] FAIL|Military site or faction configuration rejected|MixinApplyError|InvalidInjectionException/.test(line)) failed = true;
             if (/NoClassDefFoundError|npcEntityCapabilities\(\).*Error register wrapper/.test(line)) providerWarnings.add(line);
         });
     }
@@ -51,7 +65,7 @@ async function run(resume) {
     return {resume, exitCode, assertions: [...seen], providerWarnings: [...providerWarnings], logPath};
 }
 (async () => {
-    const report = {world, scope: 'Reduced Forge 2847 dedicated server; not exact Cleanroom client acceptance',
+    const report = {world, mode: spawners ? 'spawners' : 'structures', scope: 'Reduced Forge 2847 dedicated server; not exact Cleanroom client acceptance',
         candidateSha256: hash(path.join(fixture, 'mods/rdp-military-core-1.0.0.jar')),
         fixtureSha256: hash(path.join(fixture, 'mods/rdp-military-core-1.0.0-air-defense-fixture.jar')),
         runs: []};

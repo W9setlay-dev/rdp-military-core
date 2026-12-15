@@ -1,19 +1,21 @@
 package com.rdp.militarycore.integration;
 
 import com.rdp.militarycore.FactionCore;
+import com.rdp.militarycore.claims.ClaimRegistry;
 import com.rdp.militarycore.simulation.SimulationData;
 import com.rdp.militarycore.simulation.SimulationRuntime;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
+import net.minecraft.entity.EntityLiving;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
-import net.minecraft.world.storage.WorldSavedData;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import techguns.tileentities.TGSpawnerTileEnt;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
@@ -21,128 +23,115 @@ import java.util.UUID;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** Binds native Techguns spawners and their linked mobs to the current registered structure owner. */
 public final class RducSpawnerBinding {
     private static final Logger LOG = LogManager.getLogger("rdp-military-core");
-    private static final String TEMPLATE = "rdp_military_base_v1";
-    private static final String FACTION = "rdp:rduc";
-    private static final String FACILITY = "rpuc_forward_base";
-    private static final String ENTITY_TYPE = "techguns:armysoldier";
-    private static final String JOURNAL_ID = "rdp_military_rc_sites";
+    static final String BINDING = "RdpTechgunsSpawner";
     private static final UUID OPERATOR = UUID.nameUUIDFromBytes(
-            "rdp:spawner-bridge:rdp_military_base_v1".getBytes(StandardCharsets.UTF_8));
-    private static final int MAX_WARNINGS = 128;
-    private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
+            "rdp:techguns-structure-spawners".getBytes(StandardCharsets.UTF_8));
+    private static final Set<UUID> ENROLLING = ConcurrentHashMap.newKeySet();
 
-    private RducSpawnerBinding() {
+    private RducSpawnerBinding() {}
+
+    /** Revisit native links after delayed site admission, chunk reload, or a change of structure owner. */
+    public static void reconcile(TileEntity spawner, Iterable<?> linkedMobs) {
+        if (spawner == null || !(spawner.getWorld() instanceof WorldServer)) return;
+        WorldServer world = (WorldServer) spawner.getWorld();
+        if (world.getTotalWorldTime() % 20 != 0) return;
+        SimulationRuntime runtime = runtime(world);
+        if (runtime == null || !validSpawner(world, spawner)) return;
+        SimulationData.Site site = resolveSite(world, runtime, spawner);
+        updateBinding(spawner, site);
+        if (site == null || linkedMobs == null) return;
+        for (Object mob : linkedMobs) if (mob instanceof Entity) onSpawn(world, (Entity) mob, spawner);
     }
 
     public static void onSpawn(World world, Entity entity, TileEntity spawner) {
-        if (!(world instanceof WorldServer) || entity == null || spawner == null) return;
-        ResourceLocation type = EntityList.getKey(entity);
-        if (type == null || !ENTITY_TYPE.equals(type.toString())) return;
-
+        if (!(world instanceof WorldServer) || !(entity instanceof EntityLiving)
+                || entity.world != world || entity.isDead || !entity.isEntityAlive()) return;
         WorldServer server = (WorldServer) world;
-        if (server.getEntityFromUuid(entity.getUniqueID()) != entity) return;
+        SimulationRuntime runtime = runtime(server);
+        if (runtime == null || !validSpawner(server, spawner)
+                || server.getEntityFromUuid(entity.getUniqueID()) != entity) return;
+        ResourceLocation type = EntityList.getKey(entity);
+        if (type == null || !isTargetEntityType(type.toString())) return;
+        SimulationData.Site site = resolveSite(server, runtime, spawner);
+        updateBinding(spawner, site);
+        if (!matchesSite(site, server.provider.getDimension(), spawner.getPos(), entity.getPosition())) return;
+        ClaimRegistry claims = ClaimRegistry.get(server);
+        String existingOwner = claims.getEntityOwner(entity.dimension, entity.getUniqueID());
+        SimulationData.Asset existing = runtime.data().getAsset(entity.getUniqueID());
+        if (existing != null || existingOwner != null && !site.owner.equals(existingOwner)) return;
 
-        FactionCore core = FactionCore.INSTANCE;
-        SimulationRuntime runtime = core == null ? null : core.getSimulation();
-        if (runtime == null || !runtime.isLoaded() || !runtime.belongsToServer(server)) return;
-
-        BlockPos source = spawner.getPos();
-        int dimension = server.provider.getDimension();
-        SimulationData.Site site = runtime.data().findSite(dimension, source);
-        if (!broadCandidateSite(site, dimension, source, entity.getPosition())) return;
-        enroll(world, server, runtime, entity, site);
-    }
-
-    private static void enroll(World world, WorldServer server, SimulationRuntime runtime,
-                               Entity entity, SimulationData.Site site) {
-        if (runtime.activeAsset(entity) != null) return;
+        // Ownership also applies to native types without a supported managed-actor adapter.
+        if (existingOwner == null) claims.claimEntity(server, entity, site.owner);
+        if (runtime.isWritePending() || !runtime.data().canUseSite(site.id) || runtime.verifiedActorHash(entity) == null
+                || !ENROLLING.add(entity.getUniqueID())) return;
         try {
-            runtime.enrollLoadedActor(entity, site.id, FACTION, "guard", OPERATOR)
+            runtime.enrollLoadedActor(entity, site.id, site.owner, "guard", OPERATOR)
                     .whenComplete((actor, failure) -> {
-                        if (failure != null) {
-                            LOG.error("Could not enroll Techguns spawner actor {} at RDUC site {}.",
-                                    entity.getUniqueID(), site.id, unwrap(failure));
-                        } else {
-                            LOG.info("Enrolled Techguns Army Soldier {} at RDUC site {} with receipt {}.",
-                                    entity.getUniqueID(), site.id, actor);
-                        }
+                        ENROLLING.remove(entity.getUniqueID());
+                        if (failure != null) LOG.error("Could not enroll Techguns spawner actor {} at {} site {}.",
+                                entity.getUniqueID(), site.owner, site.id, unwrap(failure));
+                        else LOG.info("Enrolled Techguns spawner actor {} at {} site {} with receipt {}.",
+                                entity.getUniqueID(), site.owner, site.id, actor);
                     });
         } catch (RuntimeException failure) {
-            LOG.error("Could not enroll Techguns spawner actor {} at RDUC site {}.",
-                    entity.getUniqueID(), site.id, failure);
+            ENROLLING.remove(entity.getUniqueID());
+            LOG.error("Could not enroll Techguns spawner actor {} at {} site {}.",
+                    entity.getUniqueID(), site.owner, site.id, failure);
         }
     }
 
-    static boolean broadCandidateSite(SimulationData.Site site, int dimension,
-                                      BlockPos source, BlockPos spawned) {
-        if (site == null || source == null || spawned == null) return false;
-        return FACTION.equals(site.owner) && (FACILITY.equals(site.archetype)
-                        || "rpuc_forward_base".equals(site.archetype)
-                        || "rpuc_airfield".equals(site.archetype))
-                && site.bounds.dimension == dimension
-                && site.bounds.contains(source) && site.bounds.contains(spawned);
+    private static SimulationRuntime runtime(WorldServer world) {
+        FactionCore core = FactionCore.INSTANCE;
+        SimulationRuntime runtime = core == null ? null : core.getSimulation();
+        return runtime != null && runtime.belongsToServer(world) && runtime.isLoaded()
+                && !runtime.data().requiresMigration() && runtime.data().getReadError() == null ? runtime : null;
     }
 
-    static boolean isCandidateSite(SimulationData.Site site, int dimension,
-                                   BlockPos source, BlockPos spawned) {
-        if (site == null || source == null || spawned == null) return false;
-        int width = site.bounds.max.getX() - site.bounds.min.getX() + 1;
-        int height = site.bounds.max.getY() - site.bounds.min.getY() + 1;
-        int depth = site.bounds.max.getZ() - site.bounds.min.getZ() + 1;
-        return matchesSite(site.owner, site.archetype, site.bounds.dimension, dimension,
-                width, height, depth, site.bounds.contains(source), site.bounds.contains(spawned));
+    private static boolean validSpawner(WorldServer world, TileEntity spawner) {
+        return spawner instanceof TGSpawnerTileEnt && !spawner.isInvalid() && spawner.getWorld() == world
+                && world.isBlockLoaded(spawner.getPos()) && world.getTileEntity(spawner.getPos()) == spawner;
     }
 
-    static boolean matchesBinding(SimulationData.Site site, NBTTagCompound binding, int dimension,
-                                  ResourceLocation entityType, BlockPos source, BlockPos spawned) {
-        if (site == null || binding == null || entityType == null
-                || !isCandidateSite(site, dimension, source, spawned)) {
-            return false;
+    private static SimulationData.Site resolveSite(WorldServer world, SimulationRuntime runtime, TileEntity spawner) {
+        int dimension = world.provider.getDimension();
+        SimulationData.Site site = runtime.data().findSite(dimension, spawner.getPos());
+        if (!matchesSite(site, dimension, spawner.getPos(), spawner.getPos())) return null;
+        String explicitOwner = ClaimRegistry.get(world).getBlockOwner(dimension, spawner.getPos());
+        return explicitOwner == null || site.owner.equals(explicitOwner) ? site : null;
+    }
+
+    static boolean matchesSite(SimulationData.Site site, int dimension, BlockPos source, BlockPos spawned) {
+        return site != null && site.owner != null && !site.owner.isEmpty() && source != null && spawned != null
+                && site.bounds.dimension == dimension && site.bounds.contains(source) && site.bounds.contains(spawned);
+    }
+
+    /** Metadata is descriptive; admission always resolves the current authoritative site again. */
+    static void updateBinding(TileEntity spawner, SimulationData.Site site) {
+        NBTTagCompound data = spawner.getTileData();
+        if (site == null) {
+            if (data.hasKey(BINDING)) { data.removeTag(BINDING); spawner.markDirty(); }
+            return;
         }
-        return isTargetEntityType(entityType.toString())
-                && binding.hasKey("Manual", 1)
-                && binding.hasKey("Dimension", 3)
-                && binding.hasKey("Origin", 4)
-                && binding.hasUniqueId("Facility")
-                && binding.hasUniqueId("Placement")
-                && binding.hasKey("Template", 8)
-                && binding.hasKey("Faction", 8)
-                && binding.hasKey("Archetype", 8)
-                && matchesReceipt(binding.getBoolean("Manual"), binding.getInteger("Dimension"), dimension,
-                binding.getLong("Origin"), site.bounds.min.toLong(),
-                binding.hasUniqueId("Facility") && site.id.equals(binding.getUniqueId("Facility")),
-                binding.hasUniqueId("Placement"), binding.getString("Template"),
-                binding.getString("Faction"), binding.getString("Archetype"));
+        NBTTagCompound prior = data.getCompoundTag(BINDING);
+        if (prior.hasUniqueId("Site") && site.id.equals(prior.getUniqueId("Site"))
+                && site.owner.equals(prior.getString("Owner")) && prior.hasKey("Dimension", 3)
+                && site.bounds.dimension == prior.getInteger("Dimension")) return;
+        NBTTagCompound binding = new NBTTagCompound();
+        binding.setUniqueId("Site", site.id);
+        binding.setString("Owner", site.owner);
+        binding.setInteger("Dimension", site.bounds.dimension);
+        data.setTag(BINDING, binding);
+        spawner.markDirty();
     }
 
-    static boolean matchesSite(String owner, String archetype, int siteDimension, int dimension,
-                               int width, int height, int depth, boolean sourceInside, boolean spawnedInside) {
-        return FACTION.equals(owner) && FACILITY.equals(archetype)
-                && siteDimension == dimension && sourceInside && spawnedInside
-                && width == 88 && height == 38 && depth == 114;
-    }
-
-    static boolean matchesReceipt(boolean manual, int bindingDimension, int dimension,
-                                  long bindingOrigin, long siteOrigin,
-                                  boolean sameFacility, boolean hasPlacement, String template,
-                                  String faction, String archetype) {
-        return manual && bindingDimension == dimension && bindingOrigin == siteOrigin && sameFacility && hasPlacement
-                && TEMPLATE.equals(template) && FACTION.equals(faction) && FACILITY.equals(archetype);
-    }
-
-    static boolean isTargetEntityType(String entityType) {
-        return ENTITY_TYPE.equals(entityType);
-    }
-
-    private static void warnOnce(UUID site, String reason, String message) {
-        String key = site + "/" + reason;
-        if (WARNED.size() < MAX_WARNINGS && WARNED.add(key)) LOG.warn("{} Site {}.", message, site);
+    static boolean isTargetEntityType(String type) {
+        return type != null && type.startsWith("techguns:") && type.length() > "techguns:".length();
     }
 
     private static Throwable unwrap(Throwable failure) {
-        return failure instanceof CompletionException && failure.getCause() != null
-                ? failure.getCause() : failure;
+        return failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
     }
 }

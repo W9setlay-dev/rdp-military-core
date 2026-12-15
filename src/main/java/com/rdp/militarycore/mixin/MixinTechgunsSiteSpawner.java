@@ -14,6 +14,8 @@ import net.minecraft.world.WorldServer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import techguns.entities.npcs.AttackHelicopter;
 import techguns.tileentities.TGSpawnerTileEnt;
 
@@ -21,6 +23,12 @@ import techguns.tileentities.TGSpawnerTileEnt;
 public abstract class MixinTechgunsSiteSpawner {
     @Shadow protected int delay;
     @Shadow protected int spawndelay;
+    @Shadow protected java.util.LinkedList<techguns.entities.npcs.ITGSpawnerNPC> activeMobs;
+
+    @Inject(method = "func_73660_a()V", at = @At("HEAD"), remap = false)
+    private void rdp$bindStructureSpawner(CallbackInfo callback) {
+        RducSpawnerBinding.reconcile((TileEntity) (Object) this, activeMobs);
+    }
 
     @WrapOperation(method = "func_73660_a()V", at = @At(value = "INVOKE", target =
             "Lnet/minecraftforge/event/ForgeEventFactory;doSpecialSpawn(Lnet/minecraft/entity/EntityLiving;Lnet/minecraft/world/World;FFFLnet/minecraft/tileentity/MobSpawnerBaseLogic;)Z"))
