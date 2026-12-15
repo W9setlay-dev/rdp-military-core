@@ -41,6 +41,13 @@ The source map assigns linked defense to the RDUC `militar` and `Outpost` sites 
 
 Automatic interception and site-managed deployment require the profile to enable native defense, site autonomy not to be `MANUAL`, and the site's services to be available. A closed gate denies automatic interception and prevents new automatic deployment; an unavailable linked site cannot supply radar coverage. Native pads are not forcibly retracted, preserving player-operated native behavior. Restored service can reactivate eligible pads on the next bounded update. This gate suspends automatic defense at damaged sites; it does not repair site damage.
 
+Faction-owned loaded sites also reconcile exact HBM turret tile entities already inside
+their persisted footprint. Reconciliation enrolls only RDUC, Chaos Insurgency, and
+Local Military Group sites, preserves civilian and unrelated sites, and refuses to
+reassign a turret that already belongs to another site. This is a bounded
+loaded-world defense binding, not a claim that the turret is powered, supplied,
+or has verified a target.
+
 `basemilitar` has one finite `iskander` definition using the pinned `WARTECH_ISKANDER` provider: one initial stock, at most one launch, 24,000 ticks cooldown and a 512-block horizontal range. A permission-level-2 server console may launch it; a player must have a `USE_NETWORK` grant for the source site. Use `/faction strike <source-site-uuid> iskander <target-site-uuid>` to request a launch or `/faction strike status <site-uuid>` to inspect its ledger. Both source and target must be loaded, operating registered sites in the same dimension; the target must belong to a hostile faction and be inside the configured range. The API does not accept arbitrary coordinates or offline-player targets, and the request is not an autonomous faction action.
 
 The operation reserves and flushes its finite ledger before constructing the native Iskander entity, assigns the native guidance target, and then records entity presence. WarTech's missile loader owns a bounded native forced-chunk-ticket window; Military Core does not create or bypass tickets and checks WarTech's native flight capacity before reservation and spawn. Because ticketed flight is an explicit exception to ordinary no-force-load simulation, keep this strike manual-only, finite, and provider-pinned; do not reuse it for autonomous or routine AI activity. HBM generic missile launch remains disabled because its provider also requests chunk tickets and is not part of this verified site path.

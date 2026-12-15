@@ -34,6 +34,8 @@ final class NuclearEscalation {
     private static final String DOOMSDAY = "com.hbm.entity.missile.EntityMissileTier4$EntityMissileDoomsday";
     static final String MANAGED_PAD = "RdpStrategicSilo";
     private static final String COMMISSIONED = "RdpStrategicSiloCommissioned";
+    static final String OWNED_SILO_SITE = "RdpHbmNuclearSiloSite";
+    static final String OWNED_SILO_OWNER = "RdpHbmNuclearSiloOwner";
     private static final String RECON = "__nuclear_recon";
     private static final long CONTACT_AGE = 1200;
     private static final String RECEIPT = "RdpNuclearOrder";
@@ -53,6 +55,32 @@ final class NuclearEscalation {
     void clear() {
         endpoints.clear();
         contacts.clear();
+    }
+
+    static boolean ownsRducSilo(SimulationData.Site site) {
+        return site != null && "rdp:rduc".equals(site.owner);
+    }
+
+    void reconcileLoadedSiloPads(WorldServer world) {
+        Hbm hbm = Hbm.BINDING;
+        if (hbm == null || world == null || world.isRemote
+                || !net.minecraftforge.fml.common.Loader.isModLoaded("hbm")
+                || runtime == null || !runtime.isLoaded() || !runtime.belongsToServer(world)
+                || runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
+        net.minecraft.server.MinecraftServer server = world.getMinecraftServer();
+        if (server == null || !server.isCallingFromMinecraftThread()) return;
+        for (TileEntity tile : world.loadedTileEntityList) {
+            if (tile == null || tile.isInvalid() || tile.getWorld() != world) continue;
+            if (tile.getClass() != hbm.pad && tile.getClass() != hbm.standardPad) continue;
+            SimulationData.Site site = runtime.data().findSite(world.provider.getDimension(), tile.getPos());
+            if (!ownsRducSilo(site)) continue;
+            UUID existing = tile.getTileData().hasUniqueId(OWNED_SILO_SITE)
+                    ? tile.getTileData().getUniqueId(OWNED_SILO_SITE) : null;
+            if (existing != null && !existing.equals(site.id)) continue;
+            tile.getTileData().setUniqueId(OWNED_SILO_SITE, site.id);
+            tile.getTileData().setString(OWNED_SILO_OWNER, site.owner);
+            tile.markDirty();
+        }
     }
 
     void unload(WorldServer world) {
@@ -161,7 +189,22 @@ final class NuclearEscalation {
             endpoints.put(site.id, endpoint);
         }
         endpoint.seen = world.getTotalWorldTime();
+        if (endpoint.silo != null) bindSiloPad(world, endpoint.silo, site);
         if (endpoint.silo != null && mapping.nuclear.doomsday) commission(world, endpoint.silo);
+    }
+
+    private void bindSiloPad(WorldServer world, BlockPos pos, SimulationData.Site site) {
+        if (!ownsRducSilo(site)) return;
+        Hbm hbm = Hbm.BINDING;
+        TileEntity tile = world.getTileEntity(pos);
+        if (hbm == null || tile == null || tile.isInvalid()
+                || tile.getClass() != hbm.pad && tile.getClass() != hbm.standardPad) return;
+        UUID existing = tile.getTileData().hasUniqueId(OWNED_SILO_SITE)
+                ? tile.getTileData().getUniqueId(OWNED_SILO_SITE) : null;
+        if (existing != null && !existing.equals(site.id)) return;
+        tile.getTileData().setUniqueId(OWNED_SILO_SITE, site.id);
+        tile.getTileData().setString(OWNED_SILO_OWNER, site.owner);
+        tile.markDirty();
     }
 
     String status(WorldServer world, UUID source) {
@@ -435,6 +478,16 @@ final class NuclearEscalation {
         boolean doomsday = silo.mapping.nuclear.doomsday;
         if (hbm == null || tile == null || tile.isInvalid() || tile.getClass() != (doomsday ? hbm.standardPad : hbm.pad)
                 || doomsday && !tile.getTileData().getBoolean(MANAGED_PAD)) return null;
+        UUID ownedSite = tile.getTileData().hasUniqueId(OWNED_SILO_SITE)
+                ? tile.getTileData().getUniqueId(OWNED_SILO_SITE) : null;
+        String ownedFaction = tile.getTileData().getString(OWNED_SILO_OWNER);
+        FactionCore core = FactionCore.INSTANCE;
+        SimulationRuntime simulation = core == null ? null : core.getSimulation();
+        SimulationData.Site site = ownedSite == null || simulation == null
+                ? null : simulation.data().getSite(ownedSite);
+        if (ownedSite == null || !silo.mapping.faction.equals(ownedFaction)
+                || site == null || !silo.mapping.faction.equals(site.owner)
+                || !site.bounds.contains(silo.silo)) return null;
         try {
             ItemStackHandler inventory = (ItemStackHandler) hbm.inventory.get(tile);
             if (inventory.getStackInSlot(0).getItem() != (doomsday ? hbm.doomsday : hbm.round)

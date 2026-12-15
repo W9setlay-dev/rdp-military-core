@@ -42,16 +42,18 @@ public final class HbmRadarContacts {
             if (++count > 128) break;
             if (entry.dim != world.provider.getDimension()) continue;
             Entity target = world.getEntityByID(entry.entityID);
+            TrackedProjectile projectile = target == null ? null : TrackedProjectile.read(target);
+            ThreatBoard.Iff iff = projectile == null ? ThreatBoard.Iff.HOSTILE : projectile.iff(site.owner);
             if (target == null || target.isDead || !target.isAddedToWorld()
                     || target.getDistanceSq(entry.posX, entry.posY, entry.posZ) > 32 * 32
-                    || !(target instanceof com.rdp.militarycore.projectile.CoreGuidedProjectile
+                    || !(projectile != null ? iff != ThreatBoard.Iff.FRIENDLY : target instanceof com.rdp.militarycore.projectile.CoreGuidedProjectile
                     ? SiteCombat.hostileProjectile(site.owner, (com.rdp.militarycore.projectile.CoreGuidedProjectile)target)
                     : SiteCombat.hostile(core, core.getSimulation().data(), site.owner, target))) continue;
             core.warfare().board().observe(new ThreatBoard.Observation(target.getUniqueID(), sensor, site.owner,
-                    world.provider.getDimension(), WarfareRuntime.classify(target), ThreatBoard.Sensor.RADAR, ThreatBoard.Iff.HOSTILE,
+                    world.provider.getDimension(), WarfareRuntime.classify(target), ThreatBoard.Sensor.RADAR, iff,
                     target.getPositionVector(), new net.minecraft.util.math.Vec3d(target.motionX, target.motionY, target.motionZ),
                     world.getTotalWorldTime(), .85), world.getTotalWorldTime());
-            core.warfare().threatPosture(world, site, WarfareRuntime.classify(target));
+            if (iff == ThreatBoard.Iff.HOSTILE) core.warfare().threatPosture(world, site, WarfareRuntime.classify(target));
         }
     }
 }

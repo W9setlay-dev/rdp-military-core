@@ -17,12 +17,36 @@ public final class WarfareCommand extends CommandBase {
     public WarfareCommand(FactionCore core) { this.core = core; }
     @Override public String getName() { return "factionwar"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
-    @Override public String getUsage(ICommandSender sender) { return "/factionwar status|contacts|posture|trench|uid|crew|crew-board|crew-leave|task-air|convoy|highway|strikes|cancel|reconcile|faction|reload"; }
+    @Override public String getUsage(ICommandSender sender) { return "/factionwar status|contacts|tracks|satellite|posture|trench|uid|crew|crew-board|crew-leave|task-air|convoy|highway|strikes|cancel|reconcile|faction|reload"; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         if (!(sender.getEntityWorld() instanceof WorldServer) || core.warfare() == null || !core.getSimulation().isLoaded()) throw new CommandException("Warfare service unavailable");
         WorldServer world = (WorldServer) sender.getEntityWorld(); SimulationRuntime runtime = core.getSimulation();
         if (!sender.canUseCommand(2, getName())) throw new CommandException("commands.generic.permission");
         try {
+            if (args.length == 2 && "tracks".equals(args[0])) {
+                com.rdp.militarycore.faction.FactionIds.requireValid(args[1]);
+                for (String row : core.warfare().tracking().describe(world, args[1])) send(sender, row);
+                return;
+            }
+            if (args.length > 0 && "satellite".equals(args[0])) {
+                if (!net.minecraftforge.fml.common.Loader.isModLoaded("hbm")) throw new IllegalStateException("HBM satellite provider absent");
+                if (args.length == 1 || args.length == 2 && "status".equals(args[1])) {
+                    for (NBTTagCompound row : TrackingSavedData.get(world).satellites()) if (row.getInteger("Dimension") == world.provider.getDimension())
+                        send(sender, row.getUniqueId("Id") + " faction=" + row.getString("Owner") + " frequency=" + row.getInteger("Frequency")
+                                + " " + com.rdp.militarycore.integration.HbmSatelliteTracking.status(world, runtime, row));
+                    return;
+                }
+                admin(sender);
+                if (args.length == 3 && "remove".equals(args[1])) {
+                    boolean changed = TrackingSavedData.get(world).removeSatellite(UUID.fromString(args[2]));
+                    server.getWorld(0).getPerWorldStorage().saveAllData(); send(sender, "Satellite binding removed=" + changed); return;
+                }
+                if (args.length == 7 && "enroll".equals(args[1])) {
+                    send(sender, "Satellite enrolled " + com.rdp.militarycore.integration.HbmSatelliteTracking.enroll(world, runtime,
+                            site(runtime, args[2], world), parseBlockPos(sender, args, 3, false), parseInt(args[6]))); return;
+                }
+                throw new WrongUsageException("/factionwar satellite status|enroll <site> <station-x> <station-y> <station-z> <frequency>|remove <binding>");
+            }
             if ("uid".equals(args.length == 0 ? "" : args[0])) {
                 if (core.uid() == null) throw new IllegalStateException("UID service unavailable");
                 if (args.length == 1 || args.length == 2 && "status".equals(args[1])) {
@@ -153,7 +177,8 @@ public final class WarfareCommand extends CommandBase {
     private static void addMember(Map<UUID, ConvoyActor.Role> members, UUID id, ConvoyActor.Role role) { if (members.putIfAbsent(id, role) != null) throw new IllegalArgumentException("A vehicle cannot fill two convoy roles"); }
     private static void report(ICommandSender sender, String result, Throwable failure) { send(sender, failure == null ? result : "Construction held: " + failure.getMessage()); }
     @Override public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender, String[] args, BlockPos position) {
-        if (args.length == 1) return getListOfStringsMatchingLastWord(args, "status", "contacts", "posture", "trench", "uid", "crew", "crew-board", "crew-leave", "task-air", "convoy", "highway", "strikes", "cancel", "reconcile", "faction", "reload");
+        if (args.length == 1) return getListOfStringsMatchingLastWord(args, "status", "contacts", "tracks", "satellite", "posture", "trench", "uid", "crew", "crew-board", "crew-leave", "task-air", "convoy", "highway", "strikes", "cancel", "reconcile", "faction", "reload");
+        if (args.length == 2 && "satellite".equals(args[0])) return getListOfStringsMatchingLastWord(args, "status", "enroll", "remove");
         if (args.length == 2 && "uid".equals(args[0])) return getListOfStringsMatchingLastWord(args, "status", "commission", "restock", "cancel");
         if (args.length == 2 && "convoy".equals(args[0])) return getListOfStringsMatchingLastWord(args, "start", "status", "halt", "resume", "restore");
         if (args.length == 3 && "reconcile".equals(args[0])) return getListOfStringsMatchingLastWord(args, "parked", "retire");

@@ -437,7 +437,10 @@ public class JsonEventSchedulerTest {
                         ",\"spawnType\":\"WARTECH_MULTI_DRONE_STRIKE\",\"variant\":\"MQ9\"")
                         .replace("\"spawnType\":\"HBM_MISSILE\",", ""));
         JsonEventScheduler scheduler = new JsonEventScheduler(directory);
-        assertEquals(Arrays.asList("geran", "grad", "iskander", "swarm"), scheduler.load());
+        List<String> loaded = scheduler.load();
+        assertTrue(loaded.containsAll(Arrays.asList("geran", "grad", "iskander", "swarm")));
+        assertEquals(5, loaded.size());
+        assertEquals(1, scheduler.linkedTestScenarios().values().stream().filter(s -> "COUNTERSTRIKE".equals(s.trigger)).count());
         assertEquals(EventSpawnType.WARTECH_MLRS_DEPLOYMENT,
                 scheduler.getDefinition("grad").getSpawnType());
         assertEquals("GERAN5", scheduler.getDefinition("geran").getVariant());

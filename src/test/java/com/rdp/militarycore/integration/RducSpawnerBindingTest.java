@@ -56,4 +56,24 @@ public final class RducSpawnerBindingTest {
         assertFalse(RducSpawnerBinding.isTargetEntityType("techguns:bandit"));
         assertFalse(RducSpawnerBinding.isTargetEntityType("techguns:attackhelicopter"));
     }
+
+    @Test
+    public void registersExistingSpawnersOnlyInsideRducForwardBaseOrAirfieldSites() {
+        net.minecraft.util.math.BlockPos pos = net.minecraft.util.math.BlockPos.ORIGIN;
+        com.rdp.militarycore.simulation.SiteBounds bounds =
+                new com.rdp.militarycore.simulation.SiteBounds(DIMENSION,
+                        pos, new net.minecraft.util.math.BlockPos(30, 30, 30));
+        assertTrue(RducSpawnerBinding.broadCandidateSite(
+                new com.rdp.militarycore.simulation.SimulationData.Site(
+                        java.util.UUID.randomUUID(), bounds, "rpuc_forward_base", "rdp:rduc", 0),
+                DIMENSION, pos, pos));
+        assertTrue(RducSpawnerBinding.broadCandidateSite(
+                new com.rdp.militarycore.simulation.SimulationData.Site(
+                        java.util.UUID.randomUUID(), bounds, "rpuc_airfield", "rdp:rduc", 0),
+                DIMENSION, pos, pos));
+        assertFalse(RducSpawnerBinding.broadCandidateSite(
+                new com.rdp.militarycore.simulation.SimulationData.Site(
+                        java.util.UUID.randomUUID(), bounds, "chaos_insurgency_factory", "rdp:chaos_insurgency", 0),
+                DIMENSION, pos, pos));
+    }
 }

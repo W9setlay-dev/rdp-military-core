@@ -42,15 +42,18 @@ public final class WarfareRuntime {
         SensorAnchor(UUID site, BlockPos position, int dimension, long tick) { this.site = site; this.position = position.toImmutable(); this.dimension = dimension; this.tick = tick; }
     }
     private final LaunchWarnings launchWarnings;
+    private final com.rdp.militarycore.integration.ProjectileTracking tracking;
     public WarfareRuntime(FactionCore core, SimulationRuntime runtime, Path policyPath) throws IOException {
         this.core = core; this.runtime = runtime; this.policyPath = policyPath;
         WarfareConfig.installDefault(policyPath); policy = WarfareConfig.read(policyPath);
         board = new ThreatBoard(4096, policy.contactLifetime);
         launchWarnings = net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")
                 ? new com.rdp.militarycore.integration.McHeliLaunchWarning() : LaunchWarnings.NONE;
+        tracking = new com.rdp.militarycore.integration.ProjectileTracking(core, runtime, this);
     }
     public WarfareConfig policy() { return policy; }
     public ThreatBoard board() { return board; }
+    public com.rdp.militarycore.integration.ProjectileTracking tracking() { return tracking; }
     public boolean admit(WorldServer world, String id, String faction, int dimension, MissionBudget.Category category) {
         return admit(world, id, faction, dimension, category, null, false);
     }
@@ -188,16 +191,19 @@ public final class WarfareRuntime {
         catch (com.rdp.militarycore.persistence.ValidatedSavedData.Unavailable unreadable) { return false; }
     }
     public void nativeContact(WorldServer world, SimulationData.Site site, Entity observer, Entity target, ThreatBoard.Sensor sensor) {
+        nativeContact(world, site, observer, target, sensor, ThreatBoard.Iff.HOSTILE);
+    }
+    public void nativeContact(WorldServer world, SimulationData.Site site, Entity observer, Entity target, ThreatBoard.Sensor sensor, ThreatBoard.Iff iff) {
         if (!ready(world) || site == null || observer == null || target == null || target.world != world
                 || observer.world != world || !target.isEntityAlive() || !observer.isEntityAlive()) return;
         if (sensor == ThreatBoard.Sensor.VISUAL && (!(observer instanceof EntityLivingBase)
                 || !((EntityLivingBase) observer).canEntityBeSeen(target))) return;
-        observe(world, site.owner, observer, target, sensor, ThreatBoard.Iff.HOSTILE, .85);
+        observe(world, site.owner, observer, target, sensor, iff, .85);
     }
     private boolean ready(WorldServer world) {
         if (!runtime.belongsToServer(world) || !runtime.isLoaded() || runtime.data().getReadError() != null
                 || runtime.data().requiresMigration() || !world.getMinecraftServer().isCallingFromMinecraftThread()) return false;
-        try { PostureRegistry.get(world); PersonnelSavedData.get(world); StrikeLedgerSavedData.get(world); return true; }
+        try { PostureRegistry.get(world); PersonnelSavedData.get(world); StrikeLedgerSavedData.get(world); TrackingSavedData.get(world); return true; }
         catch (com.rdp.militarycore.persistence.ValidatedSavedData.Unavailable unreadable) { return false; }
     }
     @SubscribeEvent public void tick(TickEvent.WorldTickEvent event) {
@@ -210,6 +216,7 @@ public final class WarfareRuntime {
     private void tickWorld(WorldServer world) {
         runtime.data().configureEventLimits(policy.factionLimit, policy.dimensionLimit);
         long now = world.getTotalWorldTime();
+        tracking.sensors(world);
         if (now % policy.fusionTicks != 0) return;
         observeDefenseFlights(world);
         launchWarnings.tick(world);
@@ -258,15 +265,17 @@ public final class WarfareRuntime {
             for (Entity target : nearby) {
                 if (++count > 128) break;
                 SimulationData.Asset targetAsset = runtime.activeAsset(target);
-                if (targetAsset == null || !core.areHostile(asset.owner, targetAsset.owner)
-                        || "rdp:civilian_settlements".equals(targetAsset.owner)) continue;
+                com.rdp.militarycore.integration.TrackedProjectile projectile = com.rdp.militarycore.integration.TrackedProjectile.read(target);
+                ThreatBoard.Iff iff = projectile == null ? ThreatBoard.Iff.HOSTILE : projectile.iff(asset.owner);
+                if (projectile == null ? targetAsset == null || !core.areHostile(asset.owner, targetAsset.owner)
+                        || "rdp:civilian_settlements".equals(targetAsset.owner) : iff == ThreatBoard.Iff.FRIENDLY) continue;
                 ThreatBoard.Kind kind = classify(target);
                 boolean underground = world.isBlockLoaded(target.getPosition().up())
                         && world.getBlockState(target.getPosition().up()).isFullBlock();
                 if (underground) kind = ThreatBoard.Kind.UNDERGROUND;
                 double distance = observer.getDistanceSq(target);
                 if (!underground && eyes != null && eyes.canEntityBeSeen(target) && facing(eyes, target)) {
-                    observe(world, asset.owner, observer, target, ThreatBoard.Sensor.VISUAL, ThreatBoard.Iff.HOSTILE, .7);
+                    observe(world, asset.owner, observer, target, ThreatBoard.Sensor.VISUAL, iff, .7);
                 }
                 boolean engine = kind == ThreatBoard.Kind.ARMOR || kind == ThreatBoard.Kind.LOGISTICS
                         || kind == ThreatBoard.Kind.ROTARY || kind == ThreatBoard.Kind.UAV;
@@ -281,6 +290,7 @@ public final class WarfareRuntime {
         }
         cursors.put(dimension, assets.isEmpty() ? 0 : (start + inspected) % assets.size());
         board.expire(now);
+        tracking.tick(world);
         anchors.values().removeIf(anchor -> anchor.dimension == dimension && (now < anchor.tick || now - anchor.tick >= policy.contactLifetime));
         if (now % 100 == 0) { validateOneTrench(world); reportToSquads(world, now); deliver(world, now); }
     }
@@ -311,6 +321,9 @@ public final class WarfareRuntime {
     }
     @SubscribeEvent public void joined(net.minecraftforge.event.entity.EntityJoinWorldEvent event) {
         if (!(event.getWorld() instanceof WorldServer) || !ready((WorldServer)event.getWorld())) return;
+        if (event.getEntity() instanceof ProjectileSpawnState
+                && com.rdp.militarycore.integration.TrackedProjectile.weapon(event.getEntity().getClass()) != null)
+            ((ProjectileSpawnState)event.getEntity()).rdpRecordProjectileSpawn(event.getWorld().getTotalWorldTime());
         trackDefenseFlight(event.getEntity());
         launchWarnings.launched(event.getEntity());
     }
@@ -471,9 +484,12 @@ public final class WarfareRuntime {
             dominanceCache.values().removeIf(row -> row.dimension == dim);
             defenseFlights.values().removeIf(entity -> entity.world == event.getWorld()); }
         if (event.getWorld() instanceof WorldServer) launchWarnings.unload((WorldServer)event.getWorld());
+        if (event.getWorld() instanceof WorldServer) tracking.unload(event.getWorld().provider.getDimension());
     }
     public static ThreatBoard.Kind classify(Entity target) {
         if (target.getEntityData().hasKey(ConvoyActor.MEMBER_TAG, 10)) return ThreatBoard.Kind.LOGISTICS;
+        ProjectileTrack.Weapon weapon = com.rdp.militarycore.integration.TrackedProjectile.weapon(target.getClass());
+        if (weapon != null) return weapon == ProjectileTrack.Weapon.ATTACK_DRONE ? ThreatBoard.Kind.UAV : ThreatBoard.Kind.MUNITION;
         String type = target.getClass().getName();
         if (type.contains("Missile") || type.contains("Bullet") || type.contains("Projectile")) return ThreatBoard.Kind.MUNITION;
         if (type.endsWith("AttackHelicopter") || type.endsWith("MCH_EntityHeli")) return ThreatBoard.Kind.ROTARY;

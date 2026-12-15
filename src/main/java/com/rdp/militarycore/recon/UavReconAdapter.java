@@ -24,6 +24,8 @@ public final class UavReconAdapter {
         if (uav == null || uav.world == null || uav.world.isRemote) {
             return;
         }
+        FactionCore owner = FactionCore.INSTANCE;
+        if (owner != null && owner.getEventScheduler() != null && owner.getEventScheduler().isCounterstrikeRecon(uav)) return;
 
         NBTTagCompound entityData = uav.getEntityData();
         if (!entityData.hasKey(FACTION_KEY, 8)

@@ -122,6 +122,7 @@ public final class JsonEventScheduler {
     private FactionEventBus.Subscription civilizationPhaseSubscription;
     private FactionEventBus.Subscription reconSubscription;
     private FactionEventBus.Subscription incidentSubscription;
+    private FactionEventBus.Subscription interceptionSubscription;
     private boolean started;
 
     public JsonEventScheduler(File eventsDirectory) {
@@ -233,6 +234,16 @@ public final class JsonEventScheduler {
                 throw new IOException("Invalid event template " + entry.getKey() + ": " + exception.getMessage(), exception);
             }
         }
+        for (ScheduledEventDefinition action : loaded.values()) {
+            boolean recon = action.getSpawnType() == EventSpawnType.WARTECH_UAV;
+            boolean conventional = action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                    || action.getSpawnType() == EventSpawnType.HBM_MISSILE && "GENERIC".equals(action.getVariant());
+            if (action.isEnabled() && (recon || conventional)) {
+                EventTemplate response = EventTemplate.counterstrike(action, actionRevisions.get(action.getId()), recon);
+                if (loaded.containsKey(response.id) || templates.putIfAbsent(response.id, response) != null)
+                    throw new IOException("Duplicate generated projectile response " + response.id);
+            }
+        }
         try {
             EventTemplate.validateOutcomeTriggers(templates);
         } catch (IllegalArgumentException invalid) {
@@ -312,6 +323,7 @@ public final class JsonEventScheduler {
                 eventBus.subscribe(CivilizationPhaseAdvanceEvent.class, this::onCivilizationPhaseAdvance);
         reconSubscription = eventBus.subscribe(FactionReconReportEvent.class, this::onReconReport);
         incidentSubscription = eventBus.subscribe(PlayerSiteIncidentEvent.class, this::onPlayerIncident);
+        interceptionSubscription = eventBus.subscribe(com.rdp.militarycore.events.ProjectileInterceptionEvent.class, linkedEvents::recordInterception);
         MinecraftForge.EVENT_BUS.register(this);
         started = true;
         LOGGER.info("Loaded {} event definitions from {}.",
@@ -343,6 +355,7 @@ public final class JsonEventScheduler {
             incidentSubscription.close();
             incidentSubscription = null;
         }
+        if (interceptionSubscription != null) { interceptionSubscription.close(); interceptionSubscription = null; }
         for (WorldServer world : restoredWorlds) checkpoint(world);
         restoredWorlds.clear();
         for (ActiveEvent event : new ArrayList<ActiveEvent>(active.values())) {
@@ -357,6 +370,11 @@ public final class JsonEventScheduler {
 
     public List<String> combatScenarioIds() {
         return linkedEvents.combatScenarioIds();
+    }
+
+    public UUID offerCounterstrike(WorldServer world, NBTTagCompound source, boolean recon) {
+        if (!started || world == null || !world.getMinecraftServer().isCallingFromMinecraftThread()) return null;
+        return linkedEvents.offerCounterstrike(world, source, recon);
     }
 
     public Map<String, TestScenario> linkedTestScenarios() {
@@ -698,6 +716,9 @@ public final class JsonEventScheduler {
             if (targetFaction == null) {
                 continue;
             }
+            if (FactionCore.INSTANCE.warfare() != null)
+                FactionCore.INSTANCE.warfare().tracking().confirmRecon(world, event.getFactionId(), contactId,
+                        new BlockPos(contact.getX(), contact.getY(), contact.getZ()), contact.getLastSeen(), contact.getQuality());
             UUID operation = UUID.nameUUIDFromBytes((event.getFactionId() + "/"
                     + event.getReporterId() + "/" + contactId + "/" + contact.getLastSeen())
                     .getBytes(StandardCharsets.UTF_8));
@@ -877,6 +898,14 @@ public final class JsonEventScheduler {
         if (!entity.world.isRemote && entity.getEntityData().hasUniqueId(LinkedEventRunner.EXECUTION_TAG)) {
             entity.getEntityData().setBoolean(LinkedEventRunner.RECON_COMPLETED_TAG, true);
         }
+    }
+    public boolean isCounterstrikeRecon(EventExecution execution) { return linkedEvents.counterstrikeRecon(execution); }
+    public boolean isCounterstrikeRecon(Entity entity) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (core == null || core.getSimulation() == null || !core.getSimulation().isLoaded()
+                || !entity.getEntityData().hasUniqueId(LinkedEventRunner.EXECUTION_TAG)) return false;
+        EventExecution execution = core.getSimulation().data().getEventExecution(entity.getEntityData().getUniqueId(LinkedEventRunner.EXECUTION_TAG));
+        return execution != null && execution.ownsEntity(entity.getUniqueID()) && linkedEvents.counterstrikeRecon(execution);
     }
 
     public boolean permitsAssignedLaunch(Entity launcher, UUID event, BlockPos target) {

@@ -51,35 +51,12 @@ public final class RducSpawnerBinding {
         BlockPos source = spawner.getPos();
         int dimension = server.provider.getDimension();
         SimulationData.Site site = runtime.data().findSite(dimension, source);
-        if (!isCandidateSite(site, dimension, source, entity.getPosition())) return;
-        if (!runtime.registeredSites().manualTemplates(dimension).contains(TEMPLATE)) {
-            warnOnce(site.id, "manual-template-disabled",
-                    "RDUC base template is not enabled as a manual-only mapping; spawned actor was not enrolled.");
-            return;
-        }
+        if (!broadCandidateSite(site, dimension, source, entity.getPosition())) return;
+        enroll(world, server, runtime, entity, site);
+    }
 
-        WorldServer overworld = server.getMinecraftServer().getWorld(0);
-        if (overworld == null) {
-            warnOnce(site.id, "overworld-storage",
-                    "RDUC base has no overworld storage; spawned actor was not enrolled.");
-            return;
-        }
-        WorldSavedData saved = overworld.getPerWorldStorage()
-                .getOrLoadData(RegisteredSites.Journal.class, JOURNAL_ID);
-        if (!(saved instanceof RegisteredSites.Journal)) {
-            warnOnce(site.id, "missing-journal",
-                    "RDUC base has no saved manual-placement receipt; spawned actor was not enrolled.");
-            return;
-        }
-
-        String key = "manual/" + TEMPLATE + "/" + dimension + "/" + site.bounds.min.toLong();
-        NBTTagCompound binding = ((RegisteredSites.Journal) saved).binding(key);
-        if (!matchesBinding(site, binding, dimension, type, source, entity.getPosition())) {
-            warnOnce(site.id, "invalid-binding",
-                    "RDUC base manual-placement receipt did not match; spawned actor was not enrolled.");
-            return;
-        }
-
+    private static void enroll(World world, WorldServer server, SimulationRuntime runtime,
+                               Entity entity, SimulationData.Site site) {
         if (runtime.activeAsset(entity) != null) return;
         try {
             runtime.enrollLoadedActor(entity, site.id, FACTION, "guard", OPERATOR)
@@ -96,6 +73,16 @@ public final class RducSpawnerBinding {
             LOG.error("Could not enroll Techguns spawner actor {} at RDUC site {}.",
                     entity.getUniqueID(), site.id, failure);
         }
+    }
+
+    static boolean broadCandidateSite(SimulationData.Site site, int dimension,
+                                      BlockPos source, BlockPos spawned) {
+        if (site == null || source == null || spawned == null) return false;
+        return FACTION.equals(site.owner) && (FACILITY.equals(site.archetype)
+                        || "rpuc_forward_base".equals(site.archetype)
+                        || "rpuc_airfield".equals(site.archetype))
+                && site.bounds.dimension == dimension
+                && site.bounds.contains(source) && site.bounds.contains(spawned);
     }
 
     static boolean isCandidateSite(SimulationData.Site site, int dimension,

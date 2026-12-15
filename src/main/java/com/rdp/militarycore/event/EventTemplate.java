@@ -16,7 +16,7 @@ import java.util.Set;
 final class EventTemplate {
     enum Trigger {
         PHASE, PLAYER_INCIDENT, FACTION_RECON, MISSION_COMPLETED, NATIVE_OUTCOME, HBM_INTERCEPTION,
-        FACTION_CONTACT, HOSTILE_THREAT, WAR_FRONT, CONTAINED;
+        FACTION_CONTACT, HOSTILE_THREAT, WAR_FRONT, COUNTERSTRIKE, COUNTERSTRIKE_RECON, CONTAINED;
 
         boolean isCombatContact() {
             return this == FACTION_CONTACT || this == HOSTILE_THREAT;
@@ -56,6 +56,17 @@ final class EventTemplate {
         return steps.values().iterator().next();
     }
 
+    /** Native launch assignments and outcome receipts are mandatory for sensor-driven responses. */
+    static EventTemplate counterstrike(ScheduledEventDefinition action, String revision, boolean recon) {
+        boolean hbm = action.getSpawnType() == EventSpawnType.HBM_MISSILE;
+        String phase = action.getTriggerPhase().matches("(harvest|flood):[A-Z][A-Z0-9_]{0,47}") ? action.getTriggerPhase() : null;
+        Step step = new Step("respond", action, 1, hbm, true, phase, 1, null, 1, null, null, null);
+        String id = (recon ? "projectile-recon-" : "counterstrike-") + fingerprint(action.getId()).substring(0, 16);
+        return new EventTemplate(id, fingerprint("projectile-response-v1/" + revision), action.isEnabled(), action.getFactionId(),
+                action.getDimension(), recon ? Trigger.COUNTERSTRIKE_RECON : Trigger.COUNTERSTRIKE, null, 1200, null, 1200,
+                Collections.singletonMap(step.id, step));
+    }
+
     static EventTemplate containedArtillery(ScheduledEventDefinition action, String revision, String gameStage) {
         Step step = new Step("deploy", action, 0, false, false, null, 0, null, 1, null, null, null);
         ScheduledEventDefinition.EscalationTrigger gate = action.getEscalationTrigger();
@@ -79,7 +90,7 @@ final class EventTemplate {
         if (trigger == Trigger.CONTAINED) throw new IllegalArgumentException("CONTAINED is a server submission context");
         String value = JsonEventScheduler.optionalString(root, "value");
         boolean usesValue = trigger != Trigger.FACTION_RECON && trigger != Trigger.PLAYER_INCIDENT
-                && trigger != Trigger.HBM_INTERCEPTION;
+                && trigger != Trigger.HBM_INTERCEPTION && trigger != Trigger.COUNTERSTRIKE && trigger != Trigger.COUNTERSTRIKE_RECON;
         if (usesValue != (value != null) || value != null && value.length() > 64) {
             throw new IllegalArgumentException("This event trigger has an invalid value");
         }
@@ -92,7 +103,8 @@ final class EventTemplate {
         }
         int cooldown = root.has("cooldownTicks")
                 ? JsonEventScheduler.boundedInt(root, "cooldownTicks", 20, 72000) : 1200;
-        if (root.has("cooldownTicks") && !trigger.isCombatContact() && trigger != Trigger.WAR_FRONT) {
+        if (root.has("cooldownTicks") && !trigger.isCombatContact() && trigger != Trigger.WAR_FRONT
+                && trigger != Trigger.COUNTERSTRIKE && trigger != Trigger.COUNTERSTRIKE_RECON) {
             throw new IllegalArgumentException("cooldownTicks requires a combat contact trigger");
         }
         int timeout = JsonEventScheduler.boundedInt(root, "timeoutTicks", 20, 72000);
@@ -131,6 +143,11 @@ final class EventTemplate {
             if (trigger == Trigger.WAR_FRONT && !siteOrigin) {
                 throw new IllegalArgumentException("WAR_FRONT requires a native site origin for every step");
             }
+            if ((trigger == Trigger.COUNTERSTRIKE || trigger == Trigger.COUNTERSTRIKE_RECON)
+                    && (!siteOrigin || trigger == Trigger.COUNTERSTRIKE_RECON && action.getSpawnType() != EventSpawnType.WARTECH_UAV
+                    || trigger == Trigger.COUNTERSTRIKE && !(action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT
+                        || ownedHbmPad && "GENERIC".equals(action.getVariant()))))
+                throw new IllegalArgumentException("Counterstrike requires a conventional owned native launcher; recon requires a site UAV");
             boolean transport = action.getSpawnType() == EventSpawnType.SITE_TRANSPORT;
             String squad = JsonEventScheduler.optionalString(row, "squad");
             if (transport != (squad != null) || squad != null && !squad.matches("[a-z][a-z0-9_]{0,31}")
@@ -157,7 +174,7 @@ final class EventTemplate {
             }
             if (siteOrigin && !ownedHbmPad && step.outcome() != Outcome.RECON_ARRIVAL
                     && step.outcome() != Outcome.PATROL_RETURN && !transport
-                    && !((trigger == Trigger.FACTION_RECON || trigger == Trigger.WAR_FRONT)
+                    && !((trigger == Trigger.FACTION_RECON || trigger == Trigger.WAR_FRONT || trigger == Trigger.COUNTERSTRIKE)
                             && (action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT
                             || action.getSpawnType() == EventSpawnType.WARTECH_CRUISE_MISSILE))) {
                 throw new IllegalArgumentException("siteOrigin requires a site ground mission, owned HBM pad, WarTech UAV, recon-assigned MLRS or recon-assigned cruise missile");

@@ -12,10 +12,14 @@ public final class WarfareConfig {
     public final int fusionTicks, contactLifetime, sensorBudget, sensorRange, maskTicks, deconflictionTicks, gridSize;
     public final int factionLimit, dimensionLimit, strategicLimit, casLimit, seadLimit, interdictionLimit;
     public final int convoySpinupTicks, movingRadarPercent, trenchCost;
+    public final int trackFreshTicks, trackingBudget, satelliteScanTicks, counterstrikeCooldown, sourceLifetime;
+    public final int sourceConfidencePercent, sourceUncertaintyBlocks;
     private WarfareConfig(JsonObject json) {
         Set<String> keys = new HashSet<>(Arrays.asList("version", "fusionTicks", "contactLifetime", "sensorBudget", "sensorRange", "maskTicks",
                 "deconflictionTicks", "gridSize", "factionLimit", "dimensionLimit", "strategicLimit", "casLimit", "seadLimit",
-                "interdictionLimit", "convoySpinupTicks", "movingRadarPercent", "trenchCost", "uid"));
+                "interdictionLimit", "convoySpinupTicks", "movingRadarPercent", "trenchCost", "uid",
+                "trackFreshTicks", "trackingBudget", "satelliteScanTicks", "counterstrikeCooldown", "sourceLifetime",
+                "sourceConfidencePercent", "sourceUncertaintyBlocks"));
         for (Map.Entry<String, JsonElement> entry : json.entrySet()) if (!keys.contains(entry.getKey())) throw new IllegalArgumentException("Unknown warfare policy " + entry.getKey());
         if (integer(json, "version", 1, 1, 1) != 1) throw new IllegalArgumentException("Unsupported warfare policy");
         fusionTicks = integer(json, "fusionTicks", 10, 1, 200);
@@ -34,6 +38,13 @@ public final class WarfareConfig {
         convoySpinupTicks = integer(json, "convoySpinupTicks", 100, 1, 72000);
         movingRadarPercent = integer(json, "movingRadarPercent", 25, 0, 100);
         trenchCost = integer(json, "trenchCost", 4, 1, 4096);
+        trackFreshTicks = integer(json, "trackFreshTicks", 40, 1, 200);
+        trackingBudget = integer(json, "trackingBudget", 64, 1, 256);
+        satelliteScanTicks = integer(json, "satelliteScanTicks", 20, 10, 1200);
+        counterstrikeCooldown = integer(json, "counterstrikeCooldown", 1200, 200, 72000);
+        sourceLifetime = integer(json, "sourceLifetime", 1200, 200, 72000);
+        sourceConfidencePercent = integer(json, "sourceConfidencePercent", 80, 60, 100);
+        sourceUncertaintyBlocks = integer(json, "sourceUncertaintyBlocks", 16, 1, 32);
         uid = new com.rdp.militarycore.warfare.uid.UidPolicy(json.has("uid") ? json.getAsJsonObject("uid") : new JsonObject());
     }
     public static WarfareConfig defaults() { return new WarfareConfig(new JsonObject()); }

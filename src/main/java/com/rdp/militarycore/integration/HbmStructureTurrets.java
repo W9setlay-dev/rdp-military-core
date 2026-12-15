@@ -31,6 +31,40 @@ public final class HbmStructureTurrets {
         }
     }
 
+    /** Enrolls exact HBM turret tiles that are already inside a military faction-owned site footprint. */
+    public static int enrollLoadedFactionTurrets(WorldServer world) {
+        if (world == null || world.isRemote || FactionCore.INSTANCE == null
+                || !net.minecraftforge.fml.common.Loader.isModLoaded("hbm")) return 0;
+        net.minecraft.server.MinecraftServer server = world.getMinecraftServer();
+        if (server == null || !server.isCallingFromMinecraftThread()) return 0;
+        SimulationRuntime runtime = FactionCore.INSTANCE.getSimulation();
+        if (runtime == null || !runtime.belongsToServer(world) || !runtime.isLoaded()
+                || runtime.data().requiresMigration() || runtime.data().getReadError() != null) return 0;
+
+        int enrolled = 0;
+        for (TileEntity tile : world.loadedTileEntityList) {
+            if (!(tile instanceof com.hbm.tileentity.turret.TileEntityTurretBaseNT)
+                    || tile.getWorld() != world) continue;
+            SimulationData.Site owner = runtime.data().findSite(world.provider.getDimension(), tile.getPos());
+            if (!ownsFactionStructure(owner)) continue;
+            UUID existing = tile.getTileData().hasUniqueId(SITE)
+                    ? tile.getTileData().getUniqueId(SITE) : null;
+            if (existing != null && !existing.equals(owner.id)) continue;
+            if (existing == null) {
+                enroll(world, tile.getPos(), owner.id);
+                enrolled++;
+            }
+        }
+        return enrolled;
+    }
+
+    static boolean ownsFactionStructure(SimulationData.Site site) {
+        if (site == null || site.owner == null) return false;
+        return "rdp:rduc".equals(site.owner)
+                || "rdp:chaos_insurgency".equals(site.owner)
+                || "rdp:local_military_group".equals(site.owner);
+    }
+
     public static boolean deniesInteraction(WorldServer world, BlockPos position,
                                             net.minecraft.entity.player.EntityPlayer player) {
         if (!world.isBlockLoaded(position)) return false;

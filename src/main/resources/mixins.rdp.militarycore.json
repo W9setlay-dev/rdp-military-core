@@ -8,6 +8,7 @@
   "plugin": "com.rdp.militarycore.mixin.MilitaryMixinPlugin",
   "mixins": [
     "MixinFactionBlockWrites",
+    "MixinProjectileSpawnState",
     "MixinHbmUidCharge",
     "MixinHbmRadarContacts",
     "MixinCoreRadarDetectable",
@@ -34,6 +35,7 @@
     "MixinWarTechDefenseFlight",
     "MixinWarTechCoreProjectile",
     "MixinWarTechCoreProjectileTeam",
+    "MixinWarTechTracking",
     "MixinWarTechSiteRepair",
     "MixinWarTechSiteStrikeImpact",
     "MixinWarTechFactionImpactBlocks",

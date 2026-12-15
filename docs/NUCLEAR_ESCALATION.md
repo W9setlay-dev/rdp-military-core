@@ -48,6 +48,12 @@ The RC lifecycle journal upgrades older `Bindings`-only saves by adding the `Ope
 
 The strategic bunker has two persistent RDUC guards and nine enrolled HBM sentries. The sentries ignore troops assigned to the current site faction. For another RC structure, add an `hbm_turret_*` anchor at each native turret tile. For an HBM-generated structure outside RC, an exact Military Core block claim on the turret enrolls it. Native power, ammunition, and targeting settings still govern eligible targets.
 
+HBM launch-pad tiles inside a loaded RDUC registered-site footprint are also
+bound to that site's UUID and RDUC owner. Large legacy pads and standard
+Doomsday pads use separate exact tile classes; neither is claimed from a
+generic block name or from Chaos/civilian footprints. A pad must retain the
+bound site and owner tags before nuclear readiness or launch is accepted.
+
 ## Strike lifecycle
 
 The saved lifecycle is:

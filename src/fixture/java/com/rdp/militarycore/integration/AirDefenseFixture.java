@@ -48,6 +48,7 @@ public final class AirDefenseFixture {
     private final NativeCasFixture cas = new NativeCasFixture();
     private final NativeConvoyFixture convoy = new NativeConvoyFixture();
     private final NativeScheduledStrikeFixture scheduledStrike = new NativeScheduledStrikeFixture();
+    private final NativeCounterstrikeFixture counterstrike = new NativeCounterstrikeFixture();
     private final NativeMobileRadarFixture mobileRadar = new NativeMobileRadarFixture();
     private final NativeUidFixture uid = new NativeUidFixture();
     @SubscribeEvent public void crewDamage(net.minecraftforge.event.entity.living.LivingHurtEvent event) { cas.observeCrewDamage(event); convoy.observeCrewDamage(event); }
@@ -100,6 +101,11 @@ public final class AirDefenseFixture {
         }
     }
     private void step(SimulationRuntime runtime) throws Exception {
+        if (Boolean.getBoolean("rdp.airDefense.fixtureTracking")) {
+            for (int x = 32; x <= 352; x += 32) for (int z = 32; z <= 128; z += 32)
+                keepTicking(new BlockPos(world.getSpawnPoint().getX() + x, 65, world.getSpawnPoint().getZ() + z));
+            complete = counterstrike.step(runtime, world, ticks); return;
+        }
         if (Boolean.getBoolean("rdp.airDefense.fixtureUid")) {
             keepTicking(new BlockPos(world.getSpawnPoint().getX()+34, 64, world.getSpawnPoint().getZ()+34));
             keepTicking(new BlockPos(world.getSpawnPoint().getX()+48, 50, world.getSpawnPoint().getZ()+36));

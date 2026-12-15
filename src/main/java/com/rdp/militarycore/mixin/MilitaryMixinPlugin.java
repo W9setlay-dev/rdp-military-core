@@ -15,6 +15,11 @@ import java.util.Set;
 public final class MilitaryMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".MixinWarTechTracking")) {
+            return ProviderArchive.matches(ProviderArchive.sourceOf("wartecmod"), com.rdp.militarycore.integration.WarTechProvider.GARRISON_SHA256)
+                    && hasNativeMethod(targetClassName, "updateRadarSweep", "(Lnet/minecraft/world/World;IDDDDDILjava/lang/String;I)I")
+                    && hasNativeMethod(targetClassName, "selectDefenseThreat", "(Lnet/minecraft/world/World;Lnet/minecraft/util/math/Vec3d;IDJLjava/lang/String;IZILjava/util/function/Predicate;)Lnet/minecraft/entity/Entity;");
+        }
         if (mixinClassName.endsWith(".MixinHbmUidCharge")) {
             return ProviderArchive.matches(ProviderArchive.sourceOf("hbm"), com.rdp.militarycore.warfare.uid.HbmUidCharge.SHA256)
                     && hasNativeMethod(targetClassName, "func_77279_a", "(Z)V");

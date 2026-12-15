@@ -10,7 +10,7 @@ const fixture = fs.realpathSync(path.resolve(process.argv[2] || 'build/release-e
 const evidenceRoot = fs.realpathSync(path.join(root, 'build/release-evidence'));
 const relative = path.relative(evidenceRoot, fixture);
 if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw Error('Use a disposable server below build/release-evidence.');
-const mode = process.argv.includes('--mobile-radar') ? 'mobileradar' : process.argv.includes('--scheduled-strike') ? 'scheduledstrike' : process.argv.includes('--highway-convoy') ? 'highwayconvoy' : process.argv.includes('--custom-crew') ? 'customcrew' : process.argv.includes('--convoy') ? 'convoy' : process.argv.includes('--cas') ? 'cas' : process.argv.includes('--cap') ? 'cap' : 'legacy';
+const mode = process.argv.includes('--counterstrike') ? 'counterstrike' : process.argv.includes('--mobile-radar') ? 'mobileradar' : process.argv.includes('--scheduled-strike') ? 'scheduledstrike' : process.argv.includes('--highway-convoy') ? 'highwayconvoy' : process.argv.includes('--custom-crew') ? 'customcrew' : process.argv.includes('--convoy') ? 'convoy' : process.argv.includes('--cas') ? 'cas' : process.argv.includes('--cap') ? 'cap' : 'legacy';
 const reopenOnly = process.argv.includes('--reopen-only');
 const heapMiB = Number(process.env.RDP_FIXTURE_HEAP_MIB || 1536);
 if (!Number.isInteger(heapMiB) || heapMiB < 1024 || heapMiB > 4096) throw Error('Fixture heap must be 1024-4096 MiB.');
@@ -54,7 +54,9 @@ const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('
 const candidateSha256 = hash(candidate);
 const fixtureJar = path.join(fixture, 'mods/rdp-military-core-1.0.0-air-defense-fixture.jar');
 const fixtureSha256 = hash(fixtureJar);
-const assertions = mode === 'mobileradar'
+const assertions = mode === 'counterstrike'
+    ? ['[counterstrike-fixture] PASS native satellite tracking, coverage loss and finite counterstrike flight', '[counterstrike-fixture] PASS process-restart same evidence, native impact and no duplicate counterstrike']
+    : mode === 'mobileradar'
     ? ['[mobile-radar-fixture] PASS native movement degradation, power gate and interrupted spinup', '[mobile-radar-fixture] PASS process-restart same radar, finite power and remaining spinup']
     : mode === 'scheduledstrike'
     ? ['[scheduled-strike-fixture] PASS zero-duration native missile retains reservation in flight', '[scheduled-strike-fixture] PASS process-restart same missile, observed impact and no replay']
@@ -71,6 +73,8 @@ async function replay(reopen) {
     const log = fs.createWriteStream(logPath, {flags: 'wx'});
     const args = ['-Xms256m', `-Xmx${heapMiB}m`, '-XX:+UseSerialGC', '-XX:ActiveProcessorCount=2', '-XX:TieredStopAtLevel=1', '-Drdp.airDefense.fixture=true'];
     if (mode === 'legacy') args.push('-Drdp.airDefense.fixtureLegacy=true');
+    if (mode === 'counterstrike') args.push('-Drdp.airDefense.fixtureTracking=true');
+    if (mode === 'counterstrike' && reopen) args.push('-Drdp.airDefense.fixtureTrackingResume=true');
     if (mode === 'mobileradar') args.push('-Drdp.airDefense.fixtureRadar=true');
     if (mode === 'mobileradar' && reopen) args.push('-Drdp.airDefense.fixtureRadarResume=true');
     if (mode === 'scheduledstrike') args.push('-Drdp.airDefense.fixtureStrike=true');
@@ -94,7 +98,7 @@ async function replay(reopen) {
         if (line.includes(assertions[reopen ? 1 : 0])) passed = true;
         if (line.includes(reopen ? '[highway-fixture] PASS same generated highway remains navigable after restart' : '[highway-fixture] PASS native generated highway metadata, physical deck and no chunk generation')) highwayProof = true;
         if (/\[air-defense-fixture\] FAIL|Military site or faction configuration rejected|MixinApplyError|InvalidInjectionException/.test(line)) failed = true;
-        if (/\[(legacy-defense|air-defense-fixture|cas-fixture|convoy-fixture|highway-fixture|scheduled-strike-fixture|mobile-radar-fixture)\]/.test(line)) console.log(line);
+        if (/\[(legacy-defense|air-defense-fixture|cas-fixture|convoy-fixture|highway-fixture|scheduled-strike-fixture|mobile-radar-fixture|counterstrike-fixture)\]/.test(line)) console.log(line);
     });
     const deadline = Date.now() + 480000;
     while (!ended && Date.now() < deadline) await sleep(500);
@@ -111,7 +115,8 @@ async function replay(reopen) {
 }
 (async () => {
     const runs = reopenOnly ? [await replay(true)] : [await replay(false), await replay(true)];
-    const scope = mode === 'mobileradar' ? 'Disposable reduced dedicated server; controlled native radar displacement, power and cold spinup only'
+    const scope = mode === 'counterstrike' ? 'Disposable reduced dedicated server; native satellite/radar fusion, coverage loss, finite counterstrike launch and impact across restart'
+        : mode === 'mobileradar' ? 'Disposable reduced dedicated server; controlled native radar displacement, power and cold spinup only'
         : mode === 'highwayconvoy' ? 'Disposable reduced dedicated server; generated highway, native convoy movement, cargo and cold recovery only'
         : 'Disposable reduced dedicated server; native release and restart assertions only';
     const report = {mode, world, candidateSha256, fixtureSha256, heapMiB, launcher: launcherName, launcherSha256: hash(launcher), sitesSha256: hash(sitesPath), scope, runs};

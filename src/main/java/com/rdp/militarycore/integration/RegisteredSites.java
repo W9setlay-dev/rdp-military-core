@@ -1258,6 +1258,10 @@ public final class RegisteredSites {
         if (runtime.data().requiresMigration() || runtime.data().getReadError() != null) return;
         if (world.getTotalWorldTime() % 20 == 0) replayTechguns(world);
         processPendingTechguns(world);
+        if (world.getTotalWorldTime() % 20 == 0) {
+            HbmStructureTurrets.enrollLoadedFactionTurrets(world);
+            if (nuclear != null) nuclear.reconcileLoadedSiloPads(world);
+        }
         updateLocalMobDefense(world);
         if (world.getTotalWorldTime() % 20 == 0) updateLocalPlayerDefense(world);
         try {

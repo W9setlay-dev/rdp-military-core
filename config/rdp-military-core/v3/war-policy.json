@@ -16,6 +16,13 @@
   "convoySpinupTicks": 100,
   "movingRadarPercent": 25,
   "trenchCost": 4,
+  "trackFreshTicks": 40,
+  "trackingBudget": 64,
+  "satelliteScanTicks": 20,
+  "counterstrikeCooldown": 1200,
+  "sourceLifetime": 1200,
+  "sourceConfidencePercent": 80,
+  "sourceUncertaintyBlocks": 16,
   "uid": {
     "range": 48,
     "perimeter": 8,

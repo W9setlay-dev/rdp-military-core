@@ -94,7 +94,7 @@ public final class CustomNpcCrew {
         if (!(vehicle instanceof MCH_EntityAircraft) || !(vehicle.world instanceof WorldServer)) throw new IllegalArgumentException("Choose a loaded native aircraft");
         MCH_EntityAircraft aircraft = (MCH_EntityAircraft)vehicle; WorldServer world = (WorldServer)vehicle.world;
         FactionCore core = FactionCore.INSTANCE;
-        if (core == null || core.getSimulation() == null || !world.getMinecraftServer().isCallingFromMinecraftThread()
+        if (core == null || core.getSimulation() == null || !Objects.requireNonNull(world.getMinecraftServer()).isCallingFromMinecraftThread()
                 || !ParkedVehicleAccess.mcheliAssigned(aircraft) || !aircraft.onGround || aircraft.isDestroyed()
                 || aircraft.getCurrentThrottle() > .01 || seatNumber < 0 || seatNumber > aircraft.getSeatNum()) throw new IllegalArgumentException("Aircraft must be assigned and parked");
         NBTTagCompound assignment = aircraft.getEntityData().getCompoundTag(ParkedVehicleAccess.MCHELI_ASSIGNMENT);

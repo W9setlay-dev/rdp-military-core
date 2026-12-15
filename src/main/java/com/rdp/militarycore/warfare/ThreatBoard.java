@@ -7,7 +7,7 @@ import java.util.*;
 /** Session-local observations. Repetition by one sensor never manufactures corroboration. */
 public final class ThreatBoard {
     public enum Kind { FIXED_WING, ROTARY, UAV, MUNITION, ARMOR, INFANTRY, LOGISTICS, UNDERGROUND, ENVIRONMENTAL }
-    public enum Sensor { RADAR, RWR, ACOUSTIC, SEISMIC, VISUAL, LAUNCH }
+    public enum Sensor { RADAR, SATELLITE, RWR, ACOUSTIC, SEISMIC, VISUAL, LAUNCH }
     public enum Iff { FRIENDLY, HOSTILE, UNKNOWN }
     public static final class Observation {
         public final UUID target, observer;
@@ -68,6 +68,7 @@ public final class ThreatBoard {
         public boolean strategic() { return kind == Kind.MUNITION || kind == Kind.FIXED_WING; }
     }
     private final Map<String, LinkedHashMap<String, Observation>> rows = new LinkedHashMap<>();
+    private final Map<String, Deque<Observation>> histories = new HashMap<>();
     private final int capacity, lifetime;
     public ThreatBoard(int capacity, int lifetime) {
         if (capacity < 1 || capacity > 16384 || lifetime < 10 || lifetime > 72000) throw new IllegalArgumentException("Invalid board limits");
@@ -84,9 +85,20 @@ public final class ThreatBoard {
         }
         String source = row.observer + "/" + row.sensor;
         Observation previous = contact.get(source);
-        if (previous != null && previous.tick > row.tick) return false;
+        if (previous != null && previous.tick >= row.tick) return false;
         if (previous == null && contact.size() >= 32) return false;
-        contact.put(source, row); return true;
+        contact.put(source, row);
+        if (row.kind == Kind.MUNITION || row.kind == Kind.UAV) {
+            Deque<Observation> history = histories.computeIfAbsent(key, ignored -> new ArrayDeque<>());
+            history.addLast(row);
+            while (history.size() > 32) history.removeFirst();
+        }
+        return true;
+    }
+    public List<Observation> history(String faction, int dimension, UUID target, long now) {
+        expire(now);
+        Deque<Observation> history = histories.get(faction + "/" + dimension + "/" + target);
+        return history == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(history));
     }
     public List<Contact> contacts(String faction, int dimension, long now) {
         expire(now);
@@ -101,8 +113,15 @@ public final class ThreatBoard {
     public void expire(long now) {
         rows.values().forEach(contact -> contact.values().removeIf(row -> row.tick > now || now - row.tick >= lifetime));
         rows.values().removeIf(Map::isEmpty);
+        histories.entrySet().removeIf(entry -> {
+            entry.getValue().removeIf(row -> row.tick > now || now - row.tick >= lifetime);
+            return entry.getValue().isEmpty() || !rows.containsKey(entry.getKey());
+        });
     }
-    public void unload(int dimension) { rows.values().removeIf(row -> row.values().iterator().next().dimension == dimension); }
+    public void unload(int dimension) {
+        rows.values().removeIf(row -> row.values().iterator().next().dimension == dimension);
+        histories.values().removeIf(history -> history.getFirst().dimension == dimension);
+    }
     public static double signature(Sensor sensor, boolean masked, boolean moving, boolean emitting) {
         if (!masked || moving || sensor == Sensor.RADAR || sensor == Sensor.LAUNCH || sensor == Sensor.RWR) return 1;
         return sensor == Sensor.SEISMIC ? .65 : sensor == Sensor.ACOUSTIC ? .35 : .25;

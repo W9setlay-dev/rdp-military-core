@@ -41,6 +41,7 @@ hs_err_pid*.log
 !/docs/FACTION_WAR_REQUIREMENTS.md
 !/docs/UNDERGROUND_INTERCEPTION_DRILL.md
 !/docs/UID_BASELINE.md
+!/docs/COUNTERSTRIKES.md
 README.md/
 /opencomputers/
 /resources/

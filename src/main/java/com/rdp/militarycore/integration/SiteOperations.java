@@ -486,7 +486,7 @@ final class SiteOperations {
         WorldServer world = (WorldServer) vehicle.world;
         SimulationData.Asset asset = runtime.activeAsset(vehicle);
         ActiveSite point = asset == null ? null : active.get(asset.siteId);
-        if (!currentForDefense(point, world) || !runtime.data().getSite(point.site.id).defenseArmed
+        if (!currentForDefense(point, world) || !runtime.data().getSite(Objects.requireNonNull(point).site.id).defenseArmed
                 || !point.site.owner.equals(Objects.requireNonNull(asset).owner) || point.mapping.defense == null
                 || !livePad(point, vehicle) || !hostile(point.site.owner, target)) return false;
         if (!StationedDefenseCrew.authorizes(world, point.site, vehicle)
@@ -516,6 +516,9 @@ final class SiteOperations {
         return hasRadar(point, launcher, range, null);
     }
     private boolean hasRadar(ActiveSite point, Entity launcher, int range, Entity target) {
+        FactionCore core = FactionCore.INSTANCE;
+        if (target != null && core != null && core.warfare() != null
+                && core.warfare().tracking().defenseContact(point.world, target, launcher.getPositionVector(), point.site.owner)) return true;
         int distance = Math.min(range, point.mapping.defense.linkRange);
         for (RcSiteConfig.Slot pad : point.mapping.slots) {
             if (!point.mapping.defense.pads.contains(pad.id) || !WarTechProvider.isRadarType(pad.type)) continue;
@@ -586,6 +589,8 @@ final class SiteOperations {
     boolean hostile(String owner, Entity target) {
         FactionCore core = FactionCore.INSTANCE;
         if (core == null) return false;
+        TrackedProjectile projectile = TrackedProjectile.read(target);
+        if (projectile != null) return projectile.hostile(owner);
         if (target instanceof CoreGuidedProjectile) return SiteCombat.hostileProjectile(owner, (CoreGuidedProjectile) target);
         Entity controller = target.getControllingPassenger();
         if (controller == null && net.minecraftforge.fml.common.Loader.isModLoaded("mcheli")) {

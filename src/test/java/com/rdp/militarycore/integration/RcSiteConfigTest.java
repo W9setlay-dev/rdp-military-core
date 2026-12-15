@@ -721,6 +721,18 @@ public class RcSiteConfigTest {
     }
 
     @Test
+    public void onlyRducSitesOwnNuclearSilos() {
+        UUID siteId = UUID.randomUUID();
+        assertTrue(NuclearEscalation.ownsRducSilo(
+                new SimulationData.Site(siteId, new SiteBounds(0, BlockPos.ORIGIN,
+                        new BlockPos(32, 32, 32)), "rpuc_manufacturing", "rdp:rduc", 0)));
+        assertFalse(NuclearEscalation.ownsRducSilo(
+                new SimulationData.Site(UUID.randomUUID(), new SiteBounds(0, BlockPos.ORIGIN,
+                        new BlockPos(32, 32, 32)), "chaos_insurgency_factory", "rdp:chaos_insurgency", 0)));
+        assertFalse(NuclearEscalation.ownsRducSilo(null));
+    }
+
+    @Test
     public void nuclearPolicyRequiresAnAuthoredSiloAndBoundsTheLaunchLimit() throws Exception {
         String policy = ",\"nuclear\":{\"targetTemplate\":\"HostileOutpost\",\"maxLaunches\":";
         RcSiteConfig config = read(site("Prepared", ",\"anchors\":{\"nuclear_silo\":[8,13,8]}" + policy + "2}")

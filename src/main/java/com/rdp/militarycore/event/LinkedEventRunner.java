@@ -9,6 +9,9 @@ import com.rdp.militarycore.integration.McHeliGround;
 import com.rdp.militarycore.integration.McHeliTransport;
 import com.rdp.militarycore.integration.RegisteredSites;
 import com.rdp.militarycore.integration.WarTechProvider;
+import com.rdp.militarycore.integration.StationedDefenseCrew;
+import com.rdp.militarycore.warfare.TrackingSavedData;
+import net.minecraft.nbt.NBTTagCompound;
 import com.rdp.militarycore.simulation.EventExecution;
 import com.rdp.militarycore.simulation.MissionContract;
 import net.minecraftforge.common.DimensionManager;
@@ -49,6 +52,7 @@ final class LinkedEventRunner {
     private final java.util.Set<WorldServer> scannedWorlds = new java.util.HashSet<>();
     private Map<String, EventTemplate> templates = Collections.emptyMap();
     private Map<String, EventTemplate> deployments = Collections.emptyMap();
+    private final Map<UUID, UUID> interceptions = new LinkedHashMap<>();
 
     void useTemplates(Map<String, EventTemplate> templates, Map<String, EventTemplate> deployments) {
         this.templates = templates;
@@ -61,10 +65,37 @@ final class LinkedEventRunner {
         contained.clear();
         recoverable.clear();
         scannedWorlds.clear();
+        interceptions.clear();
     }
 
     List<String> ids() {
         return new ArrayList<>(templates.keySet());
+    }
+    boolean counterstrikeRecon(EventExecution execution) {
+        EventTemplate template = execution == null ? null : template(execution);
+        return template != null && template.trigger == EventTemplate.Trigger.COUNTERSTRIKE_RECON;
+    }
+    void recordInterception(com.rdp.militarycore.events.ProjectileInterceptionEvent receipt) {
+        if (receipt.outcome != com.rdp.militarycore.events.ProjectileInterceptionEvent.Outcome.DESTROYED
+                || !java.util.Arrays.asList("hbm", "wartech", "mcheli").contains(receipt.provider)) return;
+        WorldServer world = DimensionManager.getWorld(receipt.dimension);
+        if (world == null || !world.getMinecraftServer().isCallingFromMinecraftThread()) return;
+        SimulationRuntime runtime = runtime(world);
+        if (runtime == null || interceptions.size() >= MAX_PENDING) return;
+        for (EventExecution execution : runtime.data().activeEventExecutions()) {
+            EventTemplate template = template(execution);
+            if (interceptionMatches(execution, receipt)
+                    && template != null && (template.trigger == EventTemplate.Trigger.COUNTERSTRIKE || template.trigger == EventTemplate.Trigger.COUNTERSTRIKE_RECON)) {
+                interceptions.putIfAbsent(receipt.target, execution.id); return;
+            }
+        }
+    }
+    static boolean interceptionMatches(EventExecution execution, com.rdp.militarycore.events.ProjectileInterceptionEvent receipt) {
+        return receipt.outcome == com.rdp.militarycore.events.ProjectileInterceptionEvent.Outcome.DESTROYED
+                && java.util.Arrays.asList("hbm", "wartech", "mcheli").contains(receipt.provider)
+                && (execution.phase == EventExecution.Phase.DISPATCHING || execution.phase == EventExecution.Phase.OBSERVING)
+                && execution.dimension == receipt.dimension && execution.ownsEntity(receipt.target)
+                && (receipt.targetExecution == null || execution.id.equals(receipt.targetExecution));
     }
 
     Map<String, JsonEventScheduler.TestScenario> testScenarios() {
@@ -272,6 +303,54 @@ final class LinkedEventRunner {
         return null;
     }
 
+    UUID offerCounterstrike(WorldServer world, NBTTagCompound source, boolean recon) {
+        SimulationRuntime runtime = runtime(world);
+        FactionCore core = FactionCore.INSTANCE;
+        if (runtime == null || core == null || core.warfare() == null || incoming.size() >= MAX_PENDING) return null;
+        UUID cause = recon ? TrackingSavedData.reconId(source.getUniqueId("Id")) : source.getUniqueId("Id");
+        BlockPos goal = BlockPos.fromLong(source.getLong("Position"));
+        String owner = source.getString("Owner");
+        if (!core.warfare().tracking().authorizes(world, cause, recon, owner, goal)) return null;
+        for (EventExecution existing : runtime.data().getEventExecutions()) if (cause.equals(existing.source)) return existing.id;
+        for (EventExecution existing : incoming.values()) if (cause.equals(existing.source)) return existing.id;
+        EventTemplate.Trigger trigger = recon ? EventTemplate.Trigger.COUNTERSTRIKE_RECON : EventTemplate.Trigger.COUNTERSTRIKE;
+        List<EventTemplate> candidates = new ArrayList<>();
+        for (EventTemplate template : templates.values()) if (template.enabled && template.trigger == trigger
+                && template.dimension == world.provider.getDimension() && template.faction.equals(owner)) candidates.add(template);
+        candidates.sort(Comparator.comparingDouble((EventTemplate template) -> -responsePriority(runtime, world, template, cause, now(world)))
+                .thenComparing(template -> template.id));
+        List<SimulationData.Site> sites = new ArrayList<>(runtime.data().getSites());
+        sites.sort(Comparator.comparingDouble(site -> site.bounds.min.distanceSq(goal)));
+        for (EventTemplate template : candidates) {
+            EventTemplate.Step step = template.first();
+            for (SimulationData.Site site : sites) {
+                if (site.bounds.dimension != world.provider.getDimension() || !site.owner.equals(owner) || !runtime.data().canUseSite(site.id)
+                        || !runtime.data().serviceAvailable(site.id) || site.stock < step.stockCost || !hasRequiredPhase(runtime.data(), step)
+                        || !StationedDefenseCrew.authorizes(world, site, null) || !recon && !core.warfare().weaponsFree(world, site)) continue;
+                try {
+                    if (step.ownedHbmPad) {
+                        if (HbmMissileDefense.findPad(world, site, step.action.getVariant()) == null) continue;
+                    } else if (step.action.getSpawnType() == EventSpawnType.WARTECH_MLRS_DEPLOYMENT) {
+                        Entity launcher = runtime.registeredSites().findAssignedMlrs(world, site, step.action.getVariant(), goal);
+                        if (launcher == null || !StationedDefenseCrew.authorizes(world, site, launcher)) continue;
+                    } else if (!recon || runtime.registeredSites().eventReconOrigin(world, site) == null) continue;
+                } catch (ReflectiveOperationException | LinkageError incompatible) { logFailure(cause, incompatible); continue; }
+                long observed = source.getLong("ObservedAt"), clock = now(world);
+                long deadline = Math.min(observed + core.warfare().policy().sourceLifetime, clock + template.timeoutTicks);
+                long due = Math.max(clock, observed + step.action.getDelayTicks());
+                if (due >= deadline) continue;
+                EventExecution execution = new EventExecution(cause, template.id, template.revision, owner, template.dimension, goal, null, 0,
+                        observed, deadline, due, step.id, site.id, source.getUniqueId("Projectile"));
+                if (runtime.data().contactOnCooldown(execution, template.cooldownTicks)) continue;
+                // The evidence must reach disk before the scheduler can durably accept its launch request.
+                world.getMinecraftServer().getWorld(0).getPerWorldStorage().saveAllData();
+                incoming.put(execution.id, execution);
+                return execution.id;
+            }
+        }
+        return null;
+    }
+
     boolean offerWarFront(String id, UUID source, WorldServer world, SimulationData.Site origin,
                           SimulationData.Site objective, BlockPos target, long plannedAt) {
         SimulationRuntime runtime = runtime(world);
@@ -418,14 +497,24 @@ final class LinkedEventRunner {
                         ? EventExecution.Phase.CANCELLED : EventExecution.Phase.RECONCILE_NEEDED, "template_changed", now);
                 return;
             }
-            if (template.trigger != EventTemplate.Trigger.WAR_FRONT && waitingForContact(runtime, world, event)) {
+            if (interceptions.entrySet().stream().anyMatch(receipt -> event.id.equals(receipt.getValue()) && !event.id.equals(impacts.get(receipt.getKey())))) {
+                close(runtime, event, EventExecution.Phase.FAILED, "native_intercepted", now);
+                return;
+            }
+            if (template.trigger != EventTemplate.Trigger.WAR_FRONT && template.trigger != EventTemplate.Trigger.COUNTERSTRIKE
+                    && template.trigger != EventTemplate.Trigger.COUNTERSTRIKE_RECON && waitingForContact(runtime, world, event)) {
                 if (now < event.deadline) continue;
                 close(runtime, event, event.phase == EventExecution.Phase.QUEUED
                         ? EventExecution.Phase.EXPIRED : EventExecution.Phase.RECONCILE_NEEDED,
                         "contact_unavailable", now);
                 return;
             }
-            if (!stillAuthorized(runtime, world, event)) {
+            boolean counterstrike = template.trigger == EventTemplate.Trigger.COUNTERSTRIKE || template.trigger == EventTemplate.Trigger.COUNTERSTRIKE_RECON;
+            // Authorization gates new releases. A launched body's outcome must still be accounted
+            // for when its source chunk/crew is unavailable during restoration or later movement.
+            boolean observingCounterstrike = counterstrike && event.phase != EventExecution.Phase.QUEUED;
+            if (!observingCounterstrike && !stillAuthorized(runtime, world, event)) {
+                if (counterstrike && world.getMinecraftServer().getTickCounter() < CONTACT_RESTORE_TICKS && now < event.deadline) continue;
                 if (event.containment != null) {
                     close(runtime, event, EventExecution.Phase.CANCELLED, "containment_authority_ended", now);
                     return;
@@ -490,6 +579,10 @@ final class LinkedEventRunner {
             }
         }
         if (world.provider.getDimension() == 0 && now % 100 == 0) {
+            interceptions.entrySet().removeIf(entry -> {
+                EventExecution execution = data.getEventExecution(entry.getValue());
+                return execution == null || execution.phase.terminal();
+            });
             impacts.entrySet().removeIf(entry -> {
                 EventExecution execution = data.getEventExecution(entry.getValue());
                 return execution == null || execution.phase.terminal() || execution.receipts.contains(entry.getKey());
@@ -632,7 +725,8 @@ final class LinkedEventRunner {
         }
         TargetSelector.Target target = (event.player != null || template.trigger == EventTemplate.Trigger.FACTION_RECON
                 || template.trigger == EventTemplate.Trigger.HBM_INTERCEPTION || template.trigger.isCombatContact()
-                || template.trigger == EventTemplate.Trigger.WAR_FRONT)
+                || template.trigger == EventTemplate.Trigger.WAR_FRONT || template.trigger == EventTemplate.Trigger.COUNTERSTRIKE
+                || template.trigger == EventTemplate.Trigger.COUNTERSTRIKE_RECON)
                 && event.contact != null
                 ? TargetSelector.Target.coordinates(new Vec3d(event.contact.getX() + 0.5, event.contact.getY(),
                         event.contact.getZ() + 0.5))
@@ -699,6 +793,9 @@ final class LinkedEventRunner {
             return;
         }
         Vec3d launch = launcher == null ? origin : launcher.getPositionVector();
+        if ((template.trigger == EventTemplate.Trigger.COUNTERSTRIKE || template.trigger == EventTemplate.Trigger.COUNTERSTRIKE_RECON)
+                && (!runtime.data().serviceAvailable(supply.id) || !StationedDefenseCrew.authorizes(world, supply, launcher)
+                    || template.trigger == EventTemplate.Trigger.COUNTERSTRIKE && !FactionCore.INSTANCE.warfare().weaponsFree(world, supply))) return;
         BlockPos pad = new BlockPos(launch);
         String assignedLauncher = launcher != null ? "entity/" + launcher.getUniqueID()
                 : step.ownedHbmPad ? "tile/" + event.dimension + "/" + pad.toLong() : null;
@@ -862,6 +959,7 @@ final class LinkedEventRunner {
             if (execution.containment != null) ContainedArtillery.prepare(world, execution, entity);
             entity.setUniqueId(execution.nativeId(spawned.size()));
             entity.getEntityData().setUniqueId(EXECUTION_TAG, execution.id);
+            if (step.ownedHbmPad) HbmMissileDefense.recordOrigin(entity, execution.faction);
             spawned.add(entity);
         };
         try {
@@ -935,6 +1033,10 @@ final class LinkedEventRunner {
 
     private boolean stillAuthorized(SimulationRuntime runtime, WorldServer world, EventExecution event) {
         EventTemplate assigned = template(event);
+        boolean counterstrike = assigned != null && (assigned.trigger == EventTemplate.Trigger.COUNTERSTRIKE
+                || assigned.trigger == EventTemplate.Trigger.COUNTERSTRIKE_RECON);
+        if (counterstrike && (FactionCore.INSTANCE.warfare() == null || !FactionCore.INSTANCE.warfare().tracking().authorizes(world,
+                event.source, assigned.trigger == EventTemplate.Trigger.COUNTERSTRIKE_RECON, event.faction, event.contact))) return false;
         if (event.containment != null) {
             ContainedArtillery.Authority authority = contained.get(event.id);
             return assigned != null && authority != null && authority.permits(world, event.containment.bounds)
@@ -949,6 +1051,12 @@ final class LinkedEventRunner {
             if (supply == null || !supply.owner.equals(event.faction) || !runtime.data().canUseSite(supply.id)) return false;
         }
         if (assigned != null && assigned.trigger == EventTemplate.Trigger.WAR_FRONT) return true;
+        if (counterstrike) {
+            SimulationData.Site home = runtime.data().getSite(event.originSite);
+            return home != null && home.owner.equals(event.faction) && runtime.data().canUseSite(home.id)
+                    && runtime.data().serviceAvailable(home.id) && StationedDefenseCrew.authorizes(world, home, null)
+                    && (assigned.trigger == EventTemplate.Trigger.COUNTERSTRIKE_RECON || FactionCore.INSTANCE.warfare().weaponsFree(world, home));
+        }
         if (event.originSite != null) {
             SimulationData.Site origin = runtime.data().getSite(event.originSite);
             if (origin == null || !origin.owner.equals(event.faction) || !runtime.data().canUseSite(origin.id)) {
